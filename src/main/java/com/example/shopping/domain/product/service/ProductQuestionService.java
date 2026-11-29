@@ -17,6 +17,7 @@ import com.example.shopping.domain.product.dto.request.ProductQuestionCreateRequ
 import com.example.shopping.domain.product.dto.response.ProductQuestionResponse;
 import com.example.shopping.domain.product.entity.Product;
 import com.example.shopping.domain.product.entity.ProductQuestion;
+import com.example.shopping.domain.product.entity.ProductQuestionStatus;
 import com.example.shopping.domain.product.entity.ProductStatus;
 import com.example.shopping.domain.product.repository.ProductQuestionRepository;
 import com.example.shopping.domain.product.repository.ProductRepository;
@@ -65,6 +66,19 @@ public class ProductQuestionService {
 		statusHistoryService.record(StatusHistoryTarget.PRODUCT_QUESTION, question.getId(), question.getStatus(),
 				"문의 등록");
 		return ProductQuestionResponse.of(question, AuthorNames.masked(author), memberId);
+	}
+
+	/** 내 문의 삭제(#234). 답변이 달린 문의는 409, 남의 문의나 다른 상품의 문의는 404 */
+	@Transactional
+	public void delete(Long productId, Long questionId, Long memberId) {
+		ProductQuestion question = questionRepository.findById(questionId)
+				.filter(found -> found.getMemberId().equals(memberId))
+				.filter(found -> found.getProduct().getId().equals(productId))
+				.orElseThrow(() -> new BusinessException(ErrorCode.PRODUCT_QUESTION_NOT_FOUND));
+		if (question.getStatus() == ProductQuestionStatus.ANSWERED) {
+			throw new BusinessException(ErrorCode.PRODUCT_QUESTION_ANSWERED);
+		}
+		questionRepository.delete(question);
 	}
 
 	private Product visibleProduct(Long productId) {
