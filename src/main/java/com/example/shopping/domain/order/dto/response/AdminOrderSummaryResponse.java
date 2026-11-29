@@ -18,13 +18,14 @@ import com.example.shopping.domain.order.entity.OrderStatus;
  * @param totalAmount 결제 금액(원)
  * @param createdAt   주문 시각
  * @param paidAt      결제 완료 시각. 결제 전이면 null
+ * @param cancellable 지금 관리자가 취소할 수 있는지(#231). 결제 전·입금 대기·결제 완료·상품 준비중이면 true
  */
 public record AdminOrderSummaryResponse(Long id, String orderNo, Long memberId, OrderStatus status, String orderName,
-		long totalAmount, LocalDateTime createdAt, LocalDateTime paidAt) {
+		long totalAmount, LocalDateTime createdAt, LocalDateTime paidAt, boolean cancellable) {
 
 	public static AdminOrderSummaryResponse from(Order order) {
 		return new AdminOrderSummaryResponse(order.getId(), order.getOrderNo(), order.getMemberId(),
 				order.getStatus(), order.getOrderName(), order.getTotalAmount(), order.getCreatedAt(),
-				order.getPaidAt());
+				order.getPaidAt(), OrderStatus.ADMIN_CANCELLABLE.contains(order.getStatus()));
 	}
 }

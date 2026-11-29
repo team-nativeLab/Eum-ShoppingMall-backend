@@ -15,12 +15,14 @@ import com.example.shopping.domain.order.entity.OrderStatus;
  * @param orderName   주문명(예: 안전모 외 2건)
  * @param totalAmount 결제 금액(원)
  * @param createdAt   주문 시각
+ * @param cancellable 지금 고객이 취소할 수 있는지(#231). 결제 완료(PAID)·상품 준비중(PREPARING)이면 true
  */
 public record OrderSummaryResponse(String orderNo, OrderStatus status, String orderName, long totalAmount,
-		LocalDateTime createdAt) {
+		LocalDateTime createdAt, boolean cancellable) {
 
 	public static OrderSummaryResponse from(Order order) {
 		return new OrderSummaryResponse(order.getOrderNo(), order.getStatus(), order.getOrderName(),
-				order.getTotalAmount(), order.getCreatedAt());
+				order.getTotalAmount(), order.getCreatedAt(),
+				OrderStatus.CUSTOMER_CANCELLABLE.contains(order.getStatus()));
 	}
 }
