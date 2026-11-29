@@ -27,6 +27,7 @@ import com.example.shopping.domain.support.dto.request.AdminInquiryUpdateRequest
 import com.example.shopping.domain.support.dto.request.NoticeCreateRequest;
 import com.example.shopping.domain.support.dto.request.NoticeUpdateRequest;
 import com.example.shopping.domain.support.entity.InquiryStatus;
+import com.example.shopping.domain.support.entity.NoticeStatus;
 import com.example.shopping.domain.support.service.AdminSupportService;
 import com.example.shopping.global.response.ApiResponse;
 import com.example.shopping.global.response.PageResponse;
@@ -44,13 +45,18 @@ public class AdminSupportController {
 
 	private final AdminSupportService adminSupportService;
 
-	/** 전체 공지 목록 (비공개 포함, 고정 공지 먼저) */
+	/**
+	 * 전체 공지 목록 (비공개·예약 포함, 고정 공지 먼저)
+	 *
+	 * @param status 이 게시 상태의 공지만(#231). PUBLISHED(게시 중), SCHEDULED(예약), HIDDEN(숨김). 없으면 모두
+	 */
 	@GetMapping("/notices")
-	public ApiResponse<PageResponse<AdminNoticeResponse>> notices(@PageableDefault(size = 20) Pageable pageable) {
-		return ApiResponse.ok(adminSupportService.getNotices(pageable));
+	public ApiResponse<PageResponse<AdminNoticeResponse>> notices(@RequestParam(required = false) NoticeStatus status,
+			@PageableDefault(size = 20) Pageable pageable) {
+		return ApiResponse.ok(adminSupportService.getNotices(status, pageable));
 	}
 
-	/** 공지 등록 (상단 고정·공개 여부 지정) */
+	/** 공지 등록 (상단 고정·공개 여부·예약 게시 시각 지정) */
 	@PostMapping("/notices")
 	@ResponseStatus(HttpStatus.CREATED)
 	public ApiResponse<AdminNoticeResponse> createNotice(@Valid @RequestBody NoticeCreateRequest request) {
