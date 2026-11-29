@@ -108,15 +108,25 @@ final class OpenApiGuide {
 			결제된 주문은 전액 환불하고, 부분 환불·교환·반품은 없습니다.
 			- 관리자 경로의 `orderId`는 주문 ID(숫자)이고 고객 화면의 `orderNo`(주문번호)와 다릅니다.
 
-			#### 회원·공지·배송비
+			#### 회원·공지
 			- 회원 목록은 `status`(`ACTIVE`, `SUSPENDED`, `WITHDRAWN`)로 나눠 봅니다. 탈퇴 회원은 이메일·이름이 익명화되어 있고, \
 			상세에서 탈퇴 사유를 봅니다. 정지·해제는 `PATCH /api/v1/admin/users/{userId}/status`(정지 사유 필수), \
 			역할 변경은 최고 관리자만 합니다.
 			- 공지는 `publishedAt`으로 예약 게시하고, 목록은 `status`(`PUBLISHED`, `SCHEDULED`, `HIDDEN`)로 나눠 봅니다.
-			- 배송비는 쇼핑몰 공통 정책 하나입니다: `GET`·`PUT /api/v1/admin/shipping-policy`.
+
+			#### 배송
+			- 배송비는 모든 상품에 같은 쇼핑몰 공통 정책 하나입니다: `GET`·`PUT /api/v1/admin/shipping-policy`\
+			(`shippingFee` 기본 배송비, `freeShippingThreshold` 무료배송 기준 금액, 비우면 무료배송 없음). \
+			무료배송 기준은 주문 한 건의 상품 금액 합계이고 배송비는 고객이 냅니다.
+			- 상품마다 입력하는 배송 정보는 배송 예정 안내(`shippingEstimate`)와 원산지(`countryOfOrigin`)뿐입니다. \
+			상품별 배송비와 배송 방식은 없습니다. 배송 방법은 `GET /api/v1/checkout/options`의 `shippingMethods`(지금은 일반 배송 하나)입니다.
+			- 배송·교환·반품 안내 본문은 상품마다가 아니라 쇼핑몰 공통 문서 하나입니다: \
+			`PUT /api/v1/admin/legal-documents/shipping`(고객은 `GET /api/v1/legal-documents/shipping`).
+			- 제주·도서산간 추가 배송비와 반품·교환 배송비는 없습니다.
 
 			#### 서버에 없는 기능 (real 모드에서는 메뉴를 숨깁니다)
-			교환·반품 클레임, 쿠폰, 포인트, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인 설정, 옵션 그룹, 상품별 구매 안내. \
+			교환·반품 클레임, 쿠폰, 포인트, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인 설정, 옵션 그룹, 상품별 구매 안내, \
+			상품별 배송비·배송 방식·배송 안내, 제주·도서산간 추가 배송비, 반품·교환 배송비. \
 			저장되지 않는 화면을 남기지 않습니다.
 			""";
 
