@@ -153,6 +153,8 @@ class OpenApiDocsTests {
 		mockMvc.perform(get("/v3/api-docs/admin"))
 				.andExpect(jsonPath("$.info.description").value(containsString("화면 연동 안내 (관리자)")))
 				.andExpect(jsonPath("$.info.description").value(containsString("숨김이면서 품절")))
+				// 상품 편집·설정 화면의 배송 필드 중 서버에 없는 값(#237)
+				.andExpect(jsonPath("$.info.description").value(containsString("상품별 배송비와 배송 방식은 없습니다")))
 				.andExpect(jsonPath("$.info.description").value(containsString("서버에 없는 기능")));
 	}
 
