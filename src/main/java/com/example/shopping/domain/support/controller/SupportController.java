@@ -74,4 +74,14 @@ public class SupportController {
 			@PageableDefault(size = 20, sort = "id", direction = Sort.Direction.DESC) Pageable pageable) {
 		return ApiResponse.ok(supportService.getMyInquiries(CurrentMember.id(jwt), pageable));
 	}
+
+	/**
+	 * 내 1:1 문의 하나와 답변(#234). 남의 문의나 비회원으로 접수한 문의는 404(INQUIRY_NOT_FOUND)
+	 *
+	 * @param inquiryId 1:1 문의 ID
+	 */
+	@GetMapping("/support/inquiries/{inquiryId}")
+	public ApiResponse<InquiryResponse> myInquiry(@AuthenticationPrincipal Jwt jwt, @PathVariable Long inquiryId) {
+		return ApiResponse.ok(supportService.getMyInquiry(CurrentMember.id(jwt), inquiryId));
+	}
 }
