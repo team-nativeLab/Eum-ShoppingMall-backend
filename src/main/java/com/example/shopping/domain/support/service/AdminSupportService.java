@@ -1,8 +1,12 @@
 package com.example.shopping.domain.support.service;
 
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Set;
 
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +29,7 @@ import com.example.shopping.domain.support.entity.Faq;
 import com.example.shopping.domain.support.entity.Inquiry;
 import com.example.shopping.domain.support.entity.InquiryStatus;
 import com.example.shopping.domain.support.entity.Notice;
+import com.example.shopping.domain.support.entity.NoticeStatus;
 import com.example.shopping.domain.support.repository.FaqRepository;
 import com.example.shopping.domain.support.repository.InquiryRepository;
 import com.example.shopping.domain.support.repository.NoticeRepository;
@@ -49,11 +54,18 @@ public class AdminSupportService {
 
 	// 공지
 
-	public PageResponse<AdminNoticeResponse> getNotices(Pageable pageable) {
+	/** status가 없으면 전부, 있으면 그 게시 상태(게시 중·예약·숨김)의 공지만(#231) */
+	public PageResponse<AdminNoticeResponse> getNotices(NoticeStatus status, Pageable pageable) {
 		// 공지는 항상 고정 공지 먼저, 정렬 순서, 최신순으로 내려주므로 다른 정렬 기준은 받지 않는다.
 		SortValidator.requireAllowed(pageable, Set.of());
-		return PageResponse.from(
-				noticeRepository.findAllByOrderByPinnedDescSortOrderAscCreatedAtDesc(pageable).map(AdminNoticeResponse::from));
+		LocalDateTime now = LocalDateTime.now();
+		Page<Notice> notices = status == null ? noticeRepository.findAllForAdmin(pageable)
+				: switch (status) {
+					case PUBLISHED -> noticeRepository.findPublished(now, pageable);
+					case SCHEDULED -> noticeRepository.findScheduled(now, pageable);
+					case HIDDEN -> noticeRepository.findHidden(pageable);
+				};
+		return PageResponse.from(notices.map(notice -> AdminNoticeResponse.of(notice, now)));
 	}
 
 	@Transactional
@@ -61,8 +73,9 @@ public class AdminSupportService {
 		boolean pinned = request.pinned() != null && request.pinned();
 		boolean visible = request.visible() == null || request.visible();
 		int sortOrder = request.sortOrder() == null ? 0 : request.sortOrder();
-		Notice notice = Notice.create(request.title().trim(), request.content(), pinned, visible, sortOrder);
-		return AdminNoticeResponse.from(noticeRepository.save(notice));
+		Notice notice = Notice.create(request.title().trim(), request.content(), pinned, visible, sortOrder,
+				serverTime(request.publishedAt()));
+		return AdminNoticeResponse.of(noticeRepository.save(notice), LocalDateTime.now());
 	}
 
 	@Transactional
@@ -70,9 +83,9 @@ public class AdminSupportService {
 		Notice notice = noticeRepository.findById(noticeId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.NOTICE_NOT_FOUND));
 		notice.update(trim(request.title()), request.content(), request.pinned(), request.visible(),
-				request.sortOrder());
+				request.sortOrder(), serverTime(request.publishedAt()));
 		// 갱신된 수정 시각을 응답에 싣기 위해 먼저 DB에 반영한다.
-		return AdminNoticeResponse.from(noticeRepository.saveAndFlush(notice));
+		return AdminNoticeResponse.of(noticeRepository.saveAndFlush(notice), LocalDateTime.now());
 	}
 
 	@Transactional
@@ -173,5 +186,10 @@ public class AdminSupportService {
 
 	private String trim(String value) {
 		return value == null ? null : value.trim();
+	}
+
+	/** 요청의 시각(시간대 포함)을 서버 시간으로 바꾼다. 이벤트 기간과 같은 방식이다. */
+	private static LocalDateTime serverTime(OffsetDateTime time) {
+		return time == null ? null : time.atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
 	}
 }

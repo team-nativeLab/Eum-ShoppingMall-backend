@@ -1,5 +1,6 @@
 package com.example.shopping.domain.support.service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
@@ -41,14 +42,14 @@ public class SupportService {
 	private final StatusHistoryService statusHistoryService;
 
 	public PageResponse<NoticeResponse> getNotices(Pageable pageable) {
-		// 공지는 항상 고정 공지 먼저, 최신순으로 내려주므로 다른 정렬 기준은 받지 않는다.
+		// 공지는 항상 고정 공지 먼저, 최신순으로 내려주므로 다른 정렬 기준은 받지 않는다. 예약 시각 전의 공지는 뺀다(#231).
 		SortValidator.requireAllowed(pageable, Set.of());
 		return PageResponse.from(
-				noticeRepository.findByVisibleTrueOrderByPinnedDescSortOrderAscCreatedAtDesc(pageable).map(NoticeResponse::summary));
+				noticeRepository.findPublished(LocalDateTime.now(), pageable).map(NoticeResponse::summary));
 	}
 
 	public NoticeResponse getNotice(Long noticeId) {
-		return noticeRepository.findByIdAndVisibleTrue(noticeId)
+		return noticeRepository.findPublishedById(noticeId, LocalDateTime.now())
 				.map(NoticeResponse::detail)
 				.orElseThrow(() -> new BusinessException(ErrorCode.NOTICE_NOT_FOUND));
 	}

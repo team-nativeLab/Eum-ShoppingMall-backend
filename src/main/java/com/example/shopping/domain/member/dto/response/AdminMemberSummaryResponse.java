@@ -15,12 +15,13 @@ import com.example.shopping.domain.member.entity.MemberStatus;
  * @param role      권한. USER(회원), ADMIN(관리자)
  * @param status    상태. ACTIVE(정상), SUSPENDED(정지), WITHDRAWN(탈퇴)
  * @param createdAt 가입 시각
+ * @param withdrawnAt 탈퇴 시각(#231). 탈퇴하지 않았으면 null
  */
 public record AdminMemberSummaryResponse(Long id, String email, String name, MemberRole role, MemberStatus status,
-		LocalDateTime createdAt) {
+		LocalDateTime createdAt, LocalDateTime withdrawnAt) {
 
 	public static AdminMemberSummaryResponse from(Member member) {
 		return new AdminMemberSummaryResponse(member.getId(), member.getEmail(), member.getName(), member.getRole(),
-				member.getStatus(), member.getCreatedAt());
+				member.getStatus(), member.getCreatedAt(), member.getWithdrawnAt());
 	}
 }

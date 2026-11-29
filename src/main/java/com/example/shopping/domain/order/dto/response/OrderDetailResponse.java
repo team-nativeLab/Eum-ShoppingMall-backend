@@ -30,6 +30,7 @@ import com.example.shopping.domain.payment.entity.Payment;
  * @param createdAt       주문 시각
  * @param paidAt          결제 완료 시각. 결제 전이면 null
  * @param expiresAt       이 시각까지 결제하지 않으면 주문이 만료된다.
+ * @param cancellable     지금 고객이 취소할 수 있는지(#231). 결제 완료(PAID)·상품 준비중(PREPARING)이면 true
  */
 public record OrderDetailResponse(
 		String orderNo,
@@ -46,13 +47,15 @@ public record OrderDetailResponse(
 		PaymentResponse payment,
 		LocalDateTime createdAt,
 		LocalDateTime paidAt,
-		LocalDateTime expiresAt) {
+		LocalDateTime expiresAt,
+		boolean cancellable) {
 
 	public static OrderDetailResponse of(Order order, Payment payment) {
 		return new OrderDetailResponse(order.getOrderNo(), order.getStatus(), order.getOrderName(),
 				order.getItemAmount(), order.getDiscountAmount(), order.getShippingFee(), order.getTotalAmount(),
 				AddressResponse.from(order.getShippingAddress()), order.getCourier(), order.getTrackingNumber(),
 				order.getItems().stream().map(ItemResponse::from).toList(), PaymentResponse.from(payment),
-				order.getCreatedAt(), order.getPaidAt(), order.getExpiresAt());
+				order.getCreatedAt(), order.getPaidAt(), order.getExpiresAt(),
+				OrderStatus.CUSTOMER_CANCELLABLE.contains(order.getStatus()));
 	}
 }

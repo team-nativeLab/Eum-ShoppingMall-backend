@@ -38,14 +38,14 @@ public class SupportController {
 
 	private final SupportService supportService;
 
-	/** WEB-022 공지 목록 */
+	/** WEB-022 공지 목록. 예약 게시 시각 전의 공지는 나오지 않는다(#231). */
 	@GetMapping("/notices")
 	public ApiResponse<PageResponse<NoticeResponse>> notices(@PageableDefault(size = 20) Pageable pageable) {
 		return ApiResponse.ok(supportService.getNotices(pageable));
 	}
 
 	/**
-	 * WEB-022 공지 상세
+	 * WEB-022 공지 상세. 예약 게시 시각 전이면 404(NOTICE_NOT_FOUND)
 	 *
 	 * @param noticeId 공지 ID
 	 */

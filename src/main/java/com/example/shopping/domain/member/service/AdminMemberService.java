@@ -42,12 +42,12 @@ public class AdminMemberService {
 	private final RefreshTokenService refreshTokenService;
 	private final MemberTokenStateCache memberTokenStateCache;
 
-	public PageResponse<AdminMemberSummaryResponse> search(String keyword, Pageable pageable) {
+	public PageResponse<AdminMemberSummaryResponse> search(String keyword, MemberStatus status, Pageable pageable) {
 		SortValidator.requireAllowed(pageable, SORTABLE);
 		String trimmed = StringUtils.hasText(keyword) ? keyword.trim() : null;
 		String emailPattern = trimmed == null ? null : LikePatterns.contains(trimmed.toLowerCase(Locale.ROOT));
 		String namePattern = trimmed == null ? null : LikePatterns.contains(trimmed);
-		return PageResponse.from(memberRepository.search(emailPattern, namePattern, pageable)
+		return PageResponse.from(memberRepository.search(status, emailPattern, namePattern, pageable)
 				.map(AdminMemberSummaryResponse::from));
 	}
 

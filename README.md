@@ -31,6 +31,8 @@ MySQL 스키마는 Flyway로 관리합니다. 빈 데이터베이스는 Hibernat
 
 취소에 성공하면 관리자 주문 상세 응답에 `cancelReason`, `cancelledByMemberId`, `cancelledAt`이 들어갑니다.
 
+주문 목록·상세 응답의 `cancellable`은 지금 취소할 수 있는지입니다(#231). 고객 응답은 결제 완료·상품 준비 중일 때, 관리자 응답은 위의 결제 대기·입금 대기까지 `true`입니다(`OrderStatus.CUSTOMER_CANCELLABLE`, `ADMIN_CANCELLABLE`). 화면은 이 값으로 취소 버튼을 보여 주고, 취소 규칙을 따로 두지 않습니다.
+
 ## 결제 정보 보관
 
 결제 기록은 법정 보관 기간(5년) 동안 남으므로 필요한 값만 저장합니다(#144).
@@ -105,7 +107,7 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 
 `DELETE /api/v1/me`에는 `{"password":"..."}`가 필요합니다(카카오·구글로만 가입해 비밀번호가 없는 계정은 보내지 않습니다). 결제 대기, 결제 처리 중, 입금 대기, 결제 완료, 상품 준비 중, 배송 중, 취소 요청(환불 미확정) 상태의 주문이 있으면 탈퇴할 수 없습니다(`OrderStatus.IN_PROGRESS`). 탈퇴에 성공하면 계정은 `WITHDRAWN`이 되고, 로그인 정보와 프로필 식별 정보는 익명화되며, Refresh 토큰과 장바구니 상품, 저장한 배송지가 지워집니다. 지난 주문은 남습니다.
 
-관리자는 `PATCH /api/v1/admin/users/{userId}/status`로 다른 계정을 정지하거나 다시 활성화할 수 있습니다. 정지하려면 사유가 필요하고, 정지하면 Refresh 토큰이 폐기됩니다.
+관리자는 `PATCH /api/v1/admin/users/{userId}/status`로 다른 계정을 정지하거나 다시 활성화할 수 있습니다. 정지하려면 사유가 필요하고, 정지하면 Refresh 토큰이 폐기됩니다. 회원 목록 `GET /api/v1/admin/users`는 `?status=ACTIVE|SUSPENDED|WITHDRAWN`으로 상태별로 보고(탈퇴 회원 탭은 `WITHDRAWN`), 목록에 탈퇴 시각(`withdrawnAt`)이 있습니다(#231).
 
 ## 회원 배송지
 
@@ -184,6 +186,7 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 ## 공지·FAQ
 
 - **공지:** 고객은 `GET /api/v1/notices`(공개 공지), 관리자는 `GET`·`POST /api/v1/admin/notices`, `PATCH`·`DELETE /api/v1/admin/notices/{noticeId}`를 씁니다. 고정 공지(`pinned`)가 먼저, 그다음 정렬 순서(`sortOrder`, 작을수록 앞, 0~9999, 없으면 0), 같으면 최신순입니다(#220).
+- **공지 예약 게시:** 등록·수정 때 `publishedAt`(시간대를 포함한 ISO 8601)을 보내면 그 시각부터 고객 목록·상세에 보입니다(그 전에는 목록에서 빠지고 상세는 404). 보내지 않으면 등록하자마자 게시합니다. 고객 응답의 `publishedAt`은 게시일(예약하지 않았으면 등록 시각)이고, 목록은 이 시각 기준 최신순입니다. 관리자 응답에는 게시 상태 `status`(`PUBLISHED`, `SCHEDULED`, `HIDDEN`)가 있고, 관리자 목록은 `?status=`로 나눠 봅니다. 예약을 풀고 바로 게시하려면 지금이나 지난 시각을 보냅니다(#231).
 - **FAQ:** 고객 `GET /api/v1/faqs`는 노출하는 FAQ(`visible`)만 정렬 순서대로 줍니다. 관리자는 `GET /api/v1/admin/faqs`로 숨긴 FAQ까지 보고, `POST`·`PATCH`·`DELETE`로 관리합니다. `visible`은 등록할 때 없으면 노출이고, 수정할 때 생략하면 그대로입니다(#220).
 
 ## 이벤트·기획전

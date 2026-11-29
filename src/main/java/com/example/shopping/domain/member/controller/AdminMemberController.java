@@ -20,6 +20,7 @@ import com.example.shopping.domain.member.dto.response.AdminMemberDetailResponse
 import com.example.shopping.domain.member.dto.request.AdminMemberRoleUpdateRequest;
 import com.example.shopping.domain.member.dto.request.AdminMemberStatusUpdateRequest;
 import com.example.shopping.domain.member.dto.response.AdminMemberSummaryResponse;
+import com.example.shopping.domain.member.entity.MemberStatus;
 import com.example.shopping.domain.member.service.AdminMemberService;
 import com.example.shopping.domain.member.service.AdminMfaService;
 import com.example.shopping.global.response.ApiResponse;
@@ -39,15 +40,17 @@ public class AdminMemberController {
 	private final AdminMfaService adminMfaService;
 
 	/**
-	 * ADM-012 회원 목록 (?keyword=로 이메일·이름 검색)
+	 * ADM-012 회원 목록 (?keyword=로 이메일·이름 검색, ?status=로 상태별 목록. 탈퇴 회원 탭은 status=WITHDRAWN)
 	 *
 	 * @param keyword 이메일이나 이름에 들어간 글자
+	 * @param status  이 상태의 회원만(#231). ACTIVE(정상), SUSPENDED(정지), WITHDRAWN(탈퇴). 없으면 모두
 	 */
 	@GetMapping
 	public ApiResponse<PageResponse<AdminMemberSummaryResponse>> users(
 			@RequestParam(required = false) String keyword,
+			@RequestParam(required = false) MemberStatus status,
 			@PageableDefault(size = 20, sort = "id", direction = Sort.Direction.DESC) Pageable pageable) {
-		return ApiResponse.ok(adminMemberService.search(keyword, pageable));
+		return ApiResponse.ok(adminMemberService.search(keyword, status, pageable));
 	}
 
 	/**

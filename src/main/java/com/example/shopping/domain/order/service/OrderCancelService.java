@@ -33,7 +33,8 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class OrderCancelService {
 
-	private static final Set<OrderStatus> CANCELABLE = Set.of(OrderStatus.PAID, OrderStatus.PREPARING);
+	/** 결제된 주문을 PG 취소로 취소할 수 있는 상태. 고객·관리자가 같다. */
+	private static final Set<OrderStatus> CANCELABLE = OrderStatus.CUSTOMER_CANCELLABLE;
 	private static final String CUSTOMER_CANCEL_REASON = "고객 주문 취소";
 	private static final int IDEMPOTENCY_RETRY_CUTOFF_DAYS = 14;
 
