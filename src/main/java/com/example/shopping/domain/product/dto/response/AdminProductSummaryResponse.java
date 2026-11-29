@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import com.example.shopping.domain.product.entity.Product;
+import com.example.shopping.domain.product.entity.ProductSku;
 import com.example.shopping.domain.product.entity.ProductStatus;
 
 /**
@@ -26,18 +27,22 @@ import com.example.shopping.domain.product.entity.ProductStatus;
  * @param featured       베스트 상품으로 지정했는지
  * @param todayDeal      오늘의 상품으로 지정했는지
  * @param supplierId     발주처 ID. 없으면 null
+ * @param skuCount       판매 중인 옵션 수(#231). 삭제(판매 중지)한 옵션은 세지 않는다.
+ * @param totalStock     판매 중인 옵션의 재고 합계(#231). 옵션별 재고는 상품 상세의 skus[].stock
  */
 public record AdminProductSummaryResponse(Long id, Long categoryId, String name, String brand, String imageUrl,
 		long basePrice, Long listPrice, boolean priceVisible, List<CertificationResponse> certifications,
 		int recommendScore, long salesCount, ProductStatus status, LocalDateTime createdAt, String productCode,
-		boolean featured, boolean todayDeal, Long supplierId) {
+		boolean featured, boolean todayDeal, Long supplierId, int skuCount, long totalStock) {
 
 	public static AdminProductSummaryResponse from(Product product) {
 		Long categoryId = product.getCategory() == null ? null : product.getCategory().getId();
+		List<ProductSku> activeSkus = product.getActiveSkus();
 		return new AdminProductSummaryResponse(product.getId(), categoryId, product.getName(), product.getBrand(),
 				product.getImageUrl(), product.getBasePrice(), product.getListPrice(), product.isPriceVisible(),
 				CertificationResponse.listOf(product.getCertifications()), product.getRecommendScore(),
 				product.getSalesCount(), product.getStatus(), product.getCreatedAt(), product.getProductCode(),
-				product.isFeatured(), product.isTodayDeal(), product.getSupplierId());
+				product.isFeatured(), product.isTodayDeal(), product.getSupplierId(), activeSkus.size(),
+				activeSkus.stream().mapToLong(ProductSku::getStock).sum());
 	}
 }
