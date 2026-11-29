@@ -18,7 +18,7 @@ import jakarta.validation.constraints.Size;
 
 /**
  * 보낸 항목만 수정한다. 설명·이미지·브랜드는 빈 문자열을, 정가는 0을 보내면 지운다.
- * 가격 공개 여부는 금액 미표시 전환 API로 바꾼다.
+ * 판매·노출은 status 하나로, 금액 공개 여부는 priceVisible로 바꾼다.
  *
  * @param categoryId        카테고리 ID
  * @param name              상품명(200자 이하)
@@ -29,7 +29,8 @@ import jakarta.validation.constraints.Size;
  * @param brand             브랜드 이름(100자 이하). 빈 문자열이면 지운다.
  * @param certifications    보낸 목록으로 통째로 바꾼다. 빈 목록을 보내면 인증을 모두 지운다.
  * @param recommendScore    추천순 정렬 점수(0~100만). 클수록 앞
- * @param status            판매 상태. ON_SALE(판매중), SOLD_OUT(품절), HIDDEN(비공개), DELETED(삭제)
+ * @param status            판매·노출 상태(하나로 관리). ON_SALE(보이고 주문 가능), SOLD_OUT(보이지만 품절), HIDDEN(고객에게 숨김).
+ *                          DELETED는 400(삭제는 삭제 API). 숨김이면서 품절 같은 조합은 없다.
  * @param priceVisible      금액 공개 여부. false면 금액을 숨기고 견적 문의로만 받는다. 생략하면 그대로 둔다.
  * @param productCode       상품 코드. 빈 문자열이면 지운다. 다른 상품과 겹치면 409(PRODUCT_CODE_DUPLICATED)
  * @param modelName         모델명(100자 이하). 빈 문자열이면 지운다.
