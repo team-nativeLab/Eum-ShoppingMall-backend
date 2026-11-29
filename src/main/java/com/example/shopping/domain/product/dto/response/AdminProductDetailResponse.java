@@ -25,7 +25,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param certifications    받은 안전 인증
  * @param recommendScore    추천순 정렬 점수 (클수록 앞)
  * @param salesCount        누적 판매 수량 (인기순 정렬 기준)
- * @param status            판매 상태. ON_SALE(판매중), SOLD_OUT(품절), HIDDEN(비공개), DELETED(삭제)
+ * @param status            판매·노출 상태(하나로 관리). ON_SALE(보이고 주문 가능), SOLD_OUT(보이지만 품절 표시, 주문 불가), HIDDEN(고객에게 숨김), DELETED(삭제됨)
  * @param skus              옵션 목록. 삭제(판매 중지)한 옵션도 들어 있다.
  * @param createdAt         등록 시각
  * @param updatedAt         마지막 수정 시각
@@ -54,7 +54,7 @@ public record AdminProductDetailResponse(Long id, Long categoryId, String name, 
 	 * 관리자 상품 옵션
 	 *
 	 * @param id         옵션(SKU) ID
-	 * @param optionName 옵션 이름
+	 * @param optionName 옵션 이름(100자 이하). 옵션 그룹이 없어 조합은 이름에 쓴다(예: 블랙 / L)
 	 * @param price      옵션 판매가(원). 기본가에 더하는 금액이 아니라 장바구니·주문에 그대로 쓰는 최종 단가다.
 	 * @param stock      재고 수량
 	 * @param active     판매하는 옵션인지. 옵션을 삭제하면 false

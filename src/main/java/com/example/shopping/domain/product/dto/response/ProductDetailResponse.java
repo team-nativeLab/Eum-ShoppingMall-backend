@@ -11,6 +11,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * price·listPrice는 금액 미표시 상품이면 null (옵션 가격도 함께 숨긴다)
+ * 옵션은 이름 하나뿐인 한 목록이다(옵션 그룹 없음). soldOut인 옵션은 고를 수 없게 하고, 옵션이 하나면 고르는 칸 없이 그 옵션을 쓴다.
+ * 배송비는 상품마다 없고 쇼핑몰 공통 정책(GET /api/v1/shipping-policy)이다. 상품별 구매 안내는 없다.
  *
  * @param id                상품 ID
  * @param categoryId        카테고리 ID. 없으면 null

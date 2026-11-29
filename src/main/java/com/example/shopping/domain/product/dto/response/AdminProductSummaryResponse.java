@@ -21,7 +21,7 @@ import com.example.shopping.domain.product.entity.ProductStatus;
  * @param certifications 받은 안전 인증
  * @param recommendScore 추천순 정렬 점수. 클수록 앞
  * @param salesCount     누적 판매 수량
- * @param status         판매 상태. ON_SALE(판매중), SOLD_OUT(품절), HIDDEN(비공개), DELETED(삭제)
+ * @param status         판매·노출 상태(하나로 관리). ON_SALE(보이고 주문 가능), SOLD_OUT(보이지만 품절 표시, 주문 불가), HIDDEN(고객에게 숨김), DELETED(삭제됨)
  * @param createdAt      등록 시각
  * @param productCode    상품 코드. 없으면 null
  * @param featured       베스트 상품으로 지정했는지

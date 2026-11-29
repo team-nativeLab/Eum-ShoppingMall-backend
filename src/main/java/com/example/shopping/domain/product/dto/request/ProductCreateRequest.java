@@ -30,7 +30,8 @@ import jakarta.validation.constraints.Size;
  * @param brand             브랜드 이름. 브랜드 필터에 쓰인다.
  * @param certifications    받은 안전 인증 (KCS, SELF_CONFIRMATION, TYPE_APPROVAL). 없으면 생략
  * @param recommendScore    추천순 정렬 점수. 클수록 앞에 나온다. 생략하면 0
- * @param status            생략하면 판매중(ON_SALE)
+ * @param status            판매·노출 상태. ON_SALE(보이고 주문 가능), SOLD_OUT(보이지만 품절), HIDDEN(고객에게 숨김).
+ *                          생략하면 ON_SALE. DELETED는 400(삭제는 삭제 API)
  * @param skus              옵션 목록. 고객에게 노출하는 상품은 하나 이상 필요하고, 비공개 상품은 생략 가능
  * @param productCode       상품 코드(영문·숫자로 시작, 영문·숫자·-·_ 50자 이내). 다른 상품과 겹치면 409(PRODUCT_CODE_DUPLICATED)
  * @param modelName         모델명(100자 이하)

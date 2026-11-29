@@ -8,6 +8,7 @@ import com.example.shopping.domain.product.dto.response.ProductSummaryResponse;
 
 /**
  * 고객 홈. 홈 편성(heroSlides~featuredProducts)은 관리자가 저장한 그대로이고(숨긴 배송·서비스 안내는 뺀다), 저장한 적이 없으면 빈 목록이다.
+ * 할인 상품 영역은 따로 없다. 필요하면 GET /api/v1/products?collection=discounted로 채운다.
  *
  * @param banners          노출 중인 배너 (노출 순서대로)
  * @param newProducts      최근 등록된 상품 8개

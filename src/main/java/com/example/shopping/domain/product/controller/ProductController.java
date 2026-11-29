@@ -43,7 +43,8 @@ public class ProductController {
 	 * WEB-003, 004, 009 상품 목록·검색. 조건은 모두 선택이다 (ProductSearchRequest 참고).
 	 * - 필터: categoryId(하위 카테고리 포함), query(상품명·브랜드), brand(여러 개), minPrice·maxPrice(원),
 	 *   certification(인증 종류, 여러 개), certified(인증 제품만), excludeSoldOut(품절 제외)
-	 * - 정렬: sort = recommended(기본) | newest | price_asc | price_desc | popular
+	 * - 모아 보기: collection = featured(베스트) | today(오늘의 상품) | discounted(할인 상품)
+	 * - 정렬: sort = recommended(기본) | newest | price_asc | price_desc | popular. 평점순은 없다.
 	 * - 페이지: page(0부터), size(기본 24, 최대 100)
 	 */
 	@GetMapping("/products")

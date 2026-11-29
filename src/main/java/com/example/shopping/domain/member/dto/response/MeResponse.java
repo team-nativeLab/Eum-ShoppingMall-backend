@@ -6,7 +6,7 @@ import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberRole;
 
 /**
- * 내 정보
+ * 내 정보. 포인트·적립금·쿠폰은 서버에 없다(화면에서 숨긴다).
  *
  * @param id              회원 ID
  * @param email           이메일(로그인 식별자)
