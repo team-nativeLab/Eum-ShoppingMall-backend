@@ -141,6 +141,21 @@ class OpenApiDocsTests {
 		assertThat(missing).isEmpty();
 	}
 
+	/** 화면을 만들 때 자주 묻는 규칙(가격·옵션·상태·취소·배송)과 서버에 없는 기능을 그룹 문서 첫 화면에 적는다(#233). */
+	@Test
+	void 그룹_문서_첫_화면에_화면_연동_안내와_서버에_없는_기능을_적는다() throws Exception {
+		for (String group : List.of("web", "app")) {
+			mockMvc.perform(get("/v3/api-docs/{group}", group))
+					.andExpect(jsonPath("$.info.description").value(containsString("화면 연동 안내 (고객)")))
+					.andExpect(jsonPath("$.info.description").value(containsString("collection=discounted")))
+					.andExpect(jsonPath("$.info.description").value(containsString("서버에 없는 기능")));
+		}
+		mockMvc.perform(get("/v3/api-docs/admin"))
+				.andExpect(jsonPath("$.info.description").value(containsString("화면 연동 안내 (관리자)")))
+				.andExpect(jsonPath("$.info.description").value(containsString("숨김이면서 품절")))
+				.andExpect(jsonPath("$.info.description").value(containsString("서버에 없는 기능")));
+	}
+
 	@Test
 	void Javadoc을_요약과_설명으로_쓴다() throws Exception {
 		mockMvc.perform(get("/v3/api-docs/web"))
