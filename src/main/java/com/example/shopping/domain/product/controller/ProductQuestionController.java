@@ -5,6 +5,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -54,5 +55,18 @@ public class ProductQuestionController {
 	public ApiResponse<ProductQuestionResponse> create(@PathVariable Long productId, @AuthenticationPrincipal Jwt jwt,
 			@Valid @RequestBody ProductQuestionCreateRequest request) {
 		return ApiResponse.ok(productQuestionService.create(productId, CurrentMember.id(jwt), request));
+	}
+
+	/**
+	 * 내 문의 삭제(#234). 답변이 달리기 전에만 지울 수 있다(409 PRODUCT_QUESTION_ANSWERED). 남의 문의면 404
+	 *
+	 * @param productId  상품 ID
+	 * @param questionId 상품 문의 ID
+	 */
+	@DeleteMapping("/{questionId}")
+	public ApiResponse<Void> delete(@PathVariable Long productId, @PathVariable Long questionId,
+			@AuthenticationPrincipal Jwt jwt) {
+		productQuestionService.delete(productId, questionId, CurrentMember.id(jwt));
+		return ApiResponse.ok(null);
 	}
 }

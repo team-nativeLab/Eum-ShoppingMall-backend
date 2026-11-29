@@ -277,3 +277,5 @@ app:
       # 템플릿 변수: #{문의번호}, #{접수일}(예: 2026-11-09), #{답변}. 사용자가 쓴 문의 제목은 넣지 않는다(#165).
       # 대행사가 정해지기 전에는 알림을 보내지 않고 SKIPPED로 기록한다.
       inquiry-answer-template: ${ALIMTALK_INQUIRY_ANSWER_TEMPLATE:INQUIRY_ANSWER}
+      # 이메일 찾기 알림톡 템플릿 코드(#234). 템플릿 변수: #{이름}, #{이메일}(가입한 이메일, 여러 개면 쉼표로 구분)
+      find-email-template: ${ALIMTALK_FIND_EMAIL_TEMPLATE:FIND_EMAIL}

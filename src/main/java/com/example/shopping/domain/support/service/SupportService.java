@@ -81,6 +81,14 @@ public class SupportService {
 	}
 
 	/** 본인이 로그인 상태로 접수한 문의만 조회된다. */
+	/** 내 1:1 문의 하나(#234). 남의 문의나 비회원으로 접수한 문의는 404 */
+	public InquiryResponse getMyInquiry(Long memberId, Long inquiryId) {
+		return inquiryRepository.findById(inquiryId)
+				.filter(inquiry -> memberId.equals(inquiry.getMemberId()))
+				.map(InquiryResponse::from)
+				.orElseThrow(() -> new BusinessException(ErrorCode.INQUIRY_NOT_FOUND));
+	}
+
 	public PageResponse<InquiryResponse> getMyInquiries(Long memberId, Pageable pageable) {
 		SortValidator.requireAllowed(pageable, Set.of("id", "createdAt"));
 		return PageResponse.from(inquiryRepository.findByMemberId(memberId, pageable).map(InquiryResponse::from));

@@ -20,6 +20,7 @@ import com.example.shopping.domain.order.entity.OrderItem;
 import com.example.shopping.domain.order.entity.OrderItemStatus;
 import com.example.shopping.domain.order.entity.OrderStatus;
 import com.example.shopping.domain.product.dto.request.ProductReviewCreateRequest;
+import com.example.shopping.domain.product.dto.request.ProductReviewUpdateRequest;
 import com.example.shopping.domain.product.dto.response.ProductReviewResponse;
 import com.example.shopping.domain.product.dto.response.ProductReviewSummaryResponse;
 import com.example.shopping.domain.product.dto.response.ReviewableItemResponse;
@@ -111,6 +112,49 @@ public class ProductReviewService {
 		ProductReviewResponse response = ProductReviewResponse.of(review, AuthorNames.masked(author), memberId);
 		productRepository.adjustReviewStats(productId, 1, review.getRating());
 		return response;
+	}
+
+	/**
+	 * 내 리뷰 수정(#234). 별점을 바꾸면 상품의 별점 합계도 바꾼다(관리자가 숨긴 리뷰는 집계에 없어 그대로 둔다).
+	 * 관리자 답글은 그대로 둔다. 남의 리뷰나 다른 상품의 리뷰면 404
+	 */
+	@Transactional
+	public ProductReviewResponse update(Long productId, Long reviewId, Long memberId,
+			ProductReviewUpdateRequest request) {
+		ProductReview review = ownReview(productId, reviewId, memberId);
+		int previousRating = review.getRating();
+		review.edit(request.rating(), request.content() == null ? null : request.content().trim());
+		reviewRepository.saveAndFlush(review);
+		Member author = memberRepository.findById(memberId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+		ProductReviewResponse response = ProductReviewResponse.of(review, AuthorNames.masked(author), memberId);
+		if (review.isVisible() && review.getRating() != previousRating) {
+			productRepository.adjustReviewStats(productId, 0, review.getRating() - previousRating);
+		}
+		return response;
+	}
+
+	/**
+	 * 내 리뷰 삭제(#234). 보이는 리뷰였으면 상품의 리뷰 수·별점 합계에서 뺀다.
+	 * 지우면 그 주문 상품은 다시 리뷰를 쓸 수 있는 상품(GET /api/v1/me/reviewable-items)에 나온다. 남의 리뷰면 404
+	 */
+	@Transactional
+	public void delete(Long productId, Long reviewId, Long memberId) {
+		ProductReview review = ownReview(productId, reviewId, memberId);
+		boolean visible = review.isVisible();
+		int rating = review.getRating();
+		reviewRepository.delete(review);
+		reviewRepository.flush();
+		if (visible) {
+			productRepository.adjustReviewStats(productId, -1, -rating);
+		}
+	}
+
+	private ProductReview ownReview(Long productId, Long reviewId, Long memberId) {
+		return reviewRepository.findById(reviewId)
+				.filter(review -> review.getMemberId().equals(memberId))
+				.filter(review -> review.getProduct().getId().equals(productId))
+				.orElseThrow(() -> new BusinessException(ErrorCode.REVIEW_NOT_FOUND));
 	}
 
 	/** 마이페이지에서 리뷰를 쓸 수 있는 주문 상품. 고객에게 보이는 상품만, 최근 주문 순으로 100개까지 */

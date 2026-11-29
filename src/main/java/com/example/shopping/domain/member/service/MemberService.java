@@ -9,6 +9,7 @@ import com.example.shopping.domain.consent.service.ConsentService;
 import com.example.shopping.domain.member.dto.response.MeResponse;
 import com.example.shopping.domain.member.dto.request.PasswordChangeRequest;
 import com.example.shopping.domain.member.dto.request.ProfileUpdateRequest;
+import com.example.shopping.domain.member.dto.response.WithdrawalCheckResponse;
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberStatus;
 import com.example.shopping.domain.member.repository.MemberAddressRepository;
@@ -79,7 +80,15 @@ public class MemberService {
 	 * 비밀번호가 있는 계정은 현재 비밀번호를 확인한다. 카카오·구글로만 가입해 비밀번호가 없는 계정은 로그인(Access 토큰)만으로 탈퇴한다.
 	 * 카카오·구글 연결을 지우고, 탈퇴가 끝나면 제공자 쪽 연결도 끊는다(#225).
 	 */
-	public void withdraw(Long memberId, String password) {
+	/** 탈퇴하기 전 확인(#234). 탈퇴 요청과 같은 기준으로 센다. */
+	public WithdrawalCheckResponse withdrawalCheck(Long memberId) {
+		Member member = findActive(memberId);
+		long activeOrders = orderRepository.countOrdersBlockingWithdrawal(memberId);
+		return new WithdrawalCheckResponse(activeOrders == 0, activeOrders, member.hasPassword());
+	}
+
+	/** @param reason 탈퇴 사유(#234). 화면의 선택지 문구. 상세는 reasonDetail */
+	public void withdraw(Long memberId, String password, String reason, String reasonDetail) {
 		Member member = findActive(memberId);
 		if (member.hasPassword() && (!StringUtils.hasText(password)
 				|| !passwordEncoder.matches(password, member.getPasswordHash()))) {
@@ -91,7 +100,7 @@ public class MemberService {
 		cartItemRepository.deleteAllByMemberId(memberId);
 		memberAddressRepository.deleteAllByMemberId(memberId);
 		socialAuthService.unlinkAllForWithdrawal(memberId);
-		member.withdraw();
+		member.withdraw(text(reason), text(reasonDetail));
 		memberRepository.save(member);
 		memberTokenStateCache.refresh(member);
 		refreshTokenService.revokeAll(memberId);
@@ -102,5 +111,9 @@ public class MemberService {
 		return memberRepository.findById(memberId)
 				.filter(member -> member.getStatus() == MemberStatus.ACTIVE)
 				.orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+	}
+
+	private static String text(String value) {
+		return StringUtils.hasText(value) ? value.trim() : null;
 	}
 }
