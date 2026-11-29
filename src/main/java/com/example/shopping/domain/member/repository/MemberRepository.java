@@ -1,6 +1,7 @@
 package com.example.shopping.domain.member.repository;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.domain.Page;
@@ -21,6 +22,10 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 	Optional<Member> findByEmail(String email);
 
 	boolean existsByEmail(String email);
+
+	/** 이메일 찾기(#234). 이름과 휴대폰 번호(숫자만)가 같은 회원 */
+	List<Member> findTop5ByNameAndPhoneAndStatusAndRoleOrderByIdAsc(String name, String phone, MemberStatus status,
+			MemberRole role);
 
 	/**
 	 * 상태(#231)와 검색어는 선택 조건이다. 검색어는 이메일·이름에서 찾는다. 두 패턴은 LikePatterns로 만들고 함께 null이거나 함께 값이 있다.

@@ -42,4 +42,8 @@ public interface NotificationMessageRepository extends JpaRepository<Notificatio
 			@Param("sending") NotificationStatus sending);
 
 	List<NotificationMessage> findByReferenceTypeAndReferenceIdOrderByIdDesc(String referenceType, Long referenceId);
+
+	/** 한 번호로 보낸 알림 수(#234). 같은 번호로 알림을 잇달아 보내지 못하게 센다. */
+	long countByReferenceTypeAndRecipientAndCreatedAtAfter(String referenceType, String recipient,
+			LocalDateTime after);
 }

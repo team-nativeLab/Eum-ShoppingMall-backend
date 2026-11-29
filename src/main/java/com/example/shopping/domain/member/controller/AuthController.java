@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.example.shopping.domain.member.controller.AuthTokenResponder.Session;
 import com.example.shopping.domain.member.dto.request.EmailVerificationConfirmRequest;
 import com.example.shopping.domain.member.dto.request.EmailVerificationSendRequest;
+import com.example.shopping.domain.member.dto.request.FindEmailRequest;
 import com.example.shopping.domain.member.dto.request.LoginRequest;
 import com.example.shopping.domain.member.dto.request.PasswordResetConfirmRequest;
 import com.example.shopping.domain.member.dto.response.EmailVerificationConfirmResponse;
@@ -23,6 +24,7 @@ import com.example.shopping.domain.member.dto.request.SignupRequest;
 import com.example.shopping.domain.member.dto.response.SignupResponse;
 import com.example.shopping.domain.member.service.AuthService;
 import com.example.shopping.domain.member.service.EmailVerificationService;
+import com.example.shopping.domain.member.service.FindEmailService;
 import com.example.shopping.domain.member.service.PasswordResetService;
 import com.example.shopping.global.response.ApiResponse;
 
@@ -31,7 +33,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
-/** 회원가입·이메일 인증·비밀번호 재설정과 웹 로그인. 웹 로그인·재발급·로그아웃은 Refresh 토큰을 HttpOnly 쿠키로 주고받는다. */
+/** 회원가입·이메일 인증·비밀번호 재설정·이메일 찾기와 웹 로그인. 웹 로그인·재발급·로그아웃은 Refresh 토큰을 HttpOnly 쿠키로 주고받는다. */
 @Tag(name = "인증")
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -42,6 +44,18 @@ public class AuthController {
 	private final AuthTokenResponder responder;
 	private final EmailVerificationService emailVerificationService;
 	private final PasswordResetService passwordResetService;
+	private final FindEmailService findEmailService;
+
+	/**
+	 * 이메일(아이디) 찾기(#234). 이름과 휴대폰 번호가 맞는 회원이 있으면 가입한 휴대폰 번호로 이메일을 알림톡으로 보낸다.
+	 * 계정이 있는지 드러내지 않도록 응답은 늘 같다(200). 같은 번호로는 하루 3통까지 보내고, 관리자 계정은 찾지 않는다.
+	 * 알림톡 대행사·템플릿(ALIMTALK_FIND_EMAIL_TEMPLATE)을 설정하기 전에는 보내지 않는다.
+	 */
+	@PostMapping("/find-email")
+	public ApiResponse<Void> findEmail(@Valid @RequestBody FindEmailRequest request) {
+		findEmailService.sendEmails(request.name(), request.phone());
+		return ApiResponse.ok(null);
+	}
 
 	/** WEB-019 회원가입 */
 	@PostMapping("/signup")
