@@ -22,10 +22,12 @@ import com.example.shopping.domain.order.entity.OrderStatus;
  * @param withdrawnAt      탈퇴 시각. 탈퇴하지 않았으면 null
  * @param suspensionReason 정지 사유. 정지가 아니면 null
  * @param recentOrders     최근 주문 20건. 최근 것부터
+ * @param withdrawalReason       탈퇴 사유(#234). 탈퇴하지 않았거나 사유를 고르지 않았으면 null
+ * @param withdrawalReasonDetail 탈퇴 사유 상세(#234). 없으면 null
  */
 public record AdminMemberDetailResponse(Long id, String email, String name, String phone, MemberRole role,
 		MemberStatus status, LocalDateTime createdAt, LocalDateTime withdrawnAt, String suspensionReason,
-		List<OrderSummary> recentOrders) {
+		List<OrderSummary> recentOrders, String withdrawalReason, String withdrawalReasonDetail) {
 
 	/**
 	 * 회원 상세의 주문 한 건
@@ -52,6 +54,7 @@ public record AdminMemberDetailResponse(Long id, String email, String name, Stri
 		return new AdminMemberDetailResponse(member.getId(), member.getEmail(), member.getName(), member.getPhone(),
 				member.getRole(), member.getStatus(), member.getCreatedAt(), member.getWithdrawnAt(),
 				member.getSuspensionReason(),
-				recentOrders.stream().map(OrderSummary::from).toList());
+				recentOrders.stream().map(OrderSummary::from).toList(), member.getWithdrawalReason(),
+				member.getWithdrawalReasonDetail());
 	}
 }

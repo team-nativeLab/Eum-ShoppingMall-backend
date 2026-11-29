@@ -57,6 +57,13 @@ public class Member extends BaseTimeEntity {
 	@Column(length = 200)
 	private String suspensionReason;
 
+	// 탈퇴 사유(#234). 화면의 선택지 문구와 기타 상세. 탈퇴할 때만 채운다.
+	@Column(length = 50)
+	private String withdrawalReason;
+
+	@Column(length = 500)
+	private String withdrawalReasonDetail;
+
 	/** Persisted generation used to invalidate access and refresh tokens after credential changes. */
 	@ColumnDefault("0")
 	@Column(name = "access_token_version", nullable = false)
@@ -128,7 +135,9 @@ public class Member extends BaseTimeEntity {
 		this.accessTokenVersion++;
 	}
 
-	public void withdraw() {
+	public void withdraw(String reason, String reasonDetail) {
+		this.withdrawalReason = reason;
+		this.withdrawalReasonDetail = reasonDetail;
 		this.status = MemberStatus.WITHDRAWN;
 		this.withdrawnAt = LocalDateTime.now();
 		this.email = "withdrawn+" + id + "@invalid.local";
