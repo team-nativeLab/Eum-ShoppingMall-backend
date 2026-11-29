@@ -18,6 +18,7 @@ MySQL 스키마는 Flyway로 관리합니다. 빈 데이터베이스는 Hibernat
 - **내부 메모(#223):** 관리자 주문(`PATCH /api/v1/admin/orders/{orderId}`)과 1:1 문의(`PATCH /api/v1/admin/inquiries/{inquiryId}`)에 `adminMemo`(2,000자)를 보내면 저장하고, 빈 문자열이면 지웁니다. 고객 응답에는 없고, 개인정보 보관 기간이 지나면 다른 개인정보와 함께 지웁니다.
 - **상태 변경 이력(#223):** 관리자 주문·1:1 문의·상품 문의 상세에 `statusHistory`(`status`, `occurredAt`, `note`)가 오래된 것부터 있습니다. 주문은 접수·결제·입금·만료·취소처럼 시스템이 바꾼 상태와 관리자 상태 변경을 모두 남기고, 문의는 접수·답변 등록·답변 취소를 남깁니다. `note`는 정해 둔 문구만 씁니다. 이력이 생기기 전의 데이터는 남아 있던 시각(접수·결제·취소·답변)으로 채웠습니다. 상품 문의 목록에는 이력을 싣지 않습니다.
 - **주문 상태 변경:** 이미 그 상태면 그대로 둡니다. 배송중(`SHIPPED`)으로 바꾸려면 택배사·송장번호가 이미 있거나 같은 요청에 있어야 하고, 없으면 400(`INVOICE_REQUIRED`)입니다.
+- **내 1:1 문의:** 고객은 `GET /api/v1/support/inquiries`(목록)와 `GET /api/v1/support/inquiries/{inquiryId}`(하나, #234)로 답변을 봅니다. 남의 문의나 비회원으로 접수한 문의는 404입니다.
 - **1:1 문의 수정:** 보낸 항목만 바꿉니다. `answer`를 보내면 답변완료로 바꾸고 고객에게 알리며, 빈 문자열이면 답변을 지우고 접수 상태로 되돌립니다(상품 문의와 같습니다).
 
 ## 관리자 주문 취소 API
@@ -107,6 +108,10 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 
 `DELETE /api/v1/me`에는 `{"password":"..."}`가 필요합니다(카카오·구글로만 가입해 비밀번호가 없는 계정은 보내지 않습니다). 결제 대기, 결제 처리 중, 입금 대기, 결제 완료, 상품 준비 중, 배송 중, 취소 요청(환불 미확정) 상태의 주문이 있으면 탈퇴할 수 없습니다(`OrderStatus.IN_PROGRESS`). 탈퇴에 성공하면 계정은 `WITHDRAWN`이 되고, 로그인 정보와 프로필 식별 정보는 익명화되며, Refresh 토큰과 장바구니 상품, 저장한 배송지가 지워집니다. 지난 주문은 남습니다.
 
+탈퇴 화면은 먼저 `GET /api/v1/me/withdrawal-check`로 탈퇴할 수 있는지(`withdrawable`), 막는 주문 수(`activeOrderCount`), 비밀번호를 물어야 하는지(`passwordRequired`)를 확인합니다. 탈퇴 요청에는 사유 `reason`(화면의 선택지 문구, 50자)과 `reasonDetail`(500자)을 함께 보낼 수 있고(선택), 관리자 회원 상세에 `withdrawalReason`·`withdrawalReasonDetail`로 남습니다(#234).
+
+이메일(아이디) 찾기는 `POST /api/v1/auth/find-email`(`name`, `phone`)입니다. 이름과 휴대폰 번호가 맞는 회원이 있으면 가입한 휴대폰 번호로 이메일을 알림톡(`ALIMTALK_FIND_EMAIL_TEMPLATE`, 변수 `#{이름}`·`#{이메일}`)으로 보냅니다. 계정이 있는지 드러내지 않도록 응답은 늘 같고, 같은 번호로는 하루 3통까지, 요청은 IP별로 제한합니다. 관리자 계정은 찾지 않습니다(#234). 같은 이유로 이메일 중복 확인 API는 두지 않습니다. 가입 요청이 `409 EMAIL_ALREADY_EXISTS`면 그때 안내합니다.
+
 관리자는 `PATCH /api/v1/admin/users/{userId}/status`로 다른 계정을 정지하거나 다시 활성화할 수 있습니다. 정지하려면 사유가 필요하고, 정지하면 Refresh 토큰이 폐기됩니다. 회원 목록 `GET /api/v1/admin/users`는 `?status=ACTIVE|SUSPENDED|WITHDRAWN`으로 상태별로 보고(탈퇴 회원 탭은 `WITHDRAWN`), 목록에 탈퇴 시각(`withdrawnAt`)이 있습니다(#231).
 
 ## 회원 배송지
@@ -143,6 +148,7 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 
 - **고객:** `GET /api/v1/products/{productId}/questions`(최근 순, `size`는 50까지), `POST /api/v1/products/{productId}/questions`(`title`, `content`, `isPrivate`). 고객에게 보이는 상품에만 남길 수 있고, 작성은 IP별 요청 제한을 받습니다.
 - **가리기:** 작성자 이름은 첫 글자와 마지막 글자만 남깁니다(`홍*동`). 비밀 문의는 작성자 본인이 아니면 제목을 "비밀 문의입니다."로 바꾸고 내용과 답변을 비웁니다. 탈퇴한 회원은 "탈퇴한 회원"으로 보입니다.
+- **삭제:** 작성자는 답변이 달리기 전에 `DELETE /api/v1/products/{productId}/questions/{questionId}`로 지웁니다. 답변이 달렸으면 `409 PRODUCT_QUESTION_ANSWERED`, 남의 문의면 404입니다(#234).
 - **관리자:** `GET /api/v1/admin/product-questions`(`status`=`WAITING`·`ANSWERED`, `productId`), `GET`·`PATCH /api/v1/admin/product-questions/{questionId}`(`answer`, `adminMemo`). 답변을 남기면 답변 완료, 빈 답변이면 답변 대기로 돌아갑니다. 관리자 메모는 고객에게 보이지 않습니다. 비밀 문의와 작성자 이름이 보이므로 조회도 감사 로그에 남깁니다.
 
 ## 상품 리뷰
@@ -154,6 +160,7 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
   - `GET /api/v1/me/reviewable-items`: 리뷰를 쓸 수 있는 내 주문 상품(배송 완료, 취소·반품 안 됨, 아직 리뷰 없음)
   - `POST /api/v1/products/{productId}/reviews`(`orderItemId`, `rating` 1~5, `content`). 남의 품목·다른 상품의 품목·배송 전 품목은 `400 REVIEW_NOT_ALLOWED`, 이미 썼으면 `409 REVIEW_ALREADY_WRITTEN`입니다.
   - 작성자 이름은 가리고(`홍*동`), 주문할 때 고른 옵션 이름을 함께 보여 줍니다. 사진 리뷰는 아직 받지 않습니다(`photoReviewCount`는 0).
+  - `PATCH`·`DELETE /api/v1/products/{productId}/reviews/{reviewId}`: 내 리뷰 수정(`rating`, `content`, 보낸 항목만)·삭제(#234). 상품의 리뷰 수·별점 합계도 함께 바꾸고, 지우면 그 주문 상품의 리뷰를 다시 쓸 수 있습니다. 관리자 답글은 그대로 둡니다. 남의 리뷰면 404입니다.
 - **상품 평점:** 상품 목록·상세에 `rating`(소수 첫째 자리, 리뷰가 없으면 null)과 `reviewCount`가 있습니다. 상품에 보이는 리뷰 수와 별점 합계를 저장해 두고, 리뷰를 쓰거나 숨기거나 다시 보일 때 한 쿼리로 바꿉니다.
 - **관리자:** `GET /api/v1/admin/reviews`(`productId`, `visible`, `rating`), `PATCH /api/v1/admin/reviews/{reviewId}`(`visible`, `adminReply`, `adminMemo`). 숨기면 목록과 평점에서 빠집니다. 답변은 고객에게 보이고 메모는 보이지 않습니다. 목록은 작성자 이름이 보여 감사 로그에 남깁니다.
 
