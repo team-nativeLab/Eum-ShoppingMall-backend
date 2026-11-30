@@ -173,6 +173,9 @@ payment:
   toss:
     # 토스페이먼츠 시크릿 키. 비어 있으면 결제 승인·취소가 실패한다.
     secret-key: ${TOSS_SECRET_KEY:}
+    # 토스페이먼츠 계좌인증(#241). 가상계좌 환불 계좌의 예금주를 미리 확인한다. 결제와 따로 신청한 뒤 켠다.
+    # 꺼 두면 예금주 확인 없이 환불을 요청하고, 계좌번호와 예금주가 다르면 토스가 취소를 거절한다.
+    bank-account-verification-enabled: ${TOSS_BANK_ACCOUNT_VERIFICATION_ENABLED:false}
 
 upload:
   # local stores files on disk; s3 uses the bucket/CDN settings below.
