@@ -19,11 +19,13 @@ import com.example.shopping.domain.consent.service.ConsentService;
 import com.example.shopping.domain.member.dto.AuthTokens;
 import com.example.shopping.domain.member.dto.request.SocialSignupRequest;
 import com.example.shopping.domain.member.dto.response.SocialAccountResponse;
+import com.example.shopping.domain.member.entity.IdentityVerificationPurpose;
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberSocialAccount;
 import com.example.shopping.domain.member.entity.MemberStatus;
 import com.example.shopping.domain.member.entity.SocialProvider;
 import com.example.shopping.domain.member.entity.SocialSignupTicket;
+import com.example.shopping.domain.member.identity.VerifiedIdentity;
 import com.example.shopping.domain.member.repository.MemberRepository;
 import com.example.shopping.domain.member.repository.MemberSocialAccountRepository;
 import com.example.shopping.domain.member.social.GoogleIdentityClient;
@@ -60,12 +62,13 @@ public class SocialAuthService {
 	private final AuthService authService;
 	private final AdminAuditLogService auditLogService;
 	private final TransactionTemplate transactionTemplate;
+	private final IdentityVerificationService identityVerificationService;
 
 	public SocialAuthService(GoogleIdentityClient googleClient, KakaoIdentityClient kakaoClient,
 			SocialLoginProperties properties, MemberRepository memberRepository,
 			MemberSocialAccountRepository socialAccountRepository, SocialSignupTickets signupTickets,
 			ConsentService consentService, AuthService authService, AdminAuditLogService auditLogService,
-			TransactionTemplate transactionTemplate) {
+			TransactionTemplate transactionTemplate, IdentityVerificationService identityVerificationService) {
 		this.googleClient = googleClient;
 		this.kakaoClient = kakaoClient;
 		this.properties = properties;
@@ -76,6 +79,7 @@ public class SocialAuthService {
 		this.authService = authService;
 		this.auditLogService = auditLogService;
 		this.transactionTemplate = transactionTemplate;
+		this.identityVerificationService = identityVerificationService;
 	}
 
 	/** 웹: 프론트가 받은 인가 코드. redirectUri는 등록한 주소(app.social.redirect-uris) 중 하나여야 한다. */
@@ -99,6 +103,8 @@ public class SocialAuthService {
 	 * 로그인과 같은 규칙으로 그 회원을 쓴다.
 	 */
 	public AuthTokens completeSignup(SocialSignupRequest request, String clientIp) {
+		// 휴대폰 본인인증(#239): 보냈으면 새 회원을 인증한 이름·번호로 만든다. 대행사 확인은 트랜잭션 밖에서 한다.
+		VerifiedIdentity identity = identityVerificationService.fetchForSignup(request.identityVerificationId());
 		try {
 			return inTransaction(() -> {
 				SocialSignupTicket ticket = signupTickets.consume(request.signupToken());
@@ -113,8 +119,13 @@ public class SocialAuthService {
 					linkExisting(sameEmail.get(), profile, ticket.getEmail());
 					return tokensFor(sameEmail.get(), ticket.getEmail());
 				}
-				Member member = Member.createSocial(ticket.getEmail(), request.name().trim(),
-						ContactFormats.phone(request.phone()));
+				String name = identity == null ? request.name().trim() : identity.name();
+				String phone = identity == null ? ContactFormats.phone(request.phone()) : identity.phone();
+				Member member = Member.createSocial(ticket.getEmail(), name, phone);
+				if (identity != null) {
+					identityVerificationService.consume(identity, IdentityVerificationPurpose.SIGNUP);
+					member.verifyPhone(name, phone, LocalDateTime.now());
+				}
 				if (ticket.isEmailVerified()) {
 					member.markEmailVerified(LocalDateTime.now());
 				}

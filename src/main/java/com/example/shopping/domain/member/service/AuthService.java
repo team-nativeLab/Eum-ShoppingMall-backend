@@ -16,10 +16,12 @@ import com.example.shopping.domain.member.dto.AuthTokens;
 import com.example.shopping.domain.member.dto.request.LoginRequest;
 import com.example.shopping.domain.member.dto.request.SignupRequest;
 import com.example.shopping.domain.member.dto.response.SignupResponse;
+import com.example.shopping.domain.member.entity.IdentityVerificationPurpose;
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberRole;
 import com.example.shopping.domain.member.entity.MemberStatus;
 import com.example.shopping.domain.member.entity.RefreshToken;
+import com.example.shopping.domain.member.identity.VerifiedIdentity;
 import com.example.shopping.domain.member.repository.MemberRepository;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
@@ -57,6 +59,7 @@ public class AuthService {
 	private final ConsentService consentService;
 	private final AdminMfaService adminMfaService;
 	private final AdminSecurityProperties adminSecurity;
+	private final IdentityVerificationService identityVerificationService;
 
 	// 없는 이메일로 로그인해도 해시 비교를 한 번 수행해, 응답 시간으로 가입 여부를 추측하지 못하게 한다.
 	private final String dummyPasswordHash;
@@ -68,7 +71,7 @@ public class AuthService {
 			JwtTokenProvider jwtTokenProvider, RefreshTokenService refreshTokenService,
 			AccessTokenService accessTokenService, AdminAuditLogService auditLogService,
 			LoginAttemptLimiter loginAttemptLimiter, ConsentService consentService, AdminMfaService adminMfaService,
-			AdminSecurityProperties adminSecurity) {
+			AdminSecurityProperties adminSecurity, IdentityVerificationService identityVerificationService) {
 		this.memberRepository = memberRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.emailVerificationService = emailVerificationService;
@@ -82,6 +85,7 @@ public class AuthService {
 		this.consentService = consentService;
 		this.adminMfaService = adminMfaService;
 		this.adminSecurity = adminSecurity;
+		this.identityVerificationService = identityVerificationService;
 		this.dummyPasswordHash = passwordEncoder.encode("dummy-password-for-timing");
 	}
 
@@ -101,9 +105,12 @@ public class AuthService {
 		if (!withToken && memberRepository.existsByEmail(email)) {
 			throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
 		}
+		// 휴대폰 본인인증(#239): 보냈으면 인증한 이름·번호로 가입한다. 대행사 확인은 트랜잭션 밖에서 한다.
+		VerifiedIdentity identity = identityVerificationService.fetchForSignup(request.identityVerificationId());
 
-		String phone = ContactFormats.phone(request.phone());
-		Member member = Member.create(email, passwordEncoder.encode(request.password()), request.name().trim(), phone);
+		String name = identity == null ? request.name().trim() : identity.name();
+		String phone = identity == null ? ContactFormats.phone(request.phone()) : identity.phone();
+		Member member = Member.create(email, passwordEncoder.encode(request.password()), name, phone);
 		try {
 			return transactionTemplate.execute(status -> {
 				if (withToken) {
@@ -112,6 +119,10 @@ public class AuthService {
 						throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
 					}
 					member.markEmailVerified(LocalDateTime.now());
+				}
+				if (identity != null) {
+					identityVerificationService.consume(identity, IdentityVerificationPurpose.SIGNUP);
+					member.verifyPhone(name, phone, LocalDateTime.now());
 				}
 				Member saved = memberRepository.saveAndFlush(member);
 				consentService.recordSignup(saved.getId(), Boolean.TRUE.equals(request.marketingAgreed()));

@@ -503,7 +503,7 @@ class SecurityTests {
 	@Test
 	void 비밀번호가_담긴_요청_객체는_문자열로_바꿔도_비밀번호가_드러나지_않는다() {
 		assertThat(new LoginRequest(EMAIL, PASSWORD, "captcha-token").toString()).contains(EMAIL).doesNotContain(PASSWORD, "captcha-token");
-		assertThat(new SignupRequest(EMAIL, PASSWORD, "홍길동", null, "verification-token", true, true, false).toString())
+		assertThat(new SignupRequest(EMAIL, PASSWORD, "홍길동", null, "verification-token", true, true, false, null).toString())
 				.doesNotContain(PASSWORD)
 				.doesNotContain("verification-token");
 		assertThat(new PasswordResetConfirmRequest(EMAIL, "Ab3dE9", "new-pass-5678", "captcha-token").toString())
