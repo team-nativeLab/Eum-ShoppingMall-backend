@@ -63,6 +63,8 @@ public final class ApiPolicy {
 			"/api/v1/auth/password-reset",
 			"/api/v1/auth/password-reset/confirm",
 			"/api/v1/auth/find-email",
+			"/api/v1/auth/find-email/identity",
+			"/api/v1/auth/password-reset/identity",
 			SOCIAL_LOGIN,
 			SOCIAL_SIGNUP,
 			APP_LOGIN,
@@ -195,6 +197,9 @@ public final class ApiPolicy {
 			post("/api/v1/auth/password-reset/confirm"),
 			// 이메일 찾기(#234)는 알림톡을 보내므로 비용·도배를 막는다. 같은 번호에는 하루 3통까지만 보낸다(FindEmailService).
 			post("/api/v1/auth/find-email"),
+			// 휴대폰 본인인증으로 계정 찾기·비밀번호 재설정(#239). 본인인증 ID는 한 번만 쓰지만 조회 도배를 막는다.
+			post("/api/v1/auth/find-email/identity"),
+			post("/api/v1/auth/password-reset/identity"),
 			// 현재 비밀번호를 확인하는 회원 API(비밀번호 변경, 탈퇴)는 한 묶음으로 센다(#162).
 			// 탈퇴 API로 바꿔 가며 비밀번호를 넣어 보거나 BCrypt 연산을 늘리지 못하게 한다.
 			new RateLimit(HttpMethod.PATCH, "/api/v1/me/password", "PASSWORD /api/v1/me", Limit.DEFAULT),

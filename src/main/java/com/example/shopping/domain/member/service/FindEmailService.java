@@ -9,11 +9,17 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import com.example.shopping.domain.member.dto.response.FindEmailIdentityResponse;
+import com.example.shopping.domain.member.entity.IdentityVerificationPurpose;
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberRole;
+import com.example.shopping.domain.member.entity.MemberSocialAccount;
 import com.example.shopping.domain.member.entity.MemberStatus;
+import com.example.shopping.domain.member.identity.VerifiedIdentity;
 import com.example.shopping.domain.member.repository.MemberRepository;
+import com.example.shopping.domain.member.repository.MemberSocialAccountRepository;
 import com.example.shopping.domain.notification.repository.NotificationMessageRepository;
 import com.example.shopping.domain.notification.service.NotificationService;
 import com.example.shopping.global.validation.ContactFormats;
@@ -38,14 +44,43 @@ public class FindEmailService {
 	private final NotificationMessageRepository notificationMessageRepository;
 	private final NotificationService notificationService;
 	private final String templateCode;
+	private final IdentityVerificationService identityVerificationService;
+	private final MemberSocialAccountRepository socialAccountRepository;
+	private final TransactionTemplate transactionTemplate;
 
 	public FindEmailService(MemberRepository memberRepository,
 			NotificationMessageRepository notificationMessageRepository, NotificationService notificationService,
-			@Value("${app.notification.alimtalk.find-email-template:FIND_EMAIL}") String templateCode) {
+			@Value("${app.notification.alimtalk.find-email-template:FIND_EMAIL}") String templateCode,
+			IdentityVerificationService identityVerificationService,
+			MemberSocialAccountRepository socialAccountRepository, TransactionTemplate transactionTemplate) {
 		this.memberRepository = memberRepository;
 		this.notificationMessageRepository = notificationMessageRepository;
 		this.notificationService = notificationService;
 		this.templateCode = templateCode;
+		this.identityVerificationService = identityVerificationService;
+		this.socialAccountRepository = socialAccountRepository;
+		this.transactionTemplate = transactionTemplate;
+	}
+
+	/**
+	 * 휴대폰 본인인증으로 계정 찾기(#239). 본인인증한 이름·휴대폰 번호로 가입한 회원의 이메일을 바로 돌려준다.
+	 * 휴대폰 주인임을 대행사가 확인했으므로 이메일을 가리지 않는다. 관리자 계정은 찾지 않는다.
+	 */
+	public FindEmailIdentityResponse findWithIdentity(String identityVerificationId) {
+		VerifiedIdentity identity = identityVerificationService.fetch(identityVerificationId);
+		return transactionTemplate.execute(status -> {
+			identityVerificationService.consume(identity, IdentityVerificationPurpose.FIND_EMAIL);
+			List<FindEmailIdentityResponse.Account> accounts = memberRepository
+					.findTop10ByPhoneAndStatusAndRoleOrderByIdAsc(identity.phone(), MemberStatus.ACTIVE, MemberRole.USER)
+					.stream()
+					.filter(member -> identity.sameName(member.getName()))
+					.limit(MAX_ACCOUNTS)
+					.map(member -> new FindEmailIdentityResponse.Account(member.getEmail(), member.getCreatedAt(),
+							member.hasPassword(), socialAccountRepository.findByMemberIdOrderByIdAsc(member.getId()).stream()
+									.map(MemberSocialAccount::getProvider).toList()))
+					.toList();
+			return new FindEmailIdentityResponse(accounts);
+		});
 	}
 
 	/** 맞는 회원이 없거나 오늘 보낼 수 있는 수를 넘었으면 아무것도 하지 않는다. 어느 경우든 응답은 같다. */
