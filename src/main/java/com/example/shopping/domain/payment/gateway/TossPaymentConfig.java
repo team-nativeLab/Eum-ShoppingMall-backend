@@ -3,6 +3,7 @@ package com.example.shopping.domain.payment.gateway;
 import java.net.http.HttpClient;
 import java.time.Duration;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,5 +28,19 @@ public class TossPaymentConfig {
 				.requestFactory(requestFactory)
 				.build();
 		return new TossPaymentGateway(restClient, properties, meterRegistry);
+	}
+
+	/** 토스페이먼츠 계좌인증(#241). 결제 서비스와 따로 신청하므로 TOSS_BANK_ACCOUNT_VERIFICATION_ENABLED로 켠다. */
+	@Bean
+	BankAccountVerifier bankAccountVerifier(TossProperties properties,
+			@Value("${payment.toss.bank-account-verification-enabled:false}") boolean enabled) {
+		JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
+				HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build());
+		requestFactory.setReadTimeout(Duration.ofSeconds(5));
+		RestClient restClient = RestClient.builder()
+				.baseUrl(properties.baseUrl())
+				.requestFactory(requestFactory)
+				.build();
+		return new TossBankAccountVerifier(restClient, properties, enabled);
 	}
 }

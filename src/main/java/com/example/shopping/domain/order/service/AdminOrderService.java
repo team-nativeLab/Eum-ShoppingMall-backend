@@ -17,6 +17,7 @@ import com.example.shopping.domain.order.entity.Order;
 import com.example.shopping.domain.order.entity.OrderStatus;
 import com.example.shopping.domain.order.repository.OrderRepository;
 import com.example.shopping.domain.order.service.OrderCancelService;
+import com.example.shopping.domain.payment.gateway.RefundAccount;
 import com.example.shopping.domain.payment.repository.PaymentRepository;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
@@ -57,9 +58,10 @@ public class AdminOrderService {
 		return toDetail(find(orderId));
 	}
 
+	/** @param refundAccount 가상계좌로 입금까지 끝난 주문이면 필수(#241) */
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
-	public void cancel(Long orderId, Long adminId, String reason) {
-		orderCancelService.cancelByAdmin(orderId, adminId, reason.trim());
+	public void cancel(Long orderId, Long adminId, String reason, RefundAccount refundAccount) {
+		orderCancelService.cancelByAdmin(orderId, adminId, reason.trim(), refundAccount);
 	}
 
 	@Transactional

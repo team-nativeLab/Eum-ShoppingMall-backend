@@ -70,6 +70,12 @@ public enum ErrorCode {
 	IDENTITY_VERIFICATION_REQUIRED(HttpStatus.BAD_REQUEST, "휴대폰 본인인증을 해 주세요."),
 	IDENTITY_MISMATCH(HttpStatus.BAD_REQUEST, "본인인증 정보와 가입 정보가 일치하지 않습니다."),
 	IDENTITY_PROVIDER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "본인인증 서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."),
+	REFUND_ACCOUNT_REQUIRED(HttpStatus.BAD_REQUEST, "가상계좌로 결제한 주문은 환불받을 계좌를 입력해 주세요."),
+	REFUND_ACCOUNT_HOLDER_MISMATCH(HttpStatus.BAD_REQUEST, "계좌번호와 예금주가 일치하지 않습니다."),
+	REFUND_ACCOUNT_NOT_REQUIRED(HttpStatus.BAD_REQUEST, "환불 계좌가 필요한 주문이 아닙니다."),
+	REFUND_ACCOUNT_INVALID(HttpStatus.BAD_REQUEST, "환불 계좌를 확인해 주세요. 은행·계좌번호·예금주가 맞는지, 입금할 수 있는 계좌인지 확인해 주세요."),
+	BANK_ACCOUNT_VERIFICATION_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "계좌 확인을 쓸 수 없습니다."),
+	BANK_ACCOUNT_VERIFICATION_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "지금은 계좌를 확인할 수 없습니다. 은행 점검 시간(매일 23:30~00:30)이면 잠시 후 다시 시도해 주세요."),
 	PASSWORD_NOT_SET(HttpStatus.BAD_REQUEST, "카카오·구글로 가입해 비밀번호가 없습니다. 비밀번호 찾기로 비밀번호를 정해 주세요."),
 
 	// 소셜 로그인(#225)

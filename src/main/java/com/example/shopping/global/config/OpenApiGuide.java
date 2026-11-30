@@ -60,6 +60,13 @@ final class OpenApiGuide {
 			결제가 끝나거나 가상계좌가 발급되면 주문한 옵션은 장바구니에서 빠집니다. 결제하지 않은 주문은 `expiresAt`이 지나면 만료됩니다.
 			5. 취소 버튼은 `cancellable`이 true일 때만 보여 주고, `POST /api/v1/orders/{orderNo}/cancel`로 전액 취소합니다. \
 			부분 취소는 없습니다.
+			6. `refundAccountRequired`가 true(가상계좌로 입금까지 끝난 주문)면 환불받을 계좌를 입력받아 취소 본문에 \
+			`{"refundAccount":{"bankCode":"88","accountNumber":"110123456789","holderName":"홍길동"}}`로 보냅니다. \
+			은행 선택지는 `GET /api/v1/refund-banks`(로그인 없이)이고 고른 은행의 `code`를 `bankCode`로 보냅니다. \
+			다른 결제 수단은 본문 없이 보냅니다. 예금주를 미리 확인하려면 `POST /api/v1/orders/{orderNo}/refund-account/verify` \
+			→ `valid`를 씁니다(503이면 확인 없이 취소를 보냄: `BANK_ACCOUNT_VERIFICATION_NOT_CONFIGURED`는 확인 버튼을 숨기고, \
+			`BANK_ACCOUNT_VERIFICATION_UNAVAILABLE`은 은행 점검 시간). \
+			계좌가 틀리면 400 `REFUND_ACCOUNT_HOLDER_MISMATCH`·`REFUND_ACCOUNT_INVALID`이고 주문은 그대로이니 다시 입력받습니다.
 
 			#### 회원
 			- 내 정보 `GET /api/v1/me`: `joinedAt`(가입 시각), `hasPassword`(false면 카카오·구글로만 가입), `marketingAgreed`. \
@@ -110,6 +117,8 @@ final class OpenApiGuide {
 			`DELIVERED`(배송완료)만 됩니다. 결제·입금·만료는 서버가 바꿉니다.
 			- 취소는 `cancellable`이 true일 때 `POST /api/v1/admin/orders/{orderId}/cancel`(`reason` 필수)입니다. \
 			결제된 주문은 전액 환불하고, 부분 환불·교환·반품은 없습니다.
+			- 가상계좌로 입금까지 끝난 주문(`refundAccountRequired`가 true)은 고객에게 받은 환불 계좌를 `refundAccount`로 함께 \
+			보냅니다(은행 선택지는 `GET /api/v1/refund-banks`). 없으면 400 `REFUND_ACCOUNT_REQUIRED`입니다.
 			- 관리자 경로의 `orderId`는 주문 ID(숫자)이고 고객 화면의 `orderNo`(주문번호)와 다릅니다.
 
 			#### 회원·공지

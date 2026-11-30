@@ -39,13 +39,14 @@ import com.example.shopping.domain.payment.entity.PaymentStatus;
  * @param adminMemo           고객에게 보이지 않는 내부 메모(#223)
  * @param statusHistory       상태가 바뀐 기록. 오래된 것부터(#223)
  * @param cancellable         지금 관리자가 취소할 수 있는지(#231). 결제 전·입금 대기·결제 완료·상품 준비중이면 true
+ * @param refundAccountRequired 취소할 때 환불 계좌(refundAccount)를 보내야 하는지(#241). 가상계좌로 입금까지 끝난 주문이면 true
  */
 public record AdminOrderDetailResponse(Long id, String orderNo, Long memberId, OrderStatus status, String orderName,
 		long itemAmount, long discountAmount, long shippingFee, long totalAmount, AddressResponse shippingAddress,
 		String courier, String trackingNumber, List<ItemResponse> items, PaymentResponse payment,
 		LocalDateTime createdAt, LocalDateTime paidAt, String cancelReason, Long cancelledByMemberId,
 		LocalDateTime cancelledAt, String adminMemo, List<StatusHistoryResponse> statusHistory,
-		boolean cancellable) {
+		boolean cancellable, boolean refundAccountRequired) {
 
 	/**
 	 * 주문 배송지
@@ -138,6 +139,7 @@ public record AdminOrderDetailResponse(Long id, String orderNo, Long memberId, O
 				order.getTrackingNumber(), order.getItems().stream().map(ItemResponse::from).toList(),
 				PaymentResponse.from(payment), order.getCreatedAt(), order.getPaidAt(), order.getCancelReason(),
 				order.getCancelledByMemberId(), order.getCancelledAt(), order.getAdminMemo(), statusHistory,
-				OrderStatus.ADMIN_CANCELLABLE.contains(order.getStatus()));
+				OrderStatus.ADMIN_CANCELLABLE.contains(order.getStatus()),
+				payment != null && payment.isVirtualAccount() && payment.getStatus() == PaymentStatus.DONE);
 	}
 }

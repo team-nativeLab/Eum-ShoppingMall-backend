@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -56,14 +57,19 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.example.shopping.domain.order.entity.Order;
 import com.example.shopping.domain.order.service.OrderMaintenanceScheduler;
+import com.example.shopping.domain.payment.gateway.BankAccountVerifier;
 import com.example.shopping.domain.payment.gateway.PaymentGateway;
 import com.example.shopping.domain.payment.gateway.PgPayment;
 import com.example.shopping.domain.payment.gateway.PgPayment.PgStatus;
 import com.example.shopping.domain.payment.gateway.PgRejectedException;
 import com.example.shopping.domain.payment.gateway.PgUnavailableException;
 import com.example.shopping.domain.payment.gateway.PgVirtualAccount;
+import com.example.shopping.domain.payment.gateway.RefundAccount;
+import com.example.shopping.domain.payment.gateway.RefundBank;
 import com.example.shopping.domain.product.entity.ProductSku;
 import com.example.shopping.domain.product.repository.ProductSkuRepository;
+import com.example.shopping.global.exception.BusinessException;
+import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.monitoring.OperatorAlerts;
 import com.jayway.jsonpath.JsonPath;
 
@@ -110,6 +116,9 @@ class OrderPaymentTests {
 
 	@MockitoBean
 	private PaymentGateway paymentGateway;
+
+	@MockitoBean
+	private BankAccountVerifier bankAccountVerifier;
 
 	@BeforeEach
 	void createMembers() {
@@ -889,6 +898,138 @@ class OrderPaymentTests {
 	}
 
 	@Test
+	void 가상계좌로_입금이_끝난_주문은_환불_계좌와_함께_취소한다() throws Exception {
+		long sku = insertProductWithSku("가상계좌 환불 상품", 30000, true, 5);
+		String orderNo = payWithDepositedVirtualAccount(buyer, sku, 1);
+		RefundAccount account = new RefundAccount("20", "1002123456789", "홍길동");
+		when(paymentGateway.cancel(eq(PAYMENT_KEY), anyString(), anyString(), eq(account)))
+				.thenReturn(virtualAccountPg(orderNo, PgStatus.CANCELED, 35000, LocalDateTime.now().plusDays(1)));
+
+		mockMvc.perform(get("/api/v1/orders/{orderNo}", orderNo).with(member(buyer)))
+				.andExpect(jsonPath("$.data.refundAccountRequired").value(true));
+		// 환불 계좌 없이는 취소하지 않는다.
+		mockMvc.perform(post("/api/v1/orders/{orderNo}/cancel", orderNo).with(member(buyer)))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("REFUND_ACCOUNT_REQUIRED"));
+		assertThat(statusOf(orderNo)).isEqualTo("PAID");
+
+		// 은행 점검 시간이라 계좌인증을 쓸 수 없어도 취소한다. 토스가 취소할 때 계좌를 다시 확인한다.
+		when(bankAccountVerifier.enabled()).thenReturn(true);
+		when(bankAccountVerifier.matches(account))
+				.thenThrow(new BusinessException(ErrorCode.BANK_ACCOUNT_VERIFICATION_UNAVAILABLE));
+		cancelWithRefundAccount(orderNo, "20", "1002-123-456789", " 홍길동 ")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.status").value("CANCELED"));
+		verify(paymentGateway).cancel(eq(PAYMENT_KEY), anyString(), anyString(), eq(account));
+		assertThat(refundAccountRows()).isZero();
+	}
+
+	@Test
+	void 예금주가_다르거나_토스가_환불_계좌를_거절하면_취소하지_않고_계좌를_다시_받는다() throws Exception {
+		long sku = insertProductWithSku("가상계좌 계좌확인 상품", 30000, true, 5);
+		String orderNo = payWithDepositedVirtualAccount(buyer, sku, 1);
+
+		// 계좌인증을 켰으면 토스에 환불을 요청하기 전에 예금주를 확인한다.
+		when(bankAccountVerifier.enabled()).thenReturn(true);
+		when(bankAccountVerifier.matches(any(RefundAccount.class))).thenReturn(false);
+		cancelWithRefundAccount(orderNo, "20", "1002123456789", "김철수")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("REFUND_ACCOUNT_HOLDER_MISMATCH"));
+		verify(paymentGateway, never()).cancel(anyString(), anyString(), anyString(), any(RefundAccount.class));
+		assertThat(statusOf(orderNo)).isEqualTo("PAID");
+
+		// 계좌인증을 꺼 두면 토스가 결제 취소에서 계좌를 확인한다. 거절하면 주문을 되돌리고 계좌를 다시 받는다.
+		when(bankAccountVerifier.enabled()).thenReturn(false);
+		when(paymentGateway.cancel(eq(PAYMENT_KEY), anyString(), anyString(), any(RefundAccount.class)))
+				.thenThrow(new PgRejectedException("INVALID_REFUND_ACCOUNT_NUMBER", null));
+		when(paymentGateway.findByOrderNo(orderNo))
+				.thenReturn(Optional.of(virtualAccountPg(orderNo, PgStatus.DONE, 35000, LocalDateTime.now().plusDays(1))));
+		cancelWithRefundAccount(orderNo, "20", "1002123456789", "홍길동")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("REFUND_ACCOUNT_INVALID"));
+		assertThat(statusOf(orderNo)).isEqualTo("PAID");
+		assertThat(refundAccountRows()).isZero();
+	}
+
+	@Test
+	void 환불_계좌는_은행_목록의_은행_코드와_숫자_계좌번호로만_받는다() throws Exception {
+		mockMvc.perform(get("/api/v1/refund-banks").with(anonymous()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.length()").value(RefundBank.values().length))
+				.andExpect(jsonPath("$.data[?(@.code == '88')].name").value(hasItem("신한은행")))
+				.andExpect(jsonPath("$.data[?(@.code == '06')].name").value(hasItem("KB국민은행")));
+
+		long sku = insertProductWithSku("가상계좌 입력 검사 상품", 30000, true, 5);
+		String orderNo = payWithDepositedVirtualAccount(buyer, sku, 1);
+		// 목록의 두 자리 코드만 받는다(금융결제원 세 자리 코드 004도 받지 않음). 결제사에 보내기 전에 막는다.
+		cancelWithRefundAccount(orderNo, "004", "1002123456789", "홍길동")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+				.andExpect(jsonPath("$.errors[0].field").value("refundAccount.bankCode"));
+		cancelWithRefundAccount(orderNo, "20", "------", "홍길동")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors[0].field").value("refundAccount.accountNumber"));
+		verify(paymentGateway, never()).cancel(anyString(), anyString(), anyString(), any(RefundAccount.class));
+		assertThat(statusOf(orderNo)).isEqualTo("PAID");
+	}
+
+	@Test
+	void 환불_계좌_확인은_환불_계좌가_필요한_본인_주문에만_쓴다() throws Exception {
+		long sku = insertProductWithSku("가상계좌 계좌인증 상품", 30000, true, 5);
+		String orderNo = payWithDepositedVirtualAccount(buyer, sku, 1);
+		String unpaidOrderNo = createOrder(buyer, sku, 1);
+
+		// 계좌인증을 켜지 않았으면 화면이 확인 버튼을 숨기고 바로 취소를 보내게 알린다.
+		verifyRefundAccount(buyer, orderNo)
+				.andExpect(status().isServiceUnavailable())
+				.andExpect(jsonPath("$.code").value("BANK_ACCOUNT_VERIFICATION_NOT_CONFIGURED"));
+
+		when(bankAccountVerifier.enabled()).thenReturn(true);
+		when(bankAccountVerifier.matches(new RefundAccount("20", "1002123456789", "홍길동"))).thenReturn(true);
+		verifyRefundAccount(buyer, orderNo)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.valid").value(true));
+		// 남의 계좌 예금주를 알아보는 데 쓰지 못하게, 환불 계좌가 필요 없는 주문이나 남의 주문으로는 확인하지 않는다.
+		verifyRefundAccount(buyer, unpaidOrderNo)
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("REFUND_ACCOUNT_NOT_REQUIRED"));
+		verifyRefundAccount(other, orderNo).andExpect(status().isNotFound());
+		mockMvc.perform(post("/api/v1/orders/{orderNo}/refund-account/verify", orderNo)
+						.contentType(MediaType.APPLICATION_JSON).content(REFUND_ACCOUNT))
+				.andExpect(status().isUnauthorized());
+		verify(bankAccountVerifier, times(1)).matches(any(RefundAccount.class));
+	}
+
+	@Test
+	void 결과를_모르는_가상계좌_환불은_암호화해_둔_환불_계좌로_다시_요청하고_끝나면_지운다() throws Exception {
+		long sku = insertProductWithSku("가상계좌 보정 상품", 30000, true, 5);
+		String orderNo = payWithDepositedVirtualAccount(buyer, sku, 1);
+		RefundAccount account = new RefundAccount("88", "110123456789", "홍길동");
+		when(paymentGateway.cancel(eq(PAYMENT_KEY), anyString(), anyString(), eq(account)))
+				.thenThrow(new PgUnavailableException("timeout", null))
+				.thenReturn(virtualAccountPg(orderNo, PgStatus.CANCELED, 35000, LocalDateTime.now().plusDays(1)));
+		when(paymentGateway.findByOrderNo(orderNo))
+				.thenReturn(Optional.of(virtualAccountPg(orderNo, PgStatus.DONE, 35000, LocalDateTime.now().plusDays(1))));
+
+		cancelWithRefundAccount(orderNo, "88", "110-123-456789", "홍길동").andExpect(status().isAccepted());
+		assertThat(statusOf(orderNo)).isEqualTo("CANCEL_REQUESTED");
+		// 계좌번호·예금주는 암호화해 둔다.
+		entityManager.flush();
+		String stored = jdbcTemplate.queryForObject("select account_number_cipher from order_refund_account",
+				String.class);
+		assertThat(stored).startsWith("v1:").doesNotContain("110123456789");
+
+		jdbcTemplate.update("update orders set updated_at = ? where order_no = ?",
+				LocalDateTime.now().minusMinutes(10), orderNo);
+		entityManager.clear();
+		scheduler.reconcileStuckCancellations();
+
+		assertThat(statusOf(orderNo)).isEqualTo("CANCELED");
+		verify(paymentGateway, times(2)).cancel(eq(PAYMENT_KEY), anyString(), anyString(), eq(account));
+		assertThat(refundAccountRows()).isZero();
+	}
+
+	@Test
 	void PG_환불_응답이_없으면_취소_중으로_유지하고_재고는_보정_전까지_그대로_둔다() throws Exception {
 		long sku = insertProductWithSku("안전모", 30000, true, 5);
 		String orderNo = payOrder(buyer, sku, 2);
@@ -1168,6 +1309,39 @@ class OrderPaymentTests {
 		confirm(memberId, orderNo, amount).andExpect(status().isOk());
 		return orderNo;
 	}
+
+	private String payWithDepositedVirtualAccount(long memberId, long skuId, int quantity) throws Exception {
+		String orderNo = createOrder(memberId, skuId, quantity);
+		long amount = jdbcTemplate.queryForObject("select total_amount from orders where order_no = ?", Long.class,
+				orderNo);
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, amount))
+				.thenReturn(virtualAccountPg(orderNo, PgStatus.DONE, amount, LocalDateTime.now().plusDays(1)));
+		confirm(memberId, orderNo, amount).andExpect(status().isOk());
+		return orderNo;
+	}
+
+	private ResultActions cancelWithRefundAccount(String orderNo, String bankCode, String accountNumber,
+			String holderName) throws Exception {
+		return mockMvc.perform(post("/api/v1/orders/{orderNo}/cancel", orderNo).with(member(buyer))
+				.contentType(MediaType.APPLICATION_JSON).content("""
+						{"refundAccount":{"bankCode":"%s","accountNumber":"%s","holderName":"%s"}}
+						""".formatted(bankCode, accountNumber, holderName)));
+	}
+
+	/** 테스트 트랜잭션 안에서 저장·삭제한 환불 계좌를 DB에 반영한 뒤 센다. */
+	private long refundAccountRows() {
+		entityManager.flush();
+		return jdbcTemplate.queryForObject("select count(*) from order_refund_account", Long.class);
+	}
+
+	private ResultActions verifyRefundAccount(long memberId, String orderNo) throws Exception {
+		return mockMvc.perform(post("/api/v1/orders/{orderNo}/refund-account/verify", orderNo).with(member(memberId))
+				.contentType(MediaType.APPLICATION_JSON).content(REFUND_ACCOUNT));
+	}
+
+	private static final String REFUND_ACCOUNT = """
+			{"bankCode":"20","accountNumber":"1002-123-456789","holderName":"홍길동"}
+			""";
 
 	private org.springframework.test.web.servlet.ResultActions confirm(long memberId, String orderNo, long amount)
 			throws Exception {

@@ -82,7 +82,8 @@ public class AdminOrderController {
 	@PostMapping("/{orderId}/cancel")
 	public ApiResponse<AdminOrderDetailResponse> cancelOrder(@AuthenticationPrincipal Jwt jwt,
 			@PathVariable Long orderId, @Valid @RequestBody AdminOrderCancelRequest request) {
-		adminOrderService.cancel(orderId, CurrentMember.id(jwt), request.reason());
+		adminOrderService.cancel(orderId, CurrentMember.id(jwt), request.reason(),
+				request.refundAccount() == null ? null : request.refundAccount().toRefundAccount());
 		return ApiResponse.ok(adminOrderService.getDetail(orderId));
 	}
 }

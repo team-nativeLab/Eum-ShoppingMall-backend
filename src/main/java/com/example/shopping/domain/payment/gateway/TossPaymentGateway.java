@@ -68,6 +68,17 @@ public class TossPaymentGateway implements PaymentGateway {
 				Map.of("cancelReason", reason), paymentKey);
 	}
 
+	/** 입금을 마친 가상계좌 결제는 환불받을 계좌(refundReceiveAccount)를 함께 보내야 취소된다(#241). */
+	@Override
+	public PgPayment cancel(String paymentKey, String reason, String idempotencyKey, RefundAccount refundAccount) {
+		return call(HttpMethod.POST, "/v1/payments/{paymentKey}/cancel", idempotencyKey,
+				Map.of("cancelReason", reason, "refundReceiveAccount", Map.of(
+						"bank", refundAccount.bankCode(),
+						"accountNumber", refundAccount.accountNumber(),
+						"holderName", refundAccount.holderName())),
+				paymentKey);
+	}
+
 	/** 호출 결과를 pg.requests{outcome} 지표로 센다. 카드 거절 같은 업무 거절(rejected)은 PG 장애(unavailable)가 아니다. */
 	private PgPayment call(HttpMethod method, String uri, String idempotencyKey, Map<String, Object> body,
 			Object... uriVariables) {

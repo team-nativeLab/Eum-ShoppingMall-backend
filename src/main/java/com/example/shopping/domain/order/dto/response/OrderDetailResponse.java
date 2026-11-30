@@ -9,6 +9,7 @@ import com.example.shopping.domain.order.dto.response.AdminOrderDetailResponse.P
 import com.example.shopping.domain.order.entity.Order;
 import com.example.shopping.domain.order.entity.OrderStatus;
 import com.example.shopping.domain.payment.entity.Payment;
+import com.example.shopping.domain.payment.entity.PaymentStatus;
 
 /**
  * 고객용 주문 상세. payment는 결제 전이면 null. 결제 대기 중에는 status로 결제 결과를 확인(폴링)한다.
@@ -31,6 +32,7 @@ import com.example.shopping.domain.payment.entity.Payment;
  * @param paidAt          결제 완료 시각. 결제 전이면 null
  * @param expiresAt       이 시각까지 결제하지 않으면 주문이 만료된다.
  * @param cancellable     지금 고객이 취소할 수 있는지(#231). 결제 완료(PAID)·상품 준비중(PREPARING)이면 true
+ * @param refundAccountRequired 취소할 때 환불 계좌(refundAccount)를 보내야 하는지(#241). 가상계좌로 입금까지 끝난 주문이면 true
  */
 public record OrderDetailResponse(
 		String orderNo,
@@ -48,7 +50,8 @@ public record OrderDetailResponse(
 		LocalDateTime createdAt,
 		LocalDateTime paidAt,
 		LocalDateTime expiresAt,
-		boolean cancellable) {
+		boolean cancellable,
+		boolean refundAccountRequired) {
 
 	public static OrderDetailResponse of(Order order, Payment payment) {
 		return new OrderDetailResponse(order.getOrderNo(), order.getStatus(), order.getOrderName(),
@@ -56,6 +59,7 @@ public record OrderDetailResponse(
 				AddressResponse.from(order.getShippingAddress()), order.getCourier(), order.getTrackingNumber(),
 				order.getItems().stream().map(ItemResponse::from).toList(), PaymentResponse.from(payment),
 				order.getCreatedAt(), order.getPaidAt(), order.getExpiresAt(),
-				OrderStatus.CUSTOMER_CANCELLABLE.contains(order.getStatus()));
+				OrderStatus.CUSTOMER_CANCELLABLE.contains(order.getStatus()),
+				payment != null && payment.isVirtualAccount() && payment.getStatus() == PaymentStatus.DONE);
 	}
 }
