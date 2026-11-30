@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.example.shopping.domain.consent.dto.request.MarketingConsentRequest;
 import com.example.shopping.domain.consent.dto.response.MarketingConsentResponse;
 import com.example.shopping.domain.member.dto.request.AccountWithdrawalRequest;
+import com.example.shopping.domain.member.dto.request.IdentityVerificationRequest;
 import com.example.shopping.domain.member.dto.response.MeResponse;
 import com.example.shopping.domain.member.dto.request.PasswordChangeRequest;
 import com.example.shopping.domain.member.dto.request.ProfileUpdateRequest;
@@ -64,6 +65,16 @@ public class MemberController {
 			@Valid @RequestBody PasswordChangeRequest request) {
 		memberService.changePassword(CurrentMember.id(jwt), request);
 		return ApiResponse.ok(null);
+	}
+
+	/**
+	 * 휴대폰 본인인증으로 휴대폰 번호 변경(#239). 본인인증한 이름·번호로 바꾸고 phoneVerified가 true가 된다.
+	 * 내 정보 수정(PATCH)으로 번호를 바꾸면 본인인증 확인이 풀린다.
+	 */
+	@PutMapping("/phone")
+	public ApiResponse<MeResponse> changePhone(@AuthenticationPrincipal Jwt jwt,
+			@Valid @RequestBody IdentityVerificationRequest request) {
+		return ApiResponse.ok(memberService.changePhone(CurrentMember.id(jwt), request.identityVerificationId()));
 	}
 
 	/**

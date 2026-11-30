@@ -67,6 +67,10 @@ final class OpenApiGuide {
 			- 이메일(아이디) 찾기 `POST /api/v1/auth/find-email`은 가입한 휴대폰으로 알림톡을 보내고, 응답은 계정 유무와 상관없이 같습니다. \
 			비밀번호 찾기는 이메일 인증번호(`POST /api/v1/auth/password-reset` → `/api/v1/auth/password-reset/confirm`)입니다.
 			- 이메일 중복 확인 API는 없습니다(계정이 있는지 드러내지 않습니다). 가입 요청이 `409 EMAIL_ALREADY_EXISTS`면 그때 안내합니다.
+			- 휴대폰 본인인증(PASS 등, 포트원 V2): 포트원 SDK로 본인인증을 마친 뒤 그 `identityVerificationId`를 보냅니다(10분 안에 한 번만). \
+			가입(`identityVerificationId`, 인증한 이름·번호로 가입), 이메일 찾기 `POST /api/v1/auth/find-email/identity`(이메일을 바로 받음), \
+			비밀번호 재설정 `POST /api/v1/auth/password-reset/identity`, 번호 변경 `PUT /api/v1/me/phone`에 씁니다. \
+			본인인증 키가 없으면 503(`IDENTITY_VERIFICATION_NOT_CONFIGURED`)입니다.
 			- 탈퇴: `GET /api/v1/me/withdrawal-check`로 탈퇴할 수 있는지 확인한 뒤 `DELETE /api/v1/me`(비밀번호, 사유)를 보냅니다.
 			- 리뷰는 `GET /api/v1/me/reviewable-items`의 `orderItemId`로 쓰고, 내 리뷰는 고치거나 지울 수 있습니다. \
 			상품 문의는 답변 전에만 지울 수 있습니다. 1:1 문의는 목록과 하나씩 보기(`GET /api/v1/support/inquiries/{inquiryId}`)가 있습니다.

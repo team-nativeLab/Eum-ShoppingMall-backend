@@ -18,6 +18,8 @@ import jakarta.validation.constraints.Size;
  * @param termsAgreed     이용약관 동의. 필수라 true만 받는다.
  * @param privacyAgreed   개인정보 수집·이용 동의. 필수라 true만 받는다.
  * @param marketingAgreed 마케팅 수신 동의(선택)
+ * @param identityVerificationId 휴대폰 본인인증 ID(#239, 선택). 보내면 본인인증한 이름·휴대폰 번호로 가입한다(name·phone 무시).
+ *                               본인인증을 필수로 하면(SIGNUP_IDENTITY_VERIFICATION_REQUIRED=true) 꼭 보낸다.
  */
 public record SocialSignupRequest(
 		@NotBlank(message = "가입 토큰을 보내 주세요.")
@@ -39,7 +41,10 @@ public record SocialSignupRequest(
 		@AssertTrue(message = "개인정보 수집·이용에 동의해 주세요.")
 		Boolean privacyAgreed,
 
-		Boolean marketingAgreed) {
+		Boolean marketingAgreed,
+
+		@Size(max = 100, message = "본인인증 정보가 올바르지 않습니다.")
+		String identityVerificationId) {
 
 	/** 가입 토큰은 로그에 남기지 않는다. */
 	@Override
