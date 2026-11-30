@@ -80,7 +80,7 @@ public final class ApiPolicy {
 
 	/**
 	 * 로그인 없이 조회하는 공개 데이터(GET): 메인, 사업자 정보, 추천 검색어, 카테고리, 상품(연관·추천 포함), 브랜드, 이벤트, 공지,
-	 * FAQ, 고정 콘텐츠, 약관 문서, 앱 설정, 배송비 정책, 주문서 선택지, 업로드된 이미지
+	 * FAQ, 고정 콘텐츠, 약관 문서, 앱 설정, 배송비 정책, 주문서 선택지, 환불 계좌 은행 목록, 업로드된 이미지
 	 */
 	public static final List<String> PUBLIC_GET = List.of(
 			"/files/**",
@@ -91,6 +91,7 @@ public final class ApiPolicy {
 			"/api/v1/app/config",
 			"/api/v1/shipping-policy",
 			"/api/v1/checkout/options",
+			"/api/v1/refund-banks",
 			"/api/v1/contents/**",
 			"/api/v1/legal-documents/**",
 			"/api/v1/categories/**",
@@ -210,6 +211,8 @@ public final class ApiPolicy {
 			post("/api/v1/products/*/questions"),
 			post("/api/v1/orders"),
 			post("/api/v1/orders/*/cancel"),
+			// 환불 계좌 확인(#241)은 호출마다 계좌인증 비용이 든다.
+			post("/api/v1/orders/*/refund-account/verify"),
 			post("/api/v1/payments/confirm"),
 			post("/api/v1/uploads/presigned-url"),
 			post("/api/v1/uploads"),
