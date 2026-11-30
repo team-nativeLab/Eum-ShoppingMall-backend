@@ -34,6 +34,20 @@ MySQL 스키마는 Flyway로 관리합니다. 빈 데이터베이스는 Hibernat
 
 주문 목록·상세 응답의 `cancellable`은 지금 취소할 수 있는지입니다(#231). 고객 응답은 결제 완료·상품 준비 중일 때, 관리자 응답은 위의 결제 대기·입금 대기까지 `true`입니다(`OrderStatus.CUSTOMER_CANCELLABLE`, `ADMIN_CANCELLABLE`). 화면은 이 값으로 취소 버튼을 보여 주고, 취소 규칙을 따로 두지 않습니다.
 
+## 가상계좌 환불 계좌
+
+입금까지 끝난 가상계좌 주문은 돈을 돌려받을 계좌가 있어야 토스페이먼츠에서 취소됩니다(#241). 결제 취소 API에 `refundReceiveAccount`로 함께 보냅니다.
+
+- **언제:** 주문 상세의 `refundAccountRequired`가 true(가상계좌, 입금 완료)면 고객 취소(`POST /api/v1/orders/{orderNo}/cancel`)와 관리자 취소 본문에 `refundAccount`(`bankCode`, `accountNumber`, `holderName`)를 보냅니다. 없으면 400 `REFUND_ACCOUNT_REQUIRED`입니다. 카드 등 다른 결제 수단과 입금 전 가상계좌는 보내지 않습니다(보내도 쓰지 않음).
+- **값:** `bankCode`는 `GET /api/v1/refund-banks`(로그인 없이)의 `code`입니다. 토스페이먼츠 은행 코드 표의 두 자리 코드(예: 신한 `88`, KB국민 `06`)이고 목록은 `RefundBank`에 있습니다. 목록에 없는 코드는 400 `INVALID_INPUT`입니다. `accountNumber`는 숫자 6~20자리(숫자 사이의 하이픈은 빼고 씀), `holderName`은 50자 이하입니다.
+- **예금주 확인(계좌인증):** `TOSS_BANK_ACCOUNT_VERIFICATION_ENABLED=true`면 취소하기 전에 토스페이먼츠 계좌인증(`POST /v2/bank-accounts/verify-holder-name`)으로 계좌번호와 예금주가 맞는지 확인합니다. 다르면 400 `REFUND_ACCOUNT_HOLDER_MISMATCH`입니다. 화면에서 미리 확인하려면 `POST /api/v1/orders/{orderNo}/refund-account/verify`를 부르고 `{"valid": true}`를 받습니다.
+  - 계좌인증은 결제와 따로 토스페이먼츠에 신청해야 하고 호출마다 비용이 듭니다. 결제와 같은 시크릿 키를 씁니다.
+  - 끄면(기본) 확인 API는 503 `BANK_ACCOUNT_VERIFICATION_NOT_CONFIGURED`이고, 취소할 때 토스페이먼츠가 계좌를 확인합니다.
+  - 은행 점검 시간(매일 23:30~00:30)에는 확인 API가 503 `BANK_ACCOUNT_VERIFICATION_UNAVAILABLE`일 수 있습니다. 취소는 막지 않습니다. 토스페이먼츠가 취소할 때 계좌번호·예금주를 다시 확인하므로, 계좌인증을 쓸 수 없으면 미리 확인하지 않고 취소를 요청합니다.
+  - 남의 계좌 예금주를 알아보는 데 쓰지 못하게, 확인 API는 환불 계좌가 필요한 본인 주문에만 쓰고(아니면 400 `REFUND_ACCOUNT_NOT_REQUIRED`) IP별로 요청을 제한합니다.
+- **토스페이먼츠가 거절하면:** 예금주가 다르면 400 `REFUND_ACCOUNT_HOLDER_MISMATCH`, 계좌번호·은행이 틀렸거나 입금할 수 없는 계좌면 400 `REFUND_ACCOUNT_INVALID`입니다. 주문은 취소 전 상태로 돌아가므로 계좌를 고쳐 다시 보냅니다. 환불은 취소 요청 2일 뒤에 들어갑니다(토스페이먼츠 기준).
+- **보관:** 계좌번호·예금주는 주문 ID에 묶어 AES-256-GCM으로 암호화해 `order_refund_account`에 둡니다(키는 `JWT_SECRET`에서 뽑음). 결제사 응답이 없어 취소 보정 작업이 같은 요청을 다시 보낼 때만 쓰고, 취소가 끝나거나 되돌려지면 바로 지웁니다. 로그에는 남기지 않습니다.
+
 ## 결제 정보 보관
 
 결제 기록은 법정 보관 기간(5년) 동안 남으므로 필요한 값만 저장합니다(#144).
@@ -357,6 +371,7 @@ DB·Redis에는 원래 값 대신 해시를 저장합니다(#136).
   - 로그인 잠금·인증번호 실패·요청 제한 횟수는 처음부터 다시 셉니다.
   - 보낸 인증번호와 가입 확인 토큰은 다시 받아야 하고, 모든 회원이 다시 로그인해야 합니다.
   - 입금을 기다리는 가상계좌는 웹훅 비밀값을 확인하지 못해 입금이 자동으로 반영되지 않습니다. 입금 대기 주문이 없을 때 바꾸거나, 남은 주문은 직접 확인합니다.
+  - 환불 결과를 확인 중인 가상계좌 취소는 저장한 환불 계좌를 풀 수 없어 자동으로 다시 요청하지 않고 담당자 알림(`cancel_refund_account_missing`)을 보냅니다.
 - **새 방식으로 바꿀 때(이 변경을 배포할 때):** 로그인 잠금·인증번호 실패·요청 제한 횟수는 처음부터 다시 세고, 30분짜리 가입 확인 토큰은 다시 받아야 합니다. 배포 전에 받은 Refresh 토큰과 입금 대기 가상계좌는 이전 방식(키 없는 SHA-256)도 함께 확인하므로 다시 로그인하거나 다시 결제할 필요가 없습니다. 이 확인은 Refresh 토큰 유효 기간(14일)과 가상계좌 입금 기한이 지나면 지워도 됩니다.
 
 ## 이메일 인증 제한
