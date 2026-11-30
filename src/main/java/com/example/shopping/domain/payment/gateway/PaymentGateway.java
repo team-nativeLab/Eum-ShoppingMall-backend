@@ -16,4 +16,10 @@ public interface PaymentGateway {
 
 	/** 결제 전액을 취소(환불)한다. 같은 idempotencyKey로 다시 보내도 한 번만 취소된다. */
 	PgPayment cancel(String paymentKey, String reason, String idempotencyKey);
+
+	/**
+	 * 입금을 마친 가상계좌 결제를 취소(환불)한다(#241). 환불받을 계좌를 함께 보내야 하며, 계좌번호·예금주가 맞지 않으면
+	 * PG가 거절한다(PgRejectedException의 code: INVALID_REFUND_ACCOUNT_INFO 등).
+	 */
+	PgPayment cancel(String paymentKey, String reason, String idempotencyKey, RefundAccount refundAccount);
 }

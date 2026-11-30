@@ -28,6 +28,7 @@ import com.example.shopping.domain.payment.gateway.PgPayment;
 import com.example.shopping.domain.payment.gateway.PgPayment.PgStatus;
 import com.example.shopping.domain.payment.gateway.PgRejectedException;
 import com.example.shopping.domain.payment.gateway.PgUnavailableException;
+import com.example.shopping.domain.payment.gateway.RefundAccount;
 import com.example.shopping.domain.payment.gateway.TossPaymentGateway;
 import com.example.shopping.domain.payment.gateway.TossProperties;
 
@@ -167,6 +168,27 @@ class TossPaymentGatewayTests {
 
 		assertThat(payment.status()).isEqualTo(PgStatus.CANCELED);
 		assertThat(payment.balanceAmount()).isZero();
+		server.verify();
+	}
+
+	@Test
+	void 입금을_마친_가상계좌_취소는_환불_계좌를_함께_보낸다() {
+		server.expect(requestTo(BASE_URL + "/v1/payments/pay-key/cancel"))
+				.andExpect(method(HttpMethod.POST))
+				.andExpect(header("Idempotency-Key", "cancel-ORDER-2"))
+				.andExpect(content().json("""
+						{"cancelReason":"고객 주문 취소",
+						 "refundReceiveAccount":{"bank":"20","accountNumber":"1002123456789","holderName":"홍길동"}}
+						"""))
+				.andRespond(withSuccess("""
+						{"paymentKey":"pay-key","orderId":"ORDER-2","status":"CANCELED","totalAmount":30000,
+						 "balanceAmount":0,"method":"가상계좌"}
+						""", MediaType.APPLICATION_JSON));
+
+		PgPayment payment = gateway.cancel("pay-key", "고객 주문 취소", "cancel-ORDER-2",
+				new RefundAccount("20", "1002123456789", "홍길동"));
+
+		assertThat(payment.status()).isEqualTo(PgStatus.CANCELED);
 		server.verify();
 	}
 
