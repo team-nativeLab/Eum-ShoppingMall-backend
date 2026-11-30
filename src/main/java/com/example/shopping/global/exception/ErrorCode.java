@@ -64,6 +64,12 @@ public enum ErrorCode {
 	CAPTCHA_INVALID(HttpStatus.BAD_REQUEST, "로봇이 아님을 확인하지 못했습니다. 다시 확인해 주세요."),
 	CAPTCHA_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "로봇 확인을 할 수 없습니다. 잠시 후 다시 시도해 주세요."),
 	EMAIL_SEND_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "메일을 보내지 못했습니다. 잠시 후 다시 시도해 주세요."),
+	IDENTITY_VERIFICATION_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "휴대폰 본인인증을 쓸 수 없습니다. 관리자에게 문의해 주세요."),
+	IDENTITY_VERIFICATION_FAILED(HttpStatus.BAD_REQUEST, "본인인증을 확인할 수 없습니다. 다시 인증해 주세요."),
+	IDENTITY_VERIFICATION_ALREADY_USED(HttpStatus.CONFLICT, "이미 사용한 본인인증입니다. 다시 인증해 주세요."),
+	IDENTITY_VERIFICATION_REQUIRED(HttpStatus.BAD_REQUEST, "휴대폰 본인인증을 해 주세요."),
+	IDENTITY_MISMATCH(HttpStatus.BAD_REQUEST, "본인인증 정보와 가입 정보가 일치하지 않습니다."),
+	IDENTITY_PROVIDER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "본인인증 서비스에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요."),
 	PASSWORD_NOT_SET(HttpStatus.BAD_REQUEST, "카카오·구글로 가입해 비밀번호가 없습니다. 비밀번호 찾기로 비밀번호를 정해 주세요."),
 
 	// 소셜 로그인(#225)
