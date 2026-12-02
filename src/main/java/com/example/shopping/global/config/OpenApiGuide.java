@@ -47,7 +47,8 @@ final class OpenApiGuide {
 			- 배송비는 상품마다 정하지 않는 쇼핑몰 공통 정책입니다: `GET /api/v1/shipping-policy`(`shippingFee`, \
 			`freeShippingThreshold`). 주문서 선택지(배송 요청 문구, 결제 수단)는 `GET /api/v1/checkout/options`입니다.
 			- 상품마다 있는 배송 정보는 배송 예정 안내 `shippingEstimate`와 원산지 `countryOfOrigin`뿐입니다. null이면 그 칸을 숨깁니다.
-			- 배송·교환 안내 문서는 `GET /api/v1/legal-documents/shipping`입니다. 등록하기 전에는 404이므로 숨깁니다.
+			- 상품 상세의 구매 안내(배송·교환·반품 안내) 칸은 쇼핑몰 공통 문서 `GET /api/v1/legal-documents/shipping`의 `body`로 \
+			채웁니다. 상품별 안내는 없고, 등록하기 전에는 404(`LEGAL_DOCUMENT_NOT_FOUND`)이므로 숨깁니다.
 
 			#### 장바구니 → 주문 → 결제 → 취소
 			1. 장바구니는 서버에 저장합니다(로그인 필요): `GET /api/v1/cart`, `POST /api/v1/cart/items`(같은 옵션을 다시 담으면 \
@@ -84,7 +85,7 @@ final class OpenApiGuide {
 
 			#### 서버에 없는 기능 (real 모드에서는 숨깁니다)
 			포인트·적립금, 쿠폰, 교환·반품 신청(주문 취소만 있음), 부분 취소, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인, \
-			옵션 그룹(다중 옵션), 상품별 배송비·구매 안내, 평점순 정렬, 사진 리뷰. 찜·최근 본 상품은 서버에 저장하지 않으므로 \
+			옵션 그룹(다중 옵션), 상품별 배송비·구매 안내(공통 안내는 위 배송 문서), 평점순 정렬, 사진 리뷰. 찜·최근 본 상품은 서버에 저장하지 않으므로 \
 			화면 저장소에 둡니다. 없는 값을 만들어 보여 주지 않습니다.
 			""";
 
