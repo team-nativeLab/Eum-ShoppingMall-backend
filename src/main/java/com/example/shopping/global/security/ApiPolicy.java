@@ -201,6 +201,8 @@ public final class ApiPolicy {
 			// 휴대폰 본인인증으로 계정 찾기·비밀번호 재설정(#239). 본인인증 ID는 한 번만 쓰지만 조회 도배를 막는다.
 			post("/api/v1/auth/find-email/identity"),
 			post("/api/v1/auth/password-reset/identity"),
+			// 휴대폰 번호 변경(#239)도 요청마다 포트원 본인인증을 조회하므로 같은 이유로 막는다(#246).
+			new RateLimit(HttpMethod.PUT, "/api/v1/me/phone", "PUT /api/v1/me/phone", Limit.DEFAULT),
 			// 현재 비밀번호를 확인하는 회원 API(비밀번호 변경, 탈퇴)는 한 묶음으로 센다(#162).
 			// 탈퇴 API로 바꿔 가며 비밀번호를 넣어 보거나 BCrypt 연산을 늘리지 못하게 한다.
 			new RateLimit(HttpMethod.PATCH, "/api/v1/me/password", "PASSWORD /api/v1/me", Limit.DEFAULT),
