@@ -31,7 +31,7 @@ AWS ECS Fargate와 ALB 예시 구성은 [AWS 배포 구성](deployment-aws.md)�
 - HTTPS 종료 지점에서 HTTP를 HTTPS로 리다이렉트하고 HSTS를 적용합니다.
 - 프록시 본문 제한은 최소 10 MB로 설정합니다. 애플리케이션은 이미지 파일 5 MB, 멀티파트 요청 6 MB까지 받습니다.
 - 결제 응답을 기다리는 프록시 제한은 60초 이상으로 둡니다. 현재 애플리케이션의 PG 응답 대기시간은 10초입니다.
-- 로드밸런서 헬스체크는 `GET /actuator/health/readiness`를 사용합니다. Readiness에는 Redis 상태도 포함됩니다. Redis는 토큰 검증과 공유 요청 제한에 필요하기 때문입니다.
+- 로드밸런서 헬스체크는 `GET /actuator/health/readiness`를 사용합니다. Readiness에는 Redis 상태를 넣지 않습니다. Redis가 멈추면 모든 서버가 내려가 Redis와 상관없는 기능까지 멈추기 때문입니다. Redis를 쓰는 기능(토큰 상태 캐시, 공유 요청 제한)은 장애 중 대체 동작으로 응답하고, Redis 상태는 `/actuator/health`(관리자)와 지표로 봅니다.
 - 관리자 API를 사무실 IP로 제한하려면 고정된 사무실 CIDR을 확인한 뒤 프록시 방화벽에서 별도로 적용합니다. 사무실 대역이 없으면 VPN/관리 네트워크 정책을 정해야 합니다.
 
 ## 배포 후 확인
