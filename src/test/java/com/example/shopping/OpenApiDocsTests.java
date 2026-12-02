@@ -251,6 +251,25 @@ class OpenApiDocsTests {
 		return value == null || value.toString().isBlank();
 	}
 
+	@Test
+	@SuppressWarnings("unchecked")
+	void 그룹_안내의_화면별_API_목록에_그룹의_모든_API가_있다() throws Exception {
+		// 프론트가 화면에 맞는 API를 못 찾고 "API가 없다"고 하지 않도록, 새 API를 만들면 화면별 목록에도 적어야 한다(#243).
+		for (String group : GROUPS) {
+			String json = mockMvc.perform(get("/v3/api-docs/{group}", group)).andReturn().getResponse()
+					.getContentAsString(StandardCharsets.UTF_8);
+			String description = JsonPath.read(json, "$.info.description");
+			Map<String, Map<String, Object>> paths = JsonPath.read(json, "$.paths");
+			List<String> missing = new ArrayList<>();
+			paths.forEach((path, operations) -> METHODS.stream()
+					.filter(operations::containsKey)
+					.map(method -> "`" + method.toUpperCase() + " " + path + "`")
+					.filter(api -> !description.contains(api))
+					.forEach(missing::add));
+			assertThat(missing).as("%s 그룹 안내(OpenApiGuide)의 화면별 API 목록에 없는 API", group).isEmpty();
+		}
+	}
+
 	@SuppressWarnings("unchecked")
 	private Map<String, Object> paths(String group) throws Exception {
 		String json = mockMvc.perform(get("/v3/api-docs/{group}", group)).andReturn().getResponse()

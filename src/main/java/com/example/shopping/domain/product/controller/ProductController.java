@@ -88,7 +88,8 @@ public class ProductController {
 	}
 
 	/**
-	 * WEB-005, 006 상품 상세
+	 * WEB-005, 006 상품 상세. 옵션은 skus 한 목록(옵션 그룹 없음)이다. 배송비는 GET /api/v1/shipping-policy,
+	 * 배송·교환·반품 안내는 GET /api/v1/legal-documents/shipping(쇼핑몰 공통, 없으면 404라 숨김)에서 따로 받는다.
 	 *
 	 * @param productId 상품 ID
 	 */
