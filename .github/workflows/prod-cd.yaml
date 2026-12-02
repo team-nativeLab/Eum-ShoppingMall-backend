@@ -24,7 +24,6 @@ jobs:
           cache-cleanup: always
 
       - name: Build
-        working-directory: backend
         run: ./gradlew bootJar -x test
 
       - name: Deploy backend
