@@ -10,18 +10,31 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
+      - name: checkout code
         uses: actions/checkout@v4
 
-      - name: Deploy backend
-        uses: appleboy/ssh-action@v1
+      - name: Grant execute permission for gradle
+        run: chmod +x backend/gradlew
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
-          username: ${{ secrets.SERVER_USER }}
+          cache-read-only: false
+          cache-cleanup: always
+
+      - name: Build
+        working-directory: backend
+        run: ./gradlew bootJar -x test
+
+      - name: Deploy backend
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
+        with:
+          username: ubuntu
           host: ${{ secrets.SERVER_HOST }}
           key: ${{ secrets.SERVER_KEY }}
           port: ${{ secrets.SERVER_PORT }}
           script: |
             cd ~/Eum-ShoppingMall-backend
+            git pull origin develop
             sudo docker compose up -d --build
