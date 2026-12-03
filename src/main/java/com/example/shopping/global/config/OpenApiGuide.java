@@ -48,14 +48,12 @@ final class OpenApiGuide {
 			- **회원가입:** 이메일 인증번호 보내기 `POST /api/v1/auth/email-verifications` → \
 			확인 `POST /api/v1/auth/email-verifications/confirm` → 가입 `POST /api/v1/auth/signup`. \
 			약관 본문은 `GET /api/v1/legal-documents/{type}`(`terms`·`privacy`)입니다.
-			- **이메일(아이디) 찾기:** 두 가지입니다. ① 이름·휴대폰 `POST /api/v1/auth/find-email`: 가입한 휴대폰으로 알림톡을 보내고, \
-			응답은 계정이 있든 없든 같습니다(화면에는 "보냈습니다"만). ② 휴대폰 본인인증 `POST /api/v1/auth/find-email/identity`: \
-			응답에 이메일이 옵니다. 화면에서 문자 인증번호를 입력받는 방식은 없으므로, 인증번호 칸이 있는 화면은 ①(칸 제거)이나 \
-			②(본인인증 버튼)로 바꿉니다.
-			- **비밀번호 찾기:** 이메일 인증번호 `POST /api/v1/auth/password-reset` → `POST /api/v1/auth/password-reset/confirm`, \
-			또는 휴대폰 본인인증 `POST /api/v1/auth/password-reset/identity`
+			- **이메일(아이디) 찾기:** 이름·휴대폰 `POST /api/v1/auth/find-email`: 가입한 휴대폰으로 알림톡을 보내고, \
+			응답은 계정이 있든 없든 같습니다(화면에는 "보냈습니다"만). 문자 인증번호나 휴대폰 본인인증으로 찾는 방식은 없으므로 \
+			인증번호 칸·본인인증 버튼은 두지 않습니다.
+			- **비밀번호 찾기:** 이메일 인증번호 `POST /api/v1/auth/password-reset` → `POST /api/v1/auth/password-reset/confirm`
 			- **마이페이지·내 정보:** 조회 `GET /api/v1/me`, 이름·연락처 수정 `PATCH /api/v1/me`, \
-			비밀번호 변경 `PATCH /api/v1/me/password`, 본인인증으로 휴대폰 번호 변경 `PUT /api/v1/me/phone`, \
+			비밀번호 변경 `PATCH /api/v1/me/password`, \
 			마케팅 수신 동의 `PUT /api/v1/me/marketing-consent`, 연결한 카카오·구글 `GET /api/v1/me/social-accounts`, \
 			연결 끊기 `DELETE /api/v1/me/social-accounts/{provider}`
 			- **배송지 관리:** 목록 `GET /api/v1/me/addresses`, 등록 `POST /api/v1/me/addresses`, \
@@ -133,17 +131,13 @@ final class OpenApiGuide {
 			- 이메일(아이디) 찾기 `POST /api/v1/auth/find-email`은 가입한 휴대폰으로 알림톡을 보내고, 응답은 계정 유무와 상관없이 같습니다. \
 			비밀번호 찾기는 이메일 인증번호(`POST /api/v1/auth/password-reset` → `/api/v1/auth/password-reset/confirm`)입니다.
 			- 이메일 중복 확인 API는 없습니다(계정이 있는지 드러내지 않습니다). 가입 요청이 `409 EMAIL_ALREADY_EXISTS`면 그때 안내합니다.
-			- 휴대폰 본인인증(PASS 등, 포트원 V2): 포트원 SDK로 본인인증을 마친 뒤 그 `identityVerificationId`를 보냅니다(10분 안에 한 번만). \
-			가입(`identityVerificationId`, 인증한 이름·번호로 가입), 이메일 찾기 `POST /api/v1/auth/find-email/identity`(이메일을 바로 받음), \
-			비밀번호 재설정 `POST /api/v1/auth/password-reset/identity`, 번호 변경 `PUT /api/v1/me/phone`에 씁니다. \
-			본인인증 키가 없으면 503(`IDENTITY_VERIFICATION_NOT_CONFIGURED`)입니다.
 			- 탈퇴: `GET /api/v1/me/withdrawal-check`로 탈퇴할 수 있는지 확인한 뒤 `DELETE /api/v1/me`(비밀번호, 사유)를 보냅니다.
 			- 리뷰는 `GET /api/v1/me/reviewable-items`의 `orderItemId`로 쓰고, 내 리뷰는 고치거나 지울 수 있습니다. \
 			상품 문의는 답변 전에만 지울 수 있습니다. 1:1 문의는 목록과 하나씩 보기(`GET /api/v1/support/inquiries/{inquiryId}`)가 있습니다.
 
 			#### 서버에 없는 기능 (real 모드에서는 숨깁니다)
 			포인트·적립금, 쿠폰, 교환·반품 신청(주문 취소만 있음), 부분 취소, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인, \
-			옵션 그룹(다중 옵션), 상품별 배송비·구매 안내(공통 안내는 위 배송 문서), 평점순 정렬, 사진 리뷰, 내가 쓴 리뷰·상품 문의만 모아 보기, 문자 인증번호로 계정 찾기. 찜·최근 본 상품은 서버에 저장하지 않으므로 \
+			옵션 그룹(다중 옵션), 상품별 배송비·구매 안내(공통 안내는 위 배송 문서), 평점순 정렬, 사진 리뷰, 내가 쓴 리뷰·상품 문의만 모아 보기, 문자 인증번호·휴대폰 본인인증으로 계정 찾기. 찜·최근 본 상품은 서버에 저장하지 않으므로 \
 			화면 저장소에 둡니다. 없는 값을 만들어 보여 주지 않습니다.
 			""";
 
