@@ -83,6 +83,8 @@ final class OpenApiGuide {
 			- 응답의 시각은 서버 시간(한국 시간)이고 시간대 표시가 없습니다(예: `2026-11-28T09:00:00`). \
 			이벤트 기간처럼 `+09:00`이 붙는 값은 필드 설명에 적어 두었습니다.
 			- 목록은 `page`(0부터)·`size`로 나누고, 응답은 `content`·`page`·`size`·`totalElements`·`totalPages`입니다.
+			- null이 올 수 있는 필드는 설명에 "없으면 null"처럼 적혀 있고, 스키마 타입에도 null이 들어 있습니다(OpenAPI 3.1). \
+			그 밖의 필드는 null이 오지 않습니다.
 
 			#### 상품 목록·검색 (`GET /api/v1/products`)
 			- 조건: 검색어 `query`, 카테고리 `categoryId`(하위 카테고리 포함), `brand`(여러 개), `minPrice`·`maxPrice`, \
@@ -114,6 +116,7 @@ final class OpenApiGuide {
 			2. 주문: `POST /api/v1/orders`에 품목(`skuId`, `quantity`)과 배송지를 보냅니다. 주문 버튼을 누를 때마다 새 UUID를 \
 			`Idempotency-Key` 헤더에 넣습니다. 금액은 서버가 계산합니다.
 			3. 결제: 응답의 `orderNo`·`orderName`·`amount`를 토스페이먼츠 결제창의 `orderId`·`orderName`·`amount`에 그대로 넣습니다. \
+			결제 수단은 결제창에서 고르고 서버로 보내지 않습니다. 금액은 옵션 판매가 × 수량 합계 + 배송비이고 쿠폰·포인트 할인은 없습니다. \
 			성공 주소로 돌아오면 `POST /api/v1/payments/confirm`에 `paymentKey`·`orderId`·`amount`를 보냅니다.
 			4. 결과는 `GET /api/v1/orders/{orderNo}`의 `status`로 봅니다(가상계좌는 입금 전까지 `WAITING_DEPOSIT`). \
 			결제가 끝나거나 가상계좌가 발급되면 주문한 옵션은 장바구니에서 빠집니다. 결제하지 않은 주문은 `expiresAt`이 지나면 만료됩니다.
@@ -155,7 +158,7 @@ final class OpenApiGuide {
 
 			- **로그인·세션:** 로그인 `POST /api/v1/admin/auth/login`, OTP 등록 `POST /api/v1/admin/auth/mfa/setup`, \
 			OTP 확인 `POST /api/v1/admin/auth/mfa/verify`, 재발급 `POST /api/v1/admin/auth/refresh`, \
-			로그아웃 `POST /api/v1/admin/auth/logout`
+			로그아웃 `POST /api/v1/admin/auth/logout`, 새로 고침 뒤 관리자 정보 복원 `GET /api/v1/admin/me`
 			- **대시보드:** `GET /api/v1/admin/dashboard`
 			- **상품:** 목록 `GET /api/v1/admin/products`, 상세 `GET /api/v1/admin/products/{productId}`, \
 			등록 `POST /api/v1/admin/products`, 수정 `PATCH /api/v1/admin/products/{productId}`, \
@@ -211,6 +214,8 @@ final class OpenApiGuide {
 			### 화면 연동 안내 (관리자)
 			#### 로그인
 			- 관리자는 위의 관리자 로그인만 씁니다. 고객 로그인(`/api/v1/auth/login`)과 카카오·구글 로그인은 관리자 계정을 받지 않습니다.
+			- 화면을 새로 고치면 `POST /api/v1/admin/auth/refresh`로 토큰을 받고 `GET /api/v1/admin/me`로 관리자 정보\
+			(`id`, `email`, `name`, `role`: `ADMIN`·`SUPER_ADMIN`, `status`)를 복원합니다.
 
 			#### 상품 상태
 			- 판매와 노출을 `status` 하나로 관리합니다: `ON_SALE`(보이고 주문 가능), `SOLD_OUT`(보이지만 품절 표시, 주문 불가), \
@@ -231,12 +236,18 @@ final class OpenApiGuide {
 
 			#### 주문
 			- 상태 변경(`PATCH /api/v1/admin/orders/{orderId}`)은 `PREPARING`(상품 준비중), `SHIPPED`(배송중, 택배사·송장번호 필요), \
-			`DELIVERED`(배송완료)만 됩니다. 결제·입금·만료는 서버가 바꿉니다.
+			`DELIVERED`(배송완료)만 됩니다. 결제·입금·만료는 서버가 바꿉니다. \
+			순서는 `PAID` → `PREPARING` → `SHIPPED` → `DELIVERED` 한 단계씩이고, 건너뛰거나 되돌리면 409(`INVALID_ORDER_STATUS`)입니다. \
+			`SHIPPED`로 바꿀 때 송장이 없으면 같은 요청에 `courier`·`trackingNumber`를 함께 보냅니다(없으면 400 `INVOICE_REQUIRED`).
 			- 취소는 `cancellable`이 true일 때 `POST /api/v1/admin/orders/{orderId}/cancel`(`reason` 필수)입니다. \
 			결제된 주문은 전액 환불하고, 부분 환불·교환·반품은 없습니다.
 			- 가상계좌로 입금까지 끝난 주문(`refundAccountRequired`가 true)은 고객에게 받은 환불 계좌를 `refundAccount`로 함께 \
 			보냅니다(은행 선택지는 `GET /api/v1/refund-banks`). 없으면 400 `REFUND_ACCOUNT_REQUIRED`입니다.
 			- 관리자 경로의 `orderId`는 주문 ID(숫자)이고 고객 화면의 `orderNo`(주문번호)와 다릅니다.
+
+			#### 이벤트
+			- 진행 상태(`ONGOING`·`UPCOMING`·`ENDED`)는 직접 입력하지 않습니다. 서버가 기간(`startAt`·`endAt`)으로 계산하고, \
+			고객 화면에서 내리려면 `visible`을 false로 합니다.
 
 			#### 회원·공지
 			- 회원 목록은 `status`(`ACTIVE`, `SUSPENDED`, `WITHDRAWN`)로 나눠 봅니다. 탈퇴 회원은 이메일·이름이 익명화되어 있고, \

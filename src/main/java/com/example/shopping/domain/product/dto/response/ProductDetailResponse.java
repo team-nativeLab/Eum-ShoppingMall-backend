@@ -22,7 +22,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param name              상품명
  * @param brand             브랜드 이름. 없으면 null
  * @param description       상품 설명. 서식은 descriptionFormat
- * @param imageUrl          대표 이미지. 갤러리가 있으면 첫 이미지와 같다.
+ * @param imageUrl          대표 이미지. 없으면 null. 갤러리가 있으면 첫 이미지와 같다.
  * @param price             대표 판매가(원). 주문 단가는 고른 옵션의 가격(skus[].price)이다. 금액 미표시 상품이면 null
  * @param listPrice         정가. 없으면 null
  * @param priceVisible      금액 공개 여부. false면 주문 대신 견적 문의로 안내한다.
