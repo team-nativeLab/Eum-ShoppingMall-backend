@@ -166,6 +166,82 @@ class OrderPaymentTests {
 	}
 
 	@Test
+	void 제주와_도서산간_배송지는_추가_배송비를_켰을_때만_받고_무료배송이어도_받는다() throws Exception {
+		long adminId = 900L;
+		long sku = insertProductWithSku("안전화", 30000, true, 20);
+		// 켜기 전에는 지역만 알려 주고 추가 배송비는 0이다.
+		mockMvc.perform(get("/api/v1/shipping-policy/remote-area").param("zipCode", "63000").with(anonymous()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.area").value("JEJU"))
+				.andExpect(jsonPath("$.data.extraFee").value(0));
+
+		mockMvc.perform(put("/api/v1/admin/shipping-policy").with(admin(adminId))
+						.contentType(MediaType.APPLICATION_JSON).content("""
+								{"shippingFee":3000,"freeShippingThreshold":50000,"remoteAreaFeeEnabled":true,
+								 "jejuExtraFee":3000,"islandExtraFee":5000,"islandZipRanges":"40200-40240, 23100",
+								 "returnShippingFee":6000,"exchangeShippingFee":7000,"combineReturnShipping":false}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.islandZipRanges").value("40200-40240,23100"))
+				.andExpect(jsonPath("$.data.returnShippingFee").value(6000))
+				.andExpect(jsonPath("$.data.exchangeShippingFee").value(7000))
+				.andExpect(jsonPath("$.data.combineReturnShipping").value(false));
+		// 기본 배송비·무료배송 기준만 보내는 예전 화면이 저장해도 추가 배송비는 그대로다.
+		mockMvc.perform(put("/api/v1/admin/shipping-policy").with(admin(adminId))
+						.contentType(MediaType.APPLICATION_JSON).content("{\"shippingFee\":3000,\"freeShippingThreshold\":50000}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.remoteAreaFeeEnabled").value(true))
+				.andExpect(jsonPath("$.data.jejuExtraFee").value(3000));
+		mockMvc.perform(get("/api/v1/shipping-policy").with(anonymous()))
+				.andExpect(jsonPath("$.data.islandExtraFee").value(5000));
+
+		mockMvc.perform(get("/api/v1/shipping-policy/remote-area").param("zipCode", "40210").with(anonymous()))
+				.andExpect(jsonPath("$.data.area").value("ISLAND"))
+				.andExpect(jsonPath("$.data.extraFee").value(5000));
+		mockMvc.perform(get("/api/v1/shipping-policy/remote-area").param("zipCode", "06236").with(anonymous()))
+				.andExpect(jsonPath("$.data.area").value("NONE"))
+				.andExpect(jsonPath("$.data.extraFee").value(0));
+		mockMvc.perform(get("/api/v1/shipping-policy/remote-area").param("zipCode", "1234").with(anonymous()))
+				.andExpect(status().isBadRequest());
+
+		// 제주: 30,000원 1개 → 배송비 3,000 + 제주 추가 3,000
+		String jeju = createOrderTo(buyer, sku, 1, "63100");
+		mockMvc.perform(get("/api/v1/orders/{orderNo}", jeju).with(member(buyer)))
+				.andExpect(jsonPath("$.data.shippingFee").value(6000))
+				.andExpect(jsonPath("$.data.remoteAreaFee").value(3000))
+				.andExpect(jsonPath("$.data.totalAmount").value(36000));
+		// 무료배송(60,000원)이어도 도서산간 추가 배송비는 받는다.
+		String island = createOrderTo(buyer, sku, 2, "23100");
+		mockMvc.perform(get("/api/v1/orders/{orderNo}", island).with(member(buyer)))
+				.andExpect(jsonPath("$.data.shippingFee").value(5000))
+				.andExpect(jsonPath("$.data.remoteAreaFee").value(5000))
+				.andExpect(jsonPath("$.data.totalAmount").value(65000));
+		String normal = createOrderTo(buyer, sku, 2, "06236");
+		mockMvc.perform(get("/api/v1/orders/{orderNo}", normal).with(member(buyer)))
+				.andExpect(jsonPath("$.data.shippingFee").value(0))
+				.andExpect(jsonPath("$.data.remoteAreaFee").value(0));
+
+		// 범위의 시작이 끝보다 크거나 형식이 틀리면 저장하지 않는다.
+		for (String ranges : new String[] { "40240-40200", "4020-4024", "abc" }) {
+			mockMvc.perform(put("/api/v1/admin/shipping-policy").with(admin(adminId))
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("{\"shippingFee\":3000,\"islandZipRanges\":\"%s\"}".formatted(ranges)))
+					.andExpect(status().isBadRequest());
+		}
+	}
+
+	/** 배송지 우편번호만 바꿔 주문을 만든다(#254). */
+	private String createOrderTo(long memberId, long skuId, int quantity, String zipCode) throws Exception {
+		String delivery = DELIVERY.replace("\"06236\"", "\"" + zipCode + "\"");
+		String body = mockMvc.perform(post("/api/v1/orders").with(member(memberId))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"items\":" + items(skuId, quantity) + ",\"delivery\":" + delivery + "}"))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		return JsonPath.read(body, "$.data.orderNo");
+	}
+
+	@Test
 	void 관리자가_바꾼_배송비_정책은_장바구니와_새_주문에만_적용된다() throws Exception {
 		long adminId = 900L;
 		long helmetSku = insertProductWithSku("안전모", 30000, true, 10);
