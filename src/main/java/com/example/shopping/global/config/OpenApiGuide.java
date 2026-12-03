@@ -40,6 +40,7 @@ final class OpenApiGuide {
 			- **장바구니:** 조회 `GET /api/v1/cart`, 담기 `POST /api/v1/cart/items`, 수량·선택 `PATCH /api/v1/cart/items/{skuId}`, \
 			빼기 `DELETE /api/v1/cart/items/{skuId}`
 			- **주문서·결제:** 배송비·배송 요청 문구·결제 수단 `GET /api/v1/checkout/options`, 저장한 배송지 `GET /api/v1/me/addresses`, \
+			배송지의 제주·도서산간 추가 배송비 `GET /api/v1/shipping-policy/remote-area`, \
 			주문 `POST /api/v1/orders`, 결제 승인 `POST /api/v1/payments/confirm`. \
 			`POST /api/v1/payments/webhook`은 토스페이먼츠가 부르는 API이고 화면에서 부르지 않습니다.
 			- **주문 내역·상세·취소:** 목록 `GET /api/v1/orders`, 주문 완료·상세(가상계좌 입금 정보 포함) `GET /api/v1/orders/{orderNo}`, \
@@ -104,6 +105,9 @@ final class OpenApiGuide {
 			#### 배송
 			- 배송비는 상품마다 정하지 않는 쇼핑몰 공통 정책입니다: `GET /api/v1/shipping-policy`(`shippingFee`, \
 			`freeShippingThreshold`). 주문서 선택지(배송 요청 문구, 결제 수단)는 `GET /api/v1/checkout/options`입니다.
+			- 제주·도서산간 배송지는 추가 배송비가 붙고 무료배송이어도 받습니다(`remoteAreaFeeEnabled`일 때). 주문서에서 배송지를 고르면 \
+			`GET /api/v1/shipping-policy/remote-area?zipCode=`로 금액을 받아 배송비에 더해 보여 주고, 주문 상세에는 `shippingFee`에 \
+			들어간 금액이 `remoteAreaFee`로 따로 나옵니다. 반품·교환 배송비는 배송비 정책의 `returnShippingFee`·`exchangeShippingFee`입니다.
 			- 상품마다 있는 배송 정보는 배송 예정 안내 `shippingEstimate`와 원산지 `countryOfOrigin`뿐입니다. null이면 그 칸을 숨깁니다.
 			- 상품 상세의 구매 안내(배송·교환·반품 안내) 칸은 쇼핑몰 공통 문서 `GET /api/v1/legal-documents/shipping`의 `body`로 \
 			채웁니다. 상품별 안내는 없고, 등록하기 전에는 404(`LEGAL_DOCUMENT_NOT_FOUND`)이므로 숨깁니다.
@@ -257,12 +261,15 @@ final class OpenApiGuide {
 			상품별 배송비와 배송 방식은 없습니다. 배송 방법은 `GET /api/v1/checkout/options`의 `shippingMethods`(지금은 일반 배송 하나)입니다.
 			- 배송·교환·반품 안내 본문은 상품마다가 아니라 쇼핑몰 공통 문서 하나입니다: \
 			`PUT /api/v1/admin/legal-documents/shipping`(고객은 `GET /api/v1/legal-documents/shipping`).
-			- 제주·도서산간 추가 배송비와 반품·교환 배송비는 없습니다.
+			- 제주·도서산간 추가 배송비(#254): `remoteAreaFeeEnabled`를 켜면 제주(우편번호 63000~63644)는 `jejuExtraFee`, \
+			`islandZipRanges`(택배사의 도서산간 우편번호 범위, 예: `40200-40240, 23100`)에 드는 배송지는 `islandExtraFee`를 \
+			배송비에 더합니다. 무료배송이어도 받습니다. 반품·교환 배송비는 `returnShippingFee`·`exchangeShippingFee`, 여러 상품 반품의 \
+			배송비를 한 번만 받으려면 `combineReturnShipping`입니다. 이 값들은 `PUT`에서 빼거나 null이면 그대로 둡니다.
 
 			#### 서버에 없는 기능 (real 모드에서는 메뉴를 숨깁니다)
 			발주(주문을 발주처로 보내기·발주 기록), 교환·반품 클레임, 쿠폰, 포인트, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인 설정, \
 			옵션 그룹, 상품별 구매 안내, \
-			상품별 배송비·배송 방식·배송 안내, 제주·도서산간 추가 배송비, 반품·교환 배송비. \
+			상품별 배송비·배송 방식·배송 안내. \
 			저장되지 않는 화면을 남기지 않습니다.
 			""";
 

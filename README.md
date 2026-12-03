@@ -392,6 +392,14 @@ DB·Redis에는 원래 값 대신 해시를 저장합니다(#136).
 
 주문에 할인은 없고, 상품 합계에 더해지는 금액은 배송비뿐입니다. 관리자는 `GET`/`PUT /api/v1/admin/shipping-policy`(`{"shippingFee":3000,"freeShippingThreshold":50000}`)로 정합니다.
 
+- **제주·도서산간 추가 배송비(#254):**
+  - `remoteAreaFeeEnabled`를 켜면 배송지 우편번호에 따라 배송비에 추가 배송비를 더합니다. 제주(63000~63644)는 `jejuExtraFee`, `islandZipRanges`에 든 우편번호는 `islandExtraFee`입니다.
+  - 도서산간 범위는 택배사가 주는 우편번호 목록을 `40200-40240, 23100`처럼 넣습니다. 형식이 틀리면 400입니다.
+  - 무료배송이어도 추가 배송비는 받습니다. 주문에는 그때의 추가 배송비가 `remoteAreaFee`로 따로 남습니다.
+  - 주문서는 `GET /api/v1/shipping-policy/remote-area?zipCode=`(로그인 없이)로 배송지의 추가 배송비를 미리 보여 줍니다.
+- **반품·교환 배송비:** `returnShippingFee`·`exchangeShippingFee`, 여러 상품 반품의 배송비를 한 번만 받는 `combineReturnShipping`(기본 켬). 반품·교환 신청에서 씁니다.
+- **보내지 않은 값:** 위 값들은 `PUT`에서 빼거나 null이면 그대로 둡니다. 기본 배송비·무료배송 기준만 보내는 예전 화면도 추가 배송비를 지우지 않습니다.
+
 - 상품 합계가 `freeShippingThreshold` 이상이면 무료배송입니다.
 - `freeShippingThreshold`를 빼면 항상 배송비를 받습니다.
 - `shippingFee`가 0이면 무료배송입니다.
