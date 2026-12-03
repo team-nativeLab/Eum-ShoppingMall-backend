@@ -9,6 +9,7 @@ import org.springframework.util.StringUtils;
 
 import com.example.shopping.domain.consent.dto.response.MarketingConsentResponse;
 import com.example.shopping.domain.consent.service.ConsentService;
+import com.example.shopping.domain.member.dto.response.AdminMeResponse;
 import com.example.shopping.domain.member.dto.response.MeResponse;
 import com.example.shopping.domain.member.dto.request.PasswordChangeRequest;
 import com.example.shopping.domain.member.dto.request.ProfileUpdateRequest;
@@ -44,6 +45,15 @@ public class MemberService {
 	private final ConsentService consentService;
 	private final IdentityVerificationService identityVerificationService;
 	private final TransactionTemplate transactionTemplate;
+
+	/** 관리자 세션 복원(#248). 관리자 API 권한은 토큰으로 확인하고, 그 사이 역할이 바뀌었으면 막는다. */
+	public AdminMeResponse getAdminMe(Long memberId) {
+		Member member = findActive(memberId);
+		if (!member.getRole().canAccessAdminApi()) {
+			throw new BusinessException(ErrorCode.FORBIDDEN);
+		}
+		return AdminMeResponse.from(member);
+	}
 
 	public MeResponse getMe(Long memberId) {
 		return MeResponse.of(findActive(memberId), consentService.marketingAgreed(memberId));
