@@ -8,7 +8,8 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 
 /**
- * 쇼핑몰 공통 배송비 정책 저장(모든 상품에 같다). 상품별 배송비, 제주·도서산간 추가 배송비, 반품·교환 배송비는 없다.
+ * 쇼핑몰 공통 배송비 정책 저장(모든 상품에 같다). 상품별 배송비, 제주·도서산간 추가 배송비, 반품·교환 배송비, 할인 설정은 없다.
+ * 관리자 설정 화면에서 서버에 저장되는 배송·할인 설정은 이 두 값뿐이다(#248).
  *
  * @param shippingFee           배송비(원). 0이면 항상 무료배송
  * @param freeShippingThreshold 상품 금액이 이 값 이상이면 무료배송(원). 비우면 금액과 관계없이 배송비를 받는다.

@@ -270,6 +270,61 @@ class OpenApiDocsTests {
 		}
 	}
 
+	@Test
+	void 관리자_주문_상태_변경은_세_가지_상태만_받는다() throws Exception {
+		mockMvc.perform(get("/v3/api-docs/admin"))
+				.andExpect(jsonPath("$.components.schemas.AdminOrderUpdateRequest.properties.status.enum",
+						containsInAnyOrder("PREPARING", "SHIPPED", "DELIVERED")));
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void 설명에_null이_적힌_필드는_스키마_타입도_null을_허용한다() throws Exception {
+		Map<String, Map<String, Object>> all = new TreeMap<>();
+		for (String group : GROUPS) {
+			String json = mockMvc.perform(get("/v3/api-docs/{group}", group)).andReturn().getResponse()
+					.getContentAsString(StandardCharsets.UTF_8);
+			Map<String, Map<String, Object>> schemas = JsonPath.read(json, "$.components.schemas");
+			List<String> missing = new ArrayList<>();
+			schemas.forEach((name, schema) -> {
+				Map<String, Map<String, Object>> properties = (Map<String, Map<String, Object>>) schema.get("properties");
+				if (properties == null) {
+					return;
+				}
+				properties.forEach((property, definition) -> {
+					all.put(name + "." + property, definition);
+					Object description = definition.get("description");
+					if (description != null && description.toString().contains("null") && !allowsNull(definition)) {
+						missing.add(name + "." + property);
+					}
+				});
+			});
+			assertThat(missing).as("%s 그룹에서 설명에 null이 있는데 타입이 null을 허용하지 않는 필드", group).isEmpty();
+		}
+		// 프론트가 물어본 필드(#248)
+		assertThat(List.of("ProductDetailResponse.categoryId", "ProductDetailResponse.brand", "ProductDetailResponse.imageUrl",
+				"ProductDetailResponse.price", "ProductDetailResponse.listPrice", "ProductDetailResponse.rating",
+				"BrandAdminResponse.englishName", "BrandAdminResponse.logoUrl", "BrandAdminResponse.tagline",
+				"InquiryResponse.answer", "ProductQuestionResponse.content", "ProductQuestionResponse.answer",
+				"ProductQuestionResponse.answeredAt", "ProductReviewResponse.adminReply",
+				"ProductReviewResponse.adminRepliedAt", "OrderDetailResponse.payment"))
+				.allSatisfy(field -> assertThat(all).hasEntrySatisfying(field,
+						definition -> assertThat(allowsNull(definition)).as(field).isTrue()));
+	}
+
+	/** type: ["string", "null"] 이거나 anyOf에 {type: "null"}이 있으면 null을 허용한다. */
+	private static boolean allowsNull(Map<String, Object> definition) {
+		if (isNullType(definition.get("type"))) {
+			return true;
+		}
+		return definition.get("anyOf") instanceof List<?> options
+				&& options.stream().anyMatch(option -> option instanceof Map<?, ?> map && isNullType(map.get("type")));
+	}
+
+	private static boolean isNullType(Object type) {
+		return "null".equals(type) || (type instanceof List<?> types && types.contains("null"));
+	}
+
 	@SuppressWarnings("unchecked")
 	private Map<String, Object> paths(String group) throws Exception {
 		String json = mockMvc.perform(get("/v3/api-docs/{group}", group)).andReturn().getResponse()

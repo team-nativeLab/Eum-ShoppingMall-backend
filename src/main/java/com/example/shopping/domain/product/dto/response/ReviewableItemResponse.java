@@ -14,7 +14,7 @@ import com.example.shopping.domain.product.entity.Product;
  * @param productId   상품 ID
  * @param productName 주문할 때의 상품 이름
  * @param optionLabel 주문할 때 고른 옵션 이름
- * @param imageUrl    지금의 상품 대표 이미지
+ * @param imageUrl    지금의 상품 대표 이미지. 없으면 null
  */
 public record ReviewableItemResponse(
 		Long orderItemId,

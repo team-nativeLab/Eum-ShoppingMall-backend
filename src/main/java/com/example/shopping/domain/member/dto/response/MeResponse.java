@@ -12,7 +12,7 @@ import com.example.shopping.domain.member.entity.MemberRole;
  * @param email           이메일(로그인 식별자)
  * @param name            이름
  * @param phone           연락처. 없으면 null
- * @param role            권한. USER(회원), ADMIN(관리자)
+ * @param role            권한. USER(회원), ADMIN(관리자), SUPER_ADMIN(최고 관리자)
  * @param hasPassword     비밀번호가 있는 계정인지(#225). 카카오·구글로만 가입했으면 false라, 비밀번호 변경 대신 비밀번호 찾기로 정하고
  *                        탈퇴할 때 비밀번호를 보내지 않는다.
  * @param joinedAt        가입 시각(#229)

@@ -1253,6 +1253,25 @@ class AdminApiTests {
 				""".formatted(email, password);
 	}
 
+	@Test
+	void 관리자_화면은_새로_고친_뒤_관리자_정보를_복원한다() throws Exception {
+		long adminId = insertMember("restore-admin@example.com", "복원관리자", "ADMIN");
+		long memberId = insertMember("restore-member@example.com", "복원회원", "USER");
+
+		mockMvc.perform(get("/api/v1/admin/me").with(admin(adminId)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.id").value(adminId))
+				.andExpect(jsonPath("$.data.email").value("restore-admin@example.com"))
+				.andExpect(jsonPath("$.data.role").value("ADMIN"))
+				.andExpect(jsonPath("$.data.status").value("ACTIVE"));
+		// 회원 토큰은 관리자 API에 들어오지 못하고, 관리자 토큰이라도 그 사이 회원으로 바뀌었으면 막는다.
+		mockMvc.perform(get("/api/v1/admin/me").with(jwt().jwt(token -> token.subject(String.valueOf(memberId)))
+				.authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(get("/api/v1/admin/me").with(admin(memberId)))
+				.andExpect(status().isForbidden());
+	}
+
 	private long insertMember(String email, String name, String role) {
 		jdbcTemplate.update("""
 				insert into member (email, password_hash, name, phone, role, status, created_at, updated_at)

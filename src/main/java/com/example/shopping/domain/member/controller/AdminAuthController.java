@@ -76,6 +76,7 @@ public class AdminAuthController {
 
 	/**
 	 * 관리자 Refresh 쿠키로 Access 토큰을 다시 발급한다. Refresh 토큰도 새것으로 교체된다.
+	 * 응답에는 토큰만 있다. 화면을 새로 고친 뒤 관리자 정보는 GET /api/v1/admin/me로 복원한다(#248).
 	 *
 	 * @param refreshToken 관리자 Refresh 토큰 쿠키(admin_refresh_token). 브라우저가 자동으로 붙인다.
 	 */

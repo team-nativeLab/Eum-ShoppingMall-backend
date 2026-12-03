@@ -1,9 +1,11 @@
 package com.example.shopping.global.config;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
@@ -170,7 +172,54 @@ public class OpenApiConfig {
 				openApi.setComponents(new Components());
 			}
 			openApi.getComponents().addSchemas(ERROR_RESPONSE, errorResponseSchema());
+			markNullable(openApi.getComponents().getSchemas());
 		};
+	}
+
+	/**
+	 * 설명에 "없으면 null"처럼 null이 적힌 필드는 OpenAPI 3.1 타입에도 null을 넣는다(#248). 설명과 타입이 어긋나면
+	 * 프론트가 생성한 타입이 실제 응답과 달라진다. 다른 스키마를 가리키는 필드는 그 스키마와 null 중 하나(anyOf)로 바꾼다.
+	 */
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	static void markNullable(Map<String, Schema> schemas) {
+		if (schemas == null) {
+			return;
+		}
+		for (Schema<?> schema : schemas.values()) {
+			Map<String, Schema> properties = schema.getProperties();
+			if (properties != null) {
+				properties.replaceAll((name, property) -> nullableIfDescribed(property));
+			}
+		}
+	}
+
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	private static Schema nullableIfDescribed(Schema property) {
+		String description = property.getDescription();
+		if (description == null || !description.contains("null")) {
+			return property;
+		}
+		if (property.get$ref() != null) {
+			Schema reference = new Schema<>();
+			reference.set$ref(property.get$ref());
+			Schema nullType = new Schema<>();
+			nullType.addType("null");
+			Schema nullable = new Schema<>();
+			nullable.setDescription(description);
+			nullable.setAnyOf(List.of(reference, nullType));
+			return nullable;
+		}
+		Set<String> types = new LinkedHashSet<>();
+		if (property.getTypes() != null) {
+			types.addAll(property.getTypes());
+		} else if (property.getType() != null) {
+			types.add(property.getType());
+		}
+		if (!types.isEmpty()) {
+			types.add("null");
+			property.setTypes(types);
+		}
+		return property;
 	}
 
 	/**
