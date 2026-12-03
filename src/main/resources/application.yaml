@@ -148,8 +148,9 @@ security:
     # 이만큼 틀리면 그때부터 1시간 동안 그 이메일로 인증번호를 받거나 확인할 수 없다.
     max-failures: 5
   admin:
-    # 관리자 로그인에 OTP(TOTP) 2단계 인증을 요구한다(#164). 끄더라도 OTP를 등록한 관리자는 OTP를 확인한다. 운영에서는 끄지 않는다.
-    mfa-required: ${ADMIN_MFA_REQUIRED:true}
+    # 관리자 로그인에 OTP(TOTP) 2단계 인증을 요구할지(#164). 지금은 보류(false, #252): 관리자는 웹 로그인의 비밀번호만으로 들어오고,
+    # OTP를 등록한 관리자에게도 묻지 않는다. true로 켜면 모든 관리자가 웹 로그인 뒤 OTP를 확인한다(처음이면 등록부터).
+    mfa-required: ${ADMIN_MFA_REQUIRED:false}
     # OTP 앱에 보일 서비스 이름
     mfa-issuer: ${ADMIN_MFA_ISSUER:Eum Shopping}
     # 관리자가 이 시간 동안 재발급하지 않으면(쓰지 않으면) 다시 로그인해야 한다. 개인정보의 안전성 확보조치 기준 제6조의 접속 자동 차단
