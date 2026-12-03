@@ -7,12 +7,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.example.shopping.domain.member.entity.EmailVerification;
-import com.example.shopping.domain.member.entity.IdentityVerificationPurpose;
 import com.example.shopping.domain.member.entity.Member;
-import com.example.shopping.domain.member.entity.MemberRole;
 import com.example.shopping.domain.member.entity.MemberStatus;
 import com.example.shopping.domain.member.entity.VerificationPurpose;
-import com.example.shopping.domain.member.identity.VerifiedIdentity;
 import com.example.shopping.domain.member.repository.MemberRepository;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
@@ -40,7 +37,6 @@ public class PasswordResetService {
 	private final LoginAttemptLimiter loginAttemptLimiter;
 	private final BackgroundEmailSender backgroundEmailSender;
 	private final TransactionTemplate transactionTemplate;
-	private final IdentityVerificationService identityVerificationService;
 
 	/**
 	 * 사용 중인 계정(ACTIVE)일 때만 인증번호를 보낸다. 1분 안에 다시 요청하거나 하루 한도를 넘거나,
@@ -105,29 +101,6 @@ public class PasswordResetService {
 		}
 		attemptGuard.reset(email, VerificationPurpose.PASSWORD_RESET);
 		// 본인이 비밀번호를 새로 정했으므로 로그인 실패로 막힌 상태도 푼다.
-		loginAttemptLimiter.reset(email);
-	}
-
-	/**
-	 * 휴대폰 본인인증으로 비밀번호 재설정(#239). 이메일의 계정이 본인인증한 이름·휴대폰 번호로 가입했으면 비밀번호를 바꾼다.
-	 * 맞지 않으면 400(IDENTITY_MISMATCH). 다른 기기의 로그인을 모두 끊고 로그인 실패 제한도 푼다(이메일 재설정과 같다).
-	 * 관리자 계정은 이 방법으로 바꿀 수 없다.
-	 */
-	public void resetPasswordWithIdentity(String identityVerificationId, String rawEmail, String newPassword) {
-		String email = ContactFormats.loginEmail(rawEmail);
-		VerifiedIdentity identity = identityVerificationService.fetch(identityVerificationId);
-		String passwordHash = passwordEncoder.encode(newPassword);
-		transactionTemplate.executeWithoutResult(status -> {
-			Member member = findActive(email);
-			if (member == null || member.getRole() != MemberRole.USER || !identity.phone().equals(member.getPhone())
-					|| !identity.sameName(member.getName())) {
-				throw new BusinessException(ErrorCode.IDENTITY_MISMATCH);
-			}
-			identityVerificationService.consume(identity, IdentityVerificationPurpose.PASSWORD_RESET);
-			member.changePassword(passwordHash);
-			refreshTokenService.revokeAll(member.getId());
-			memberTokenStateCache.refresh(member);
-		});
 		loginAttemptLimiter.reset(email);
 	}
 

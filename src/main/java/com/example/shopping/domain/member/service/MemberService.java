@@ -1,10 +1,7 @@
 package com.example.shopping.domain.member.service;
 
-import java.time.LocalDateTime;
-
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import com.example.shopping.domain.consent.dto.response.MarketingConsentResponse;
@@ -13,10 +10,8 @@ import com.example.shopping.domain.member.dto.response.MeResponse;
 import com.example.shopping.domain.member.dto.request.PasswordChangeRequest;
 import com.example.shopping.domain.member.dto.request.ProfileUpdateRequest;
 import com.example.shopping.domain.member.dto.response.WithdrawalCheckResponse;
-import com.example.shopping.domain.member.entity.IdentityVerificationPurpose;
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberStatus;
-import com.example.shopping.domain.member.identity.VerifiedIdentity;
 import com.example.shopping.domain.member.repository.MemberAddressRepository;
 import com.example.shopping.domain.member.repository.MemberRepository;
 import com.example.shopping.domain.cart.repository.CartItemRepository;
@@ -42,8 +37,6 @@ public class MemberService {
 	private final MemberTokenStateCache memberTokenStateCache;
 	private final SocialAuthService socialAuthService;
 	private final ConsentService consentService;
-	private final IdentityVerificationService identityVerificationService;
-	private final TransactionTemplate transactionTemplate;
 
 	public MeResponse getMe(Long memberId) {
 		return MeResponse.of(findActive(memberId), consentService.marketingAgreed(memberId));
@@ -55,22 +48,6 @@ public class MemberService {
 		String phone = ContactFormats.phone(request.phone());
 		member.updateProfile(name, phone);
 		return MeResponse.of(memberRepository.save(member), consentService.marketingAgreed(memberId));
-	}
-
-	/**
-	 * 휴대폰 본인인증으로 휴대폰 번호 변경(#239). 본인인증한 이름·번호로 바꾸고 확인 시각을 남긴다.
-	 * 이름도 인증한 이름으로 맞춰 본인인증 계정 찾기·비밀번호 재설정에 쓸 수 있게 한다.
-	 */
-	public MeResponse changePhone(Long memberId, String identityVerificationId) {
-		findActive(memberId);
-		VerifiedIdentity identity = identityVerificationService.fetch(identityVerificationId);
-		Member saved = transactionTemplate.execute(status -> {
-			identityVerificationService.consume(identity, IdentityVerificationPurpose.PHONE_CHANGE);
-			Member member = findActive(memberId);
-			member.verifyPhone(identity.name(), identity.phone(), LocalDateTime.now());
-			return memberRepository.saveAndFlush(member);
-		});
-		return MeResponse.of(saved, consentService.marketingAgreed(memberId));
 	}
 
 	/** 마케팅 정보 수신 동의·철회(#229). 이메일·카카오·구글 가입 회원 모두 같다. */

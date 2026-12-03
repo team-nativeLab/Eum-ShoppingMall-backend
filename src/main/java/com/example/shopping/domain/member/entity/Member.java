@@ -75,9 +75,6 @@ public class Member extends BaseTimeEntity {
 	/** 가입할 때 이메일 인증을 마친 시각. 인증 없이 가입한 계정(기능 도입 전 가입 등)은 비어 있다. */
 	private LocalDateTime emailVerifiedAt;
 
-	// 휴대폰 번호를 본인인증으로 확인한 시각(#239). 번호를 그냥 고치면 지운다.
-	private LocalDateTime phoneVerifiedAt;
-
 	/** 일반 회원(USER, ACTIVE)으로 생성한다. */
 	public static Member create(String email, String passwordHash, String name, String phone) {
 		Member member = new Member();
@@ -129,24 +126,8 @@ public class Member extends BaseTimeEntity {
 			this.name = name;
 		}
 		if (phone != null) {
-			String next = StringUtils.hasText(phone) ? phone : null;
-			// 본인인증 없이 번호를 바꾸면 확인한 번호가 아니다(#239).
-			if (!java.util.Objects.equals(this.phone, next)) {
-				this.phoneVerifiedAt = null;
-			}
-			this.phone = next;
+			this.phone = StringUtils.hasText(phone) ? phone : null;
 		}
-	}
-
-	/** 휴대폰 본인인증한 이름·번호로 바꾸고 확인 시각을 남긴다(#239). */
-	public void verifyPhone(String name, String phone, LocalDateTime now) {
-		this.name = name;
-		this.phone = phone;
-		this.phoneVerifiedAt = now;
-	}
-
-	public boolean isPhoneVerified() {
-		return phoneVerifiedAt != null;
 	}
 
 	public void changePassword(String passwordHash) {

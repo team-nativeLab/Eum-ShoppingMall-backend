@@ -15,13 +15,10 @@ import com.example.shopping.domain.member.controller.AuthTokenResponder.Session;
 import com.example.shopping.domain.member.dto.request.EmailVerificationConfirmRequest;
 import com.example.shopping.domain.member.dto.request.EmailVerificationSendRequest;
 import com.example.shopping.domain.member.dto.request.FindEmailRequest;
-import com.example.shopping.domain.member.dto.request.IdentityVerificationRequest;
 import com.example.shopping.domain.member.dto.request.LoginRequest;
 import com.example.shopping.domain.member.dto.request.PasswordResetConfirmRequest;
-import com.example.shopping.domain.member.dto.request.PasswordResetIdentityRequest;
 import com.example.shopping.domain.member.dto.response.EmailVerificationConfirmResponse;
 import com.example.shopping.domain.member.dto.response.EmailVerificationSendResponse;
-import com.example.shopping.domain.member.dto.response.FindEmailIdentityResponse;
 import com.example.shopping.domain.member.dto.response.LoginResponse;
 import com.example.shopping.domain.member.dto.request.SignupRequest;
 import com.example.shopping.domain.member.dto.response.SignupResponse;
@@ -57,27 +54,6 @@ public class AuthController {
 	@PostMapping("/find-email")
 	public ApiResponse<Void> findEmail(@Valid @RequestBody FindEmailRequest request) {
 		findEmailService.sendEmails(request.name(), request.phone());
-		return ApiResponse.ok(null);
-	}
-
-	/**
-	 * 휴대폰 본인인증으로 이메일(아이디) 찾기(#239). 본인인증한 이름·휴대폰 번호로 가입한 계정의 이메일을 바로 준다(없으면 빈 목록).
-	 * 프론트는 포트원 SDK(PortOne.requestIdentityVerification)로 본인인증을 마친 뒤 그 본인인증 ID를 보낸다. 같은 인증은 한 번만 쓴다.
-	 */
-	@PostMapping("/find-email/identity")
-	public ApiResponse<FindEmailIdentityResponse> findEmailWithIdentity(
-			@Valid @RequestBody IdentityVerificationRequest request) {
-		return ApiResponse.ok(findEmailService.findWithIdentity(request.identityVerificationId()));
-	}
-
-	/**
-	 * 휴대폰 본인인증으로 비밀번호 재설정(#239). 이메일의 계정이 본인인증한 이름·휴대폰 번호로 가입했으면 비밀번호를 바꾼다.
-	 * 맞지 않으면 400(IDENTITY_MISMATCH). 다른 기기의 로그인은 모두 끊긴다. 카카오·구글로만 가입한 계정은 비밀번호를 새로 정한다.
-	 */
-	@PostMapping("/password-reset/identity")
-	public ApiResponse<Void> resetPasswordWithIdentity(@Valid @RequestBody PasswordResetIdentityRequest request) {
-		passwordResetService.resetPasswordWithIdentity(request.identityVerificationId(), request.email(),
-				request.newPassword());
 		return ApiResponse.ok(null);
 	}
 

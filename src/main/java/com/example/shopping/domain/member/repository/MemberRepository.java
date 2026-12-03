@@ -23,9 +23,6 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 
 	boolean existsByEmail(String email);
 
-	/** 휴대폰 본인인증으로 계정 찾기(#239). 휴대폰 번호(숫자만)가 같은 회원. 이름은 공백을 빼고 따로 비교한다. */
-	List<Member> findTop10ByPhoneAndStatusAndRoleOrderByIdAsc(String phone, MemberStatus status, MemberRole role);
-
 	/** 이메일 찾기(#234). 이름과 휴대폰 번호(숫자만)가 같은 회원 */
 	List<Member> findTop5ByNameAndPhoneAndStatusAndRoleOrderByIdAsc(String name, String phone, MemberStatus status,
 			MemberRole role);
