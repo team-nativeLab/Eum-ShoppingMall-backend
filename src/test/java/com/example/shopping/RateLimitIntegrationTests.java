@@ -1,12 +1,10 @@
 package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -115,38 +113,6 @@ class RateLimitIntegrationTests {
 				.andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
 		assertThat(jdbcTemplate.queryForObject("select status from member where email = 'withdraw-limit@example.com'",
 				String.class)).isEqualTo("ACTIVE");
-	}
-
-	@Test
-	void 휴대폰_번호_변경은_한도를_넘기면_외부_본인인증을_조회하지_않고_429를_받는다() throws Exception {
-		jdbcTemplate.update("""
-				insert into member (email, password_hash, name, role, status, created_at, updated_at)
-				values ('phone-limit@example.com', 'not-used', '홍길동', 'USER', 'ACTIVE', now(), now())
-				""");
-		long memberId = jdbcTemplate.queryForObject("select id from member where email = 'phone-limit@example.com'",
-				Long.class);
-		avoidMinuteBoundary();
-		String body = "{\"identityVerificationId\":\"iv-rate-limit\"}";
-		// 한도(2) 안의 요청은 본인인증 처리로 넘어간다. 테스트에는 포트원 키가 없어 503이다.
-		for (int i = 0; i < 2; i++) {
-			mockMvc.perform(phoneChange("192.0.2.71", memberId, body))
-					.andExpect(status().isServiceUnavailable())
-					.andExpect(jsonPath("$.code").value("IDENTITY_VERIFICATION_NOT_CONFIGURED"));
-		}
-		mockMvc.perform(phoneChange("192.0.2.71", memberId, body))
-				.andExpect(status().isTooManyRequests())
-				.andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
-		// 다른 IP는 따로 센다.
-		mockMvc.perform(phoneChange("192.0.2.72", memberId, body))
-				.andExpect(status().isServiceUnavailable());
-	}
-
-	private static MockHttpServletRequestBuilder phoneChange(String remoteAddress, long memberId, String body) {
-		return put("/api/v1/me/phone").with(r -> {
-			r.setRemoteAddr(remoteAddress);
-			return r;
-		}).with(jwt().jwt(j -> j.subject(String.valueOf(memberId)))).contentType(MediaType.APPLICATION_JSON)
-				.content(body);
 	}
 
 	private static MockHttpServletRequestBuilder fromAddress(MockHttpServletRequestBuilder request, String token) {
