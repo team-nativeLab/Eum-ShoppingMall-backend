@@ -102,6 +102,11 @@ public class Order extends BaseTimeEntity {
 	@Column(nullable = false)
 	private long shippingFee;
 
+	// shippingFee에 들어 있는 제주·도서산간 추가 배송비(#254)
+	@ColumnDefault("0")
+	@Column(nullable = false)
+	private long remoteAreaFee;
+
 	@Column(nullable = false, length = ORDER_NAME_MAX_LENGTH)
 	private String orderName;
 
@@ -163,7 +168,9 @@ public class Order extends BaseTimeEntity {
 				sum = Math.addExact(sum, Math.multiplyExact(item.getOrderPrice(), item.getQuantity()));
 			}
 			this.itemAmount = sum;
-			this.shippingFee = shippingPolicy.shippingFeeFor(sum);
+			// 제주·도서산간 추가 배송비는 무료배송이어도 받는다(#254).
+			this.remoteAreaFee = shippingPolicy.remoteAreaFeeFor(shippingAddress.getZipCode());
+			this.shippingFee = Math.addExact(shippingPolicy.shippingFeeFor(sum), remoteAreaFee);
 			this.totalAmount = Math.addExact(sum, shippingFee);
 		} catch (ArithmeticException e) {
 			throw new BusinessException(ErrorCode.ORDER_AMOUNT_TOO_LARGE);
