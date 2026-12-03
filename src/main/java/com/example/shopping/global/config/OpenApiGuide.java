@@ -1,0 +1,351 @@
+package com.example.shopping.global.config;
+
+import java.util.Arrays;
+import java.util.stream.Collectors;
+
+import com.example.shopping.global.exception.ErrorCode;
+
+/**
+ * API 문서 첫 화면의 안내문. 웹·앱·관리자는 로그인과 토큰을 주고받는 방식이 달라 그룹마다 따로 안내하고,
+ * 응답 형식·요청 제한·오류 코드는 함께 붙인다. 오류 코드 표는 ErrorCode에서 만들어 코드와 문서가 어긋나지 않는다.
+ */
+final class OpenApiGuide {
+
+	private OpenApiGuide() {
+	}
+
+	/** 웹·앱 공통: 화면별 고객 API 목록. 그룹의 모든 API가 이 목록이나 그룹 로그인 안내에 있어야 한다(OpenApiDocsTests). */
+	static final String CUSTOMER_API_INDEX = """
+
+			### 화면별 API 목록 (고객)
+			고객 화면이 쓰는 API는 모두 여기 있습니다(웹·앱 로그인은 위 로그인 안내). 화면에 맞는 API가 안 보이면 없다고 판단하기 전에 \
+			같은 일을 하는 다른 흐름(예: 이메일 찾기)과 맨 아래 "서버에 없는 기능"을 확인합니다.
+
+			- **공통(헤더·푸터·팝업):** 전체 메뉴 카테고리 `GET /api/v1/categories`, 푸터 사업자·고객센터 정보 `GET /api/v1/company`, \
+			노출 중인 팝업 `GET /api/v1/popups`
+			- **메인(홈):** 홈 편성·배너·신상품 `GET /api/v1/home`, 대표 브랜드 `GET /api/v1/brands/featured`, \
+			베스트·오늘의 상품·할인 상품은 `GET /api/v1/products`의 `collection`(`featured`·`today`·`discounted`)
+			- **검색·상품 목록:** 목록·검색 `GET /api/v1/products`, 카테고리 탭·필터별 상품 수 `GET /api/v1/products/facets`, \
+			자동 완성 `GET /api/v1/products/suggestions`, 추천 검색어 `GET /api/v1/search/recommended-keywords`, \
+			검색 결과가 없을 때 추천 상품 `GET /api/v1/products/recommended`
+			- **브랜드:** 목록 `GET /api/v1/brands`, 상세 `GET /api/v1/brands/{brandId}`, 브랜드 상품은 `GET /api/v1/products`의 `brand`
+			- **이벤트·기획전:** 목록 `GET /api/v1/events`, 상세 `GET /api/v1/events/{eventId}`
+			- **상품 상세:** 상품·옵션 `GET /api/v1/products/{productId}`, \
+			함께 구매하면 좋은 제품 `GET /api/v1/products/{productId}/related`, 배송비 `GET /api/v1/shipping-policy`, \
+			구매 안내(배송·교환·반품) `GET /api/v1/legal-documents/{type}`의 `shipping`, \
+			리뷰 요약 `GET /api/v1/products/{productId}/reviews/summary`, 리뷰 목록 `GET /api/v1/products/{productId}/reviews`, \
+			상품 문의 목록 `GET /api/v1/products/{productId}/questions`, 작성 `POST /api/v1/products/{productId}/questions`, \
+			삭제(답변 전 내 문의만) `DELETE /api/v1/products/{productId}/questions/{questionId}`, \
+			장바구니 담기 `POST /api/v1/cart/items`. 금액 미표시 상품(`priceVisible` false)은 견적 문의 `POST /api/v1/quotes`로 보냅니다.
+			- **장바구니:** 조회 `GET /api/v1/cart`, 담기 `POST /api/v1/cart/items`, 수량·선택 `PATCH /api/v1/cart/items/{skuId}`, \
+			빼기 `DELETE /api/v1/cart/items/{skuId}`
+			- **주문서·결제:** 배송비·배송 요청 문구·결제 수단 `GET /api/v1/checkout/options`, 저장한 배송지 `GET /api/v1/me/addresses`, \
+			주문 `POST /api/v1/orders`, 결제 승인 `POST /api/v1/payments/confirm`. \
+			`POST /api/v1/payments/webhook`은 토스페이먼츠가 부르는 API이고 화면에서 부르지 않습니다.
+			- **주문 내역·상세·취소:** 목록 `GET /api/v1/orders`, 주문 완료·상세(가상계좌 입금 정보 포함) `GET /api/v1/orders/{orderNo}`, \
+			취소 `POST /api/v1/orders/{orderNo}/cancel`, 환불 계좌 은행 `GET /api/v1/refund-banks`, \
+			환불 계좌 확인 `POST /api/v1/orders/{orderNo}/refund-account/verify`
+			- **회원가입:** 이메일 인증번호 보내기 `POST /api/v1/auth/email-verifications` → \
+			확인 `POST /api/v1/auth/email-verifications/confirm` → 가입 `POST /api/v1/auth/signup`. \
+			약관 본문은 `GET /api/v1/legal-documents/{type}`(`terms`·`privacy`)입니다.
+			- **이메일(아이디) 찾기:** 이름·휴대폰 `POST /api/v1/auth/find-email`: 가입한 휴대폰으로 알림톡을 보내고, \
+			응답은 계정이 있든 없든 같습니다(화면에는 "보냈습니다"만). 문자 인증번호나 휴대폰 본인인증으로 찾는 방식은 없으므로 \
+			인증번호 칸·본인인증 버튼은 두지 않습니다.
+			- **비밀번호 찾기:** 이메일 인증번호 `POST /api/v1/auth/password-reset` → `POST /api/v1/auth/password-reset/confirm`
+			- **마이페이지·내 정보:** 조회 `GET /api/v1/me`, 이름·연락처 수정 `PATCH /api/v1/me`, \
+			비밀번호 변경 `PATCH /api/v1/me/password`, \
+			마케팅 수신 동의 `PUT /api/v1/me/marketing-consent`, 연결한 카카오·구글 `GET /api/v1/me/social-accounts`, \
+			연결 끊기 `DELETE /api/v1/me/social-accounts/{provider}`
+			- **배송지 관리:** 목록 `GET /api/v1/me/addresses`, 등록 `POST /api/v1/me/addresses`, \
+			수정 `PUT /api/v1/me/addresses/{addressId}`, 삭제 `DELETE /api/v1/me/addresses/{addressId}`
+			- **회원 탈퇴:** 탈퇴할 수 있는지 확인 `GET /api/v1/me/withdrawal-check` → 탈퇴 `DELETE /api/v1/me`
+			- **리뷰 쓰기·관리:** 쓸 수 있는 주문 상품 `GET /api/v1/me/reviewable-items` → 작성 `POST /api/v1/products/{productId}/reviews`, \
+			수정 `PATCH /api/v1/products/{productId}/reviews/{reviewId}`, 삭제 `DELETE /api/v1/products/{productId}/reviews/{reviewId}`
+			- **고객센터:** 공지 `GET /api/v1/notices`, `GET /api/v1/notices/{noticeId}`, FAQ `GET /api/v1/faqs`, \
+			1:1 문의 접수 `POST /api/v1/support/inquiries`, 내 문의 목록 `GET /api/v1/support/inquiries`, \
+			내 문의 하나 `GET /api/v1/support/inquiries/{inquiryId}`
+			- **견적 문의:** 접수(로그인 없이도) `POST /api/v1/quotes`, 내 견적 내역 `GET /api/v1/quotes`
+			- **회사소개·약관·정책:** 회사소개 `GET /api/v1/contents/{code}`(`company`), \
+			약관·정책 문서 `GET /api/v1/legal-documents/{type}`(`terms` 이용약관, `privacy` 개인정보 처리방침, `guide` 이용안내, \
+			`shipping` 배송 안내), 이전 버전 목록 `GET /api/v1/legal-documents/{type}/versions`
+			""";
+
+	/** 웹·앱 공통: 고객 화면을 만들 때 자주 헷갈리는 규칙과 서버에 없는 기능(#233) */
+	static final String CUSTOMER_GUIDE = """
+
+			### 화면 연동 안내 (고객)
+			화면을 만들 때 자주 헷갈리는 규칙입니다. 아래 규칙은 서버가 판단하므로 화면에서 따로 계산하지 않습니다.
+
+			#### 값 형식
+			- ID는 숫자, 금액은 원 단위 정수입니다.
+			- 응답의 시각은 서버 시간(한국 시간)이고 시간대 표시가 없습니다(예: `2026-11-28T09:00:00`). \
+			이벤트 기간처럼 `+09:00`이 붙는 값은 필드 설명에 적어 두었습니다.
+			- 목록은 `page`(0부터)·`size`로 나누고, 응답은 `content`·`page`·`size`·`totalElements`·`totalPages`입니다.
+			- null이 올 수 있는 필드는 설명에 "없으면 null"처럼 적혀 있고, 스키마 타입에도 null이 들어 있습니다(OpenAPI 3.1). \
+			그 밖의 필드는 null이 오지 않습니다.
+
+			#### 상품 목록·검색 (`GET /api/v1/products`)
+			- 조건: 검색어 `query`, 카테고리 `categoryId`(하위 카테고리 포함), `brand`(여러 개), `minPrice`·`maxPrice`, \
+			`certification`(여러 개), `certified`, `excludeSoldOut`
+			- 모아 보기 `collection`: `featured`(베스트), `today`(오늘의 상품), `discounted`(할인 상품). \
+			홈(`GET /api/v1/home`)에는 할인 영역이 따로 없으므로 `collection=discounted`로 채웁니다.
+			- 정렬 `sort`: `recommended`(기본), `newest`, `price_asc`, `price_desc`, `popular`. 평점순은 없습니다.
+
+			#### 가격·옵션·구매 가능 여부
+			- 상품의 `price`는 대표 판매가입니다. 실제 주문 단가는 고른 옵션의 `skus[].price`이고, 기본가에 더하는 금액이 아니라 \
+			최종 가격입니다. `listPrice`가 `price`보다 높으면 할인 전 가격으로 보여 줍니다.
+			- `priceVisible`이 false인 상품은 가격이 null이고 주문할 수 없습니다. 견적 문의로 안내합니다.
+			- 옵션(SKU)은 이름(`optionName`) 하나뿐이고 옵션 그룹(사이즈·색상을 따로 고르기)은 없습니다. 상세에서는 한 목록으로 \
+			보여 주고 `soldOut`인 옵션은 고를 수 없게 합니다. 옵션이 하나면 고르는 칸 없이 그 옵션을 씁니다.
+			- 목록에서 바로 담을 때 `optionRequired`가 false면 `defaultSkuId`로 담고, true면 상세로 보냅니다.
+			- 구매할 수 있는지는 서버 값으로 판단합니다: 상품 `soldOut`, 장바구니 품목의 `status`(`ORDERABLE`만 주문 가능)와 \
+			`orderableCount`. 주문을 만들 때 서버가 재고와 판매 상태를 다시 확인합니다.
+
+			#### 배송
+			- 배송비는 상품마다 정하지 않는 쇼핑몰 공통 정책입니다: `GET /api/v1/shipping-policy`(`shippingFee`, \
+			`freeShippingThreshold`). 주문서 선택지(배송 요청 문구, 결제 수단)는 `GET /api/v1/checkout/options`입니다.
+			- 상품마다 있는 배송 정보는 배송 예정 안내 `shippingEstimate`와 원산지 `countryOfOrigin`뿐입니다. null이면 그 칸을 숨깁니다.
+			- 상품 상세의 구매 안내(배송·교환·반품 안내) 칸은 쇼핑몰 공통 문서 `GET /api/v1/legal-documents/shipping`의 `body`로 \
+			채웁니다. 상품별 안내는 없고, 등록하기 전에는 404(`LEGAL_DOCUMENT_NOT_FOUND`)이므로 숨깁니다.
+
+			#### 장바구니 → 주문 → 결제 → 취소
+			1. 장바구니는 서버에 저장합니다(로그인 필요): `GET /api/v1/cart`, `POST /api/v1/cart/items`(같은 옵션을 다시 담으면 \
+			수량을 더함), `PATCH`·`DELETE /api/v1/cart/items/{skuId}`. 응답은 바뀐 장바구니 전체입니다.
+			2. 주문: `POST /api/v1/orders`에 품목(`skuId`, `quantity`)과 배송지를 보냅니다. 주문 버튼을 누를 때마다 새 UUID를 \
+			`Idempotency-Key` 헤더에 넣습니다. 금액은 서버가 계산합니다.
+			3. 결제: 응답의 `orderNo`·`orderName`·`amount`를 토스페이먼츠 결제창의 `orderId`·`orderName`·`amount`에 그대로 넣습니다. \
+			결제 수단은 결제창에서 고르고 서버로 보내지 않습니다. 금액은 옵션 판매가 × 수량 합계 + 배송비이고 쿠폰·포인트 할인은 없습니다. \
+			성공 주소로 돌아오면 `POST /api/v1/payments/confirm`에 `paymentKey`·`orderId`·`amount`를 보냅니다.
+			4. 결과는 `GET /api/v1/orders/{orderNo}`의 `status`로 봅니다(가상계좌는 입금 전까지 `WAITING_DEPOSIT`). \
+			결제가 끝나거나 가상계좌가 발급되면 주문한 옵션은 장바구니에서 빠집니다. 결제하지 않은 주문은 `expiresAt`이 지나면 만료됩니다.
+			5. 취소 버튼은 `cancellable`이 true일 때만 보여 주고, `POST /api/v1/orders/{orderNo}/cancel`로 전액 취소합니다. \
+			부분 취소는 없습니다.
+			6. `refundAccountRequired`가 true(가상계좌로 입금까지 끝난 주문)면 환불받을 계좌를 입력받아 취소 본문에 \
+			`{"refundAccount":{"bankCode":"88","accountNumber":"110123456789","holderName":"홍길동"}}`로 보냅니다. \
+			은행 선택지는 `GET /api/v1/refund-banks`(로그인 없이)이고 고른 은행의 `code`를 `bankCode`로 보냅니다. \
+			다른 결제 수단은 본문 없이 보냅니다. 예금주를 미리 확인하려면 `POST /api/v1/orders/{orderNo}/refund-account/verify` \
+			→ `valid`를 씁니다(503이면 확인 없이 취소를 보냄: `BANK_ACCOUNT_VERIFICATION_NOT_CONFIGURED`는 확인 버튼을 숨기고, \
+			`BANK_ACCOUNT_VERIFICATION_UNAVAILABLE`은 은행 점검 시간). \
+			계좌가 틀리면 400 `REFUND_ACCOUNT_HOLDER_MISMATCH`·`REFUND_ACCOUNT_INVALID`이고 주문은 그대로이니 다시 입력받습니다.
+
+			#### 회원
+			- 내 정보 `GET /api/v1/me`: `joinedAt`(가입 시각), `hasPassword`(false면 카카오·구글로만 가입), `marketingAgreed`. \
+			마케팅 수신 동의·철회는 `PUT /api/v1/me/marketing-consent`입니다.
+			- 이메일(아이디) 찾기 `POST /api/v1/auth/find-email`은 가입한 휴대폰으로 알림톡을 보내고, 응답은 계정 유무와 상관없이 같습니다. \
+			비밀번호 찾기는 이메일 인증번호(`POST /api/v1/auth/password-reset` → `/api/v1/auth/password-reset/confirm`)입니다.
+			- 이메일 중복 확인 API는 없습니다(계정이 있는지 드러내지 않습니다). 가입 요청이 `409 EMAIL_ALREADY_EXISTS`면 그때 안내합니다.
+			- 탈퇴: `GET /api/v1/me/withdrawal-check`로 탈퇴할 수 있는지 확인한 뒤 `DELETE /api/v1/me`(비밀번호, 사유)를 보냅니다.
+			- 리뷰는 `GET /api/v1/me/reviewable-items`의 `orderItemId`로 쓰고, 내 리뷰는 고치거나 지울 수 있습니다. \
+			상품 문의는 답변 전에만 지울 수 있습니다. 1:1 문의는 목록과 하나씩 보기(`GET /api/v1/support/inquiries/{inquiryId}`)가 있습니다.
+
+			#### 서버에 없는 기능 (real 모드에서는 숨깁니다)
+			포인트·적립금, 쿠폰, 교환·반품 신청(주문 취소만 있음), 부분 취소, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인, \
+			옵션 그룹(다중 옵션), 상품별 배송비·구매 안내(공통 안내는 위 배송 문서), 평점순 정렬, 사진 리뷰, 내가 쓴 리뷰·상품 문의만 모아 보기, 문자 인증번호·휴대폰 본인인증으로 계정 찾기. 찜·최근 본 상품은 서버에 저장하지 않으므로 \
+			화면 저장소에 둡니다. 없는 값을 만들어 보여 주지 않습니다.
+			""";
+
+	/** 관리자: 메뉴별 관리자 API 목록. 그룹의 모든 API가 이 목록에 있어야 한다(OpenApiDocsTests). */
+	static final String ADMIN_API_INDEX = """
+
+			### 화면별 API 목록 (관리자)
+			관리자 API는 모두 여기 있습니다. 메뉴에 맞는 API가 안 보이면 없다고 판단하기 전에 맨 아래 "서버에 없는 기능"을 확인합니다.
+
+			- **로그인·세션:** 로그인 `POST /api/v1/admin/auth/login`, OTP 등록 `POST /api/v1/admin/auth/mfa/setup`, \
+			OTP 확인 `POST /api/v1/admin/auth/mfa/verify`, 재발급 `POST /api/v1/admin/auth/refresh`, \
+			로그아웃 `POST /api/v1/admin/auth/logout`, 새로 고침 뒤 관리자 정보 복원 `GET /api/v1/admin/me`
+			- **대시보드:** `GET /api/v1/admin/dashboard`
+			- **상품:** 목록 `GET /api/v1/admin/products`, 상세 `GET /api/v1/admin/products/{productId}`, \
+			등록 `POST /api/v1/admin/products`, 수정 `PATCH /api/v1/admin/products/{productId}`, \
+			삭제 `DELETE /api/v1/admin/products/{productId}`
+			- **옵션·재고:** 추가 `POST /api/v1/admin/products/{productId}/skus`, \
+			이름·가격 수정 `PATCH /api/v1/admin/products/{productId}/skus/{skuId}`, \
+			판매 중지 `DELETE /api/v1/admin/products/{productId}/skus/{skuId}`, \
+			재고 조정 `POST /api/v1/admin/products/{productId}/skus/{skuId}/stock-adjustments`
+			- **이미지 업로드:** 서버로 올리기 `POST /api/v1/uploads`, 또는 S3 직접 올리기 `POST /api/v1/uploads/presigned-url` → \
+			올린 뒤 `POST /api/v1/uploads/complete`
+			- **카테고리:** 목록 `GET /api/v1/admin/categories`, 등록 `POST /api/v1/admin/categories`, \
+			수정 `PATCH /api/v1/admin/categories/{categoryId}`, 삭제 `DELETE /api/v1/admin/categories/{categoryId}`
+			- **브랜드:** 목록 `GET /api/v1/admin/brands`, 등록 `POST /api/v1/admin/brands`, 수정 `PUT /api/v1/admin/brands/{brandId}`, \
+			삭제 `DELETE /api/v1/admin/brands/{brandId}`
+			- **발주처:** 목록 `GET /api/v1/admin/suppliers`, 등록 `POST /api/v1/admin/suppliers`, \
+			수정 `PUT /api/v1/admin/suppliers/{supplierId}`, 삭제 `DELETE /api/v1/admin/suppliers/{supplierId}`
+			- **주문:** 목록 `GET /api/v1/admin/orders`, 상세 `GET /api/v1/admin/orders/{orderId}`, \
+			상태 변경·송장 등록 `PATCH /api/v1/admin/orders/{orderId}`, 취소 `POST /api/v1/admin/orders/{orderId}/cancel` \
+			(환불 계좌 은행 목록은 고객 API `GET /api/v1/refund-banks`)
+			- **회원:** 목록 `GET /api/v1/admin/users`, 상세 `GET /api/v1/admin/users/{userId}`, \
+			정지·해제 `PATCH /api/v1/admin/users/{userId}/status`, 역할 변경 `PATCH /api/v1/admin/users/{userId}/role`, \
+			관리자 OTP 초기화 `DELETE /api/v1/admin/users/{userId}/mfa`
+			- **1:1 문의:** 목록 `GET /api/v1/admin/inquiries`, 상세 `GET /api/v1/admin/inquiries/{inquiryId}`, \
+			답변·메모 `PATCH /api/v1/admin/inquiries/{inquiryId}`
+			- **상품 문의:** 목록 `GET /api/v1/admin/product-questions`, 상세 `GET /api/v1/admin/product-questions/{questionId}`, \
+			답변·메모 `PATCH /api/v1/admin/product-questions/{questionId}`
+			- **리뷰:** 목록 `GET /api/v1/admin/reviews`, 숨기기·답변·메모 `PATCH /api/v1/admin/reviews/{reviewId}`
+			- **견적 문의:** 목록 `GET /api/v1/admin/quotes`, 처리 상태 변경 `PATCH /api/v1/admin/quotes/{quoteId}`
+			- **공지:** 목록 `GET /api/v1/admin/notices`, 등록 `POST /api/v1/admin/notices`, 수정 `PATCH /api/v1/admin/notices/{noticeId}`, \
+			삭제 `DELETE /api/v1/admin/notices/{noticeId}`
+			- **FAQ:** 목록 `GET /api/v1/admin/faqs`, 등록 `POST /api/v1/admin/faqs`, 수정 `PATCH /api/v1/admin/faqs/{faqId}`, \
+			삭제 `DELETE /api/v1/admin/faqs/{faqId}`
+			- **홈 편성:** `GET /api/v1/admin/home`, `PUT /api/v1/admin/home`
+			- **배너:** 목록 `GET /api/v1/admin/banners`, 등록 `POST /api/v1/admin/banners`, 수정 `PATCH /api/v1/admin/banners/{bannerId}`, \
+			삭제 `DELETE /api/v1/admin/banners/{bannerId}`
+			- **팝업:** 목록 `GET /api/v1/admin/popups`, 등록 `POST /api/v1/admin/popups`, 수정 `PUT /api/v1/admin/popups/{popupId}`, \
+			삭제 `DELETE /api/v1/admin/popups/{popupId}`
+			- **이벤트:** 목록 `GET /api/v1/admin/events`, 등록 `POST /api/v1/admin/events`, 수정 `PUT /api/v1/admin/events/{eventId}`, \
+			삭제 `DELETE /api/v1/admin/events/{eventId}`
+			- **추천 검색어:** `GET /api/v1/admin/search/recommended-keywords`, `PUT /api/v1/admin/search/recommended-keywords`
+			- **배송비 정책:** `GET /api/v1/admin/shipping-policy`, `PUT /api/v1/admin/shipping-policy`
+			- **사업자 정보(푸터):** `GET /api/v1/admin/company`, `PUT /api/v1/admin/company`
+			- **약관·정책 문서(이용약관·개인정보 처리방침·이용안내·배송 안내):** 종류별 최신 `GET /api/v1/admin/legal-documents`, \
+			버전 목록 `GET /api/v1/admin/legal-documents/{type}/versions`, 등록·수정 `PUT /api/v1/admin/legal-documents/{type}`
+			- **고정 콘텐츠(회사소개):** 목록 `GET /api/v1/admin/contents`, 하나 `GET /api/v1/admin/contents/{code}`, \
+			저장 `PUT /api/v1/admin/contents/{code}`
+			- **감사 로그:** `GET /api/v1/admin/audit-logs`
+			""";
+
+	/** 관리자 화면을 만들 때 자주 헷갈리는 규칙과 서버에 없는 기능(#233) */
+	static final String ADMIN_GUIDE = """
+
+			### 화면 연동 안내 (관리자)
+			#### 로그인
+			- 관리자는 위의 관리자 로그인만 씁니다. 고객 로그인(`/api/v1/auth/login`)과 카카오·구글 로그인은 관리자 계정을 받지 않습니다.
+			- 화면을 새로 고치면 `POST /api/v1/admin/auth/refresh`로 토큰을 받고 `GET /api/v1/admin/me`로 관리자 정보\
+			(`id`, `email`, `name`, `role`: `ADMIN`·`SUPER_ADMIN`, `status`)를 복원합니다.
+
+			#### 상품 상태
+			- 판매와 노출을 `status` 하나로 관리합니다: `ON_SALE`(보이고 주문 가능), `SOLD_OUT`(보이지만 품절 표시, 주문 불가), \
+			`HIDDEN`(고객에게 안 보임, 상세는 404).
+			- 삭제는 `DELETE /api/v1/admin/products/{productId}`이고 상태가 `DELETED`가 되어 목록 기본값에서 빠집니다. \
+			등록·수정 요청에 `DELETED`를 보내면 400입니다.
+			- "숨김이면서 품절" 같은 조합은 없습니다. 숨겼던 상품을 다시 보이게 할 때 `ON_SALE`이나 `SOLD_OUT`을 고릅니다.
+			- 금액 공개 여부 `priceVisible`은 상태와 따로입니다. false면 고객에게 금액을 숨기고 주문 대신 견적 문의를 받습니다.
+
+			#### 가격·옵션·재고
+			- `basePrice`는 대표 판매가(목록·상세 표시, 가격순 정렬), `listPrice`는 정가(판매가보다 높으면 할인 표시)입니다. \
+			주문 단가는 옵션(SKU)의 `price`(최종 가격)입니다.
+			- 옵션은 이름(`optionName`) 하나뿐이고 옵션 그룹은 없습니다. 사이즈·색상 조합은 "블랙 / L"처럼 이름에 씁니다.
+			- 옵션 추가는 `POST /api/v1/admin/products/{productId}/skus`, 이름·가격 수정은 `PATCH …/skus/{skuId}`, \
+			삭제는 `DELETE …/skus/{skuId}`입니다. 삭제는 주문 기록 때문에 지우지 않고 판매를 멈춥니다(`active: false`).
+			- 재고는 조정 API로만 바꿉니다: `POST /api/v1/admin/products/{productId}/skus/{skuId}/stock-adjustments`에 \
+			`delta`(입고는 양수, 파손·분실은 음수)와 `reason`. 목록에는 `skuCount`·`totalStock`, 옵션별 재고는 상세의 `skus[].stock`입니다.
+
+			#### 주문
+			- 상태 변경(`PATCH /api/v1/admin/orders/{orderId}`)은 `PREPARING`(상품 준비중), `SHIPPED`(배송중, 택배사·송장번호 필요), \
+			`DELIVERED`(배송완료)만 됩니다. 결제·입금·만료는 서버가 바꿉니다. \
+			순서는 `PAID` → `PREPARING` → `SHIPPED` → `DELIVERED` 한 단계씩이고, 건너뛰거나 되돌리면 409(`INVALID_ORDER_STATUS`)입니다. \
+			`SHIPPED`로 바꿀 때 송장이 없으면 같은 요청에 `courier`·`trackingNumber`를 함께 보냅니다(없으면 400 `INVOICE_REQUIRED`).
+			- 취소는 `cancellable`이 true일 때 `POST /api/v1/admin/orders/{orderId}/cancel`(`reason` 필수)입니다. \
+			결제된 주문은 전액 환불하고, 부분 환불·교환·반품은 없습니다.
+			- 가상계좌로 입금까지 끝난 주문(`refundAccountRequired`가 true)은 고객에게 받은 환불 계좌를 `refundAccount`로 함께 \
+			보냅니다(은행 선택지는 `GET /api/v1/refund-banks`). 없으면 400 `REFUND_ACCOUNT_REQUIRED`입니다.
+			- 관리자 경로의 `orderId`는 주문 ID(숫자)이고 고객 화면의 `orderNo`(주문번호)와 다릅니다.
+
+			#### 이벤트
+			- 진행 상태(`ONGOING`·`UPCOMING`·`ENDED`)는 직접 입력하지 않습니다. 서버가 기간(`startAt`·`endAt`)으로 계산하고, \
+			고객 화면에서 내리려면 `visible`을 false로 합니다.
+
+			#### 회원·공지
+			- 회원 목록은 `status`(`ACTIVE`, `SUSPENDED`, `WITHDRAWN`)로 나눠 봅니다. 탈퇴 회원은 이메일·이름이 익명화되어 있고, \
+			상세에서 탈퇴 사유를 봅니다. 정지·해제는 `PATCH /api/v1/admin/users/{userId}/status`(정지 사유 필수), \
+			역할 변경은 최고 관리자만 합니다.
+			- 공지는 `publishedAt`으로 예약 게시하고, 목록은 `status`(`PUBLISHED`, `SCHEDULED`, `HIDDEN`)로 나눠 봅니다.
+
+			#### 배송
+			- 배송비는 모든 상품에 같은 쇼핑몰 공통 정책 하나입니다: `GET`·`PUT /api/v1/admin/shipping-policy`\
+			(`shippingFee` 기본 배송비, `freeShippingThreshold` 무료배송 기준 금액, 비우면 무료배송 없음). \
+			무료배송 기준은 주문 한 건의 상품 금액 합계이고 배송비는 고객이 냅니다.
+			- 상품마다 입력하는 배송 정보는 배송 예정 안내(`shippingEstimate`)와 원산지(`countryOfOrigin`)뿐입니다. \
+			상품별 배송비와 배송 방식은 없습니다. 배송 방법은 `GET /api/v1/checkout/options`의 `shippingMethods`(지금은 일반 배송 하나)입니다.
+			- 배송·교환·반품 안내 본문은 상품마다가 아니라 쇼핑몰 공통 문서 하나입니다: \
+			`PUT /api/v1/admin/legal-documents/shipping`(고객은 `GET /api/v1/legal-documents/shipping`).
+			- 제주·도서산간 추가 배송비와 반품·교환 배송비는 없습니다.
+
+			#### 서버에 없는 기능 (real 모드에서는 메뉴를 숨깁니다)
+			발주(주문을 발주처로 보내기·발주 기록), 교환·반품 클레임, 쿠폰, 포인트, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인 설정, \
+			옵션 그룹, 상품별 구매 안내, \
+			상품별 배송비·배송 방식·배송 안내, 제주·도서산간 추가 배송비, 반품·교환 배송비. \
+			저장되지 않는 화면을 남기지 않습니다.
+			""";
+
+	static final String WEB = """
+			고객 웹(Next.js)이 쓰는 API입니다. 오른쪽 위 목록에서 웹·앱·관리자 API를 고릅니다. 화면별로 쓰는 API는 아래 "화면별 API 목록"에 모두 있습니다.
+
+			### 로그인 (웹)
+			1. `POST /api/v1/auth/login`으로 로그인하면 `data.accessToken`(15분)을 본문으로, Refresh 토큰을 \
+			HttpOnly 쿠키 `refresh_token`(Path=/api/v1/auth)으로 받습니다. 스크립트는 Refresh 토큰을 읽을 수 없습니다.
+			2. `data.accessToken`을 **Authorize**에 넣으면 이후 요청에 `Authorization: Bearer …`가 붙습니다.
+			3. Access 토큰이 만료되면 `POST /api/v1/auth/refresh`로 다시 받습니다. 쿠키는 브라우저가 실어 보내고 Refresh 토큰도 \
+			새것으로 바뀝니다. 재발급·로그아웃은 `CORS_ALLOWED_ORIGINS`에 있는 화면 주소에서 온 요청만 받습니다.
+			4. 로그아웃은 `POST /api/v1/auth/logout`(쿠키와 Authorization 헤더)입니다.
+			5. 카카오·구글 로그인: 카카오·구글 로그인 화면에서 돌아온 콜백(예: `/auth/callback/kakao`)에서 받은 `code`를 \
+			`redirectUri`와 함께 `POST /api/v1/auth/social/{provider}/login`에 보냅니다(`redirectUri`는 서버에 등록한 주소만). \
+			처음 온 사람은 `signupRequired: true`와 `signupToken`을 받고 `POST /api/v1/auth/social/signup`으로 가입을 끝냅니다.
+			""" + CUSTOMER_API_INDEX + CUSTOMER_GUIDE;
+
+	static final String APP = """
+			모바일 앱이 쓰는 API입니다. 오른쪽 위 목록에서 웹·앱·관리자 API를 고릅니다. 화면별로 쓰는 API는 아래 "화면별 API 목록"에 모두 있습니다.
+
+			### 앱 시작
+			앱을 켤 때 `GET /api/v1/app/config`로 최소 지원 버전(`minVersion`보다 낮으면 업데이트 강제), 최신 버전(`latestVersion`), \
+			점검 여부(`maintenance`, `maintenanceMessage`)를 확인합니다.
+
+			### 로그인 (앱)
+			1. `POST /api/v1/app/auth/login`으로 로그인하면 `accessToken`(15분)과 `refreshToken`을 모두 응답 본문으로 받습니다(쿠키 없음).
+			2. Refresh 토큰은 기기 보안 저장소(iOS Keychain, Android Keystore)에 두고 로그·화면·일반 저장소에 남기지 않습니다.
+			3. Access 토큰이 만료되면 `POST /api/v1/app/auth/refresh`에 `{"refreshToken": "…"}`를 보내 새 토큰 쌍을 받고, \
+			저장한 Refresh 토큰을 바꿉니다. 한 번 쓴 Refresh 토큰은 다시 쓸 수 없습니다(다시 보내면 401).
+			4. 로그아웃은 `POST /api/v1/app/auth/logout`에 `{"refreshToken": "…"}`와 Authorization 헤더를 보냅니다.
+			5. 앱 인증 API는 브라우저 요청(Origin 헤더가 있는 요청)을 403으로 거절합니다. 이 화면(Swagger UI)도 브라우저라서 \
+			앱 인증 API는 앱이나 curl로 호출합니다. 다른 API는 웹 로그인으로 받은 Access 토큰을 **Authorize**에 넣어 확인할 수 있습니다.
+			6. 회원가입·이메일 인증·비밀번호 재설정은 웹과 같은 `/api/v1/auth` API를 씁니다.
+			7. 카카오·구글 로그인은 SDK가 받은 토큰(카카오 액세스 토큰, 구글 ID 토큰)을 \
+			`POST /api/v1/app/auth/social/{provider}/login`의 `token`으로 보냅니다. \
+			처음 온 사람은 `POST /api/v1/app/auth/social/signup`으로 가입을 끝냅니다.
+			""" + CUSTOMER_API_INDEX + CUSTOMER_GUIDE;
+
+	static final String ADMIN = """
+			관리자 화면(Vite)이 쓰는 API입니다. 오른쪽 위 목록에서 웹·앱·관리자 API를 고릅니다. 화면별로 쓰는 API는 아래 "화면별 API 목록"에 모두 있습니다.
+
+			### 로그인 (관리자)
+			1. `POST /api/v1/admin/auth/login`(비밀번호)으로 로그인합니다. OTP를 쓰면 `mfaToken`을 받고, \
+			`POST /api/v1/admin/auth/mfa/verify`(OTP를 처음 등록하면 `/mfa/setup`부터)로 토큰을 받습니다.
+			2. `data.accessToken`을 **Authorize**에 넣습니다. Refresh 토큰은 HttpOnly 쿠키 `admin_refresh_token`\
+			(Path=/api/v1/admin/auth)이고, 재발급·로그아웃은 `CORS_ADMIN_ORIGINS`의 관리자 화면 주소에서 온 요청만 받습니다.
+			3. 관리자 세션은 30분 동안 쓰지 않거나 로그인한 지 8시간이 지나면 끝납니다.
+			4. 관리자 API의 변경 요청과 개인정보가 보이는 조회는 감사 로그에 남습니다.
+			""" + ADMIN_API_INDEX + ADMIN_GUIDE;
+
+	/** 묶지 않은 전체 문서(/v3/api-docs)의 안내 */
+	static final String ALL = """
+			이음 쇼핑몰 백엔드 API 전체입니다. 웹·앱·관리자별 로그인 방법은 그룹 문서(웹 API, 앱 API, 관리자 API)에 있습니다.
+			""";
+
+	private static final String COMMON = """
+
+			### 토큰 표시
+			- 자물쇠가 없는 API는 토큰을 읽지 않습니다(로그인·재발급 등).
+			- 설명에 "로그인 없이 부를 수 있다"고 적힌 API는 토큰이 선택입니다. 붙이면 로그인한 회원으로 처리하고, 만료된 토큰을 붙이면 401입니다.
+			- 나머지는 토큰이 필요합니다.
+			- 재발급·로그아웃·앱 인증 API는 요청 출처(Origin)를 확인하므로 이 화면에서 부르면 403일 수 있습니다.
+
+			### 응답 형식
+			- 성공: `{"success": true, "code": "SUCCESS", "message": "OK", "data": …}`
+			- 실패: `{"success": false, "code": "오류 코드", "message": "안내 문구", "errors": [{"field": "…", "reason": "…"}]}`. \
+			화면은 `code`로 분기합니다. `errors`는 입력값 검증 실패(400 INVALID_INPUT)일 때만 채웁니다.
+			- API마다 성공 응답 아래에 일어날 수 있는 실패 응답(400·401·403·404·429)을 적어 두었습니다.
+
+			### 요청 제한
+			로그인·인증번호·문의 접수·주문·결제 등은 IP별 분당 요청 수를 제한합니다. 넘으면 429와 `Retry-After`(초)를 돌려줍니다.
+			""";
+
+	static String describe(String clientGuide) {
+		return clientGuide + COMMON + errorCodes();
+	}
+
+	/** ErrorCode 전체를 표로 만든다. */
+	static String errorCodes() {
+		return Arrays.stream(ErrorCode.values())
+				.map(code -> "| `" + code.name() + "` | " + code.getStatus().value() + " | "
+						+ code.getMessage().replace("|", "\\|") + " |")
+				.collect(Collectors.joining("\n", "\n### 오류 코드\n| code | HTTP | 안내 문구 |\n|---|---|---|\n", "\n"));
+	}
+}

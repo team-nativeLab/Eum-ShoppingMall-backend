@@ -18,10 +18,12 @@ import com.example.shopping.domain.cart.service.CartService;
 import com.example.shopping.global.response.ApiResponse;
 import com.example.shopping.global.security.CurrentMember;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 /** 변경 API도 바뀐 장바구니 전체를 돌려주므로 프론트는 합계를 다시 계산하지 않아도 된다. */
+@Tag(name = "장바구니")
 @RestController
 @RequestMapping("/api/v1/cart")
 @RequiredArgsConstructor
@@ -35,19 +37,29 @@ public class CartController {
 		return ApiResponse.ok(cartService.getCart(CurrentMember.id(jwt)));
 	}
 
+	/** 장바구니에 옵션을 담는다. 이미 담긴 옵션이면 수량을 더한다. 바뀐 장바구니 전체를 돌려준다. */
 	@PostMapping("/items")
 	public ApiResponse<CartResponse> addItem(@AuthenticationPrincipal Jwt jwt,
 			@Valid @RequestBody CartItemAddRequest request) {
 		return ApiResponse.ok(cartService.addItem(CurrentMember.id(jwt), request));
 	}
 
-	/** WEB-012 수량·선택 여부 변경 */
+	/**
+	 * WEB-012 수량·선택 여부 변경
+	 *
+	 * @param skuId 장바구니에 담은 옵션(SKU) ID
+	 */
 	@PatchMapping("/items/{skuId}")
 	public ApiResponse<CartResponse> updateItem(@AuthenticationPrincipal Jwt jwt, @PathVariable Long skuId,
 			@Valid @RequestBody CartItemUpdateRequest request) {
 		return ApiResponse.ok(cartService.updateItem(CurrentMember.id(jwt), skuId, request));
 	}
 
+	/**
+	 * 장바구니에서 옵션을 뺀다. 바뀐 장바구니 전체를 돌려준다.
+	 *
+	 * @param skuId 장바구니에 담은 옵션(SKU) ID
+	 */
 	@DeleteMapping("/items/{skuId}")
 	public ApiResponse<CartResponse> removeItem(@AuthenticationPrincipal Jwt jwt, @PathVariable Long skuId) {
 		return ApiResponse.ok(cartService.removeItem(CurrentMember.id(jwt), skuId));

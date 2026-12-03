@@ -1,6 +1,7 @@
 package com.example.shopping.domain.member.service;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import org.springframework.data.domain.PageRequest;
@@ -21,8 +22,10 @@ import com.example.shopping.domain.order.entity.Order;
 import com.example.shopping.domain.order.repository.OrderRepository;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
+import com.example.shopping.global.persistence.LikePatterns;
 import com.example.shopping.global.response.PageResponse;
 import com.example.shopping.global.validation.SortValidator;
+import com.example.shopping.global.security.MemberTokenStateCache;
 
 import lombok.RequiredArgsConstructor;
 
@@ -37,11 +40,15 @@ public class AdminMemberService {
 	private final MemberRepository memberRepository;
 	private final OrderRepository orderRepository;
 	private final RefreshTokenService refreshTokenService;
+	private final MemberTokenStateCache memberTokenStateCache;
 
-	public PageResponse<AdminMemberSummaryResponse> search(String keyword, Pageable pageable) {
+	public PageResponse<AdminMemberSummaryResponse> search(String keyword, MemberStatus status, Pageable pageable) {
 		SortValidator.requireAllowed(pageable, SORTABLE);
 		String trimmed = StringUtils.hasText(keyword) ? keyword.trim() : null;
-		return PageResponse.from(memberRepository.search(trimmed, pageable).map(AdminMemberSummaryResponse::from));
+		String emailPattern = trimmed == null ? null : LikePatterns.contains(trimmed.toLowerCase(Locale.ROOT));
+		String namePattern = trimmed == null ? null : LikePatterns.contains(trimmed);
+		return PageResponse.from(memberRepository.search(status, emailPattern, namePattern, pageable)
+				.map(AdminMemberSummaryResponse::from));
 	}
 
 	public AdminMemberDetailResponse getDetail(Long memberId) {
@@ -77,6 +84,7 @@ public class AdminMemberService {
 		if (target.getRole() != role) {
 			target.changeRole(role);
 			refreshTokenService.revokeAll(targetId);
+			memberTokenStateCache.refresh(target);
 		}
 		List<Order> recentOrders = orderRepository.findByMemberId(targetId,
 				PageRequest.of(0, RECENT_ORDER_COUNT, Sort.by(Sort.Direction.DESC, "createdAt"))).getContent();
@@ -104,6 +112,7 @@ public class AdminMemberService {
 		}
 		if (target.getStatus() != status) {
 			target.changeStatus(status, request.reason() == null ? null : request.reason().trim());
+			memberTokenStateCache.refresh(target);
 			if (status == MemberStatus.SUSPENDED) {
 				refreshTokenService.revokeAll(targetId);
 			}

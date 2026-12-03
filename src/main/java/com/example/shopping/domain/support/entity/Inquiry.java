@@ -1,5 +1,8 @@
 package com.example.shopping.domain.support.entity;
 
+import java.time.LocalDateTime;
+
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -47,10 +50,24 @@ public class Inquiry extends BaseTimeEntity {
 	@Column(columnDefinition = "TEXT")
 	private String answer;
 
+	// 관리자 내부 메모(#223). 고객에게 보이지 않고, 보관 기간이 지나면 문의 내용과 함께 지운다.
+	@ColumnDefault("''")
+	@Column(nullable = false, length = 2000)
+	private String adminMemo = "";
+
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@Column(nullable = false, length = 20)
 	private InquiryStatus status = InquiryStatus.RECEIVED;
+
+	// 개인정보 수집·이용 동의 시각과 그때의 개인정보 처리방침 버전. 동의 없이 접수한 회원 문의는 null이다.
+	private LocalDateTime privacyAgreedAt;
+
+	@Column(length = 40)
+	private String privacyPolicyVersion;
+
+	// 보유 기간이 지나 연락처·내용을 지운 시각(#134). PersonalDataRetentionCleaner만 채운다. 동의 기록은 남긴다.
+	private LocalDateTime personalDataPurgedAt;
 
 	/** memberId가 null이면 비회원 문의 */
 	public static Inquiry create(Long memberId, String inquiryType, String title, String content,
@@ -65,9 +82,24 @@ public class Inquiry extends BaseTimeEntity {
 		return inquiry;
 	}
 
+	public void recordPrivacyConsent(LocalDateTime agreedAt, String policyVersion) {
+		this.privacyAgreedAt = agreedAt;
+		this.privacyPolicyVersion = policyVersion;
+	}
+
 	/** 답변을 등록(또는 수정)하고 답변완료로 바꾼다. */
 	public void answer(String answer) {
 		this.answer = answer;
 		this.status = InquiryStatus.ANSWERED;
+	}
+
+	/** 답변을 지우고 접수 상태로 되돌린다(#223). */
+	public void clearAnswer() {
+		this.answer = null;
+		this.status = InquiryStatus.RECEIVED;
+	}
+
+	public void changeAdminMemo(String adminMemo) {
+		this.adminMemo = adminMemo;
 	}
 }

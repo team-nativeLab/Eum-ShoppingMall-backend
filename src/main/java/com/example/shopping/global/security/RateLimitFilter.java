@@ -2,19 +2,10 @@ package com.example.shopping.global.security;
 
 import java.io.IOException;
 import java.time.Clock;
-import java.util.Collections;
+import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpMethod;
-import org.springframework.dao.DataAccessException;
-import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -22,6 +13,8 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
+import com.example.shopping.global.redis.RedisCircuitBreaker;
+import com.example.shopping.global.redis.SharedCounter;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -32,9 +25,10 @@ import jakarta.servlet.http.HttpServletResponse;
  * 악용되기 쉬운 API를 IP별로 분당 횟수 제한한다.
  * - 로그인 없이 호출하거나 비밀번호를 검사하는 API: 비밀번호 대입, 가입·문의 도배, 해시 연산을 노린 부하 공격을 줄인다.
  * - 주문·결제·취소: 호출할 때마다 PG사 API나 재고 변경이 따라오므로 반복 호출로 PG 호출 한도를 소진시키지 못하게 한다.
- * 정상 동작 시 Redis 카운터를 공유하고, Redis 장애 시에는 각 인스턴스의 제한으로 요청을 완화한다.
+ * 정상 동작 시 Redis 카운터를 공유하고, Redis 장애 시에는 각 인스턴스의 제한으로 요청을 완화한다(SharedCounter).
  */
 public class RateLimitFilter extends OncePerRequestFilter {
+<<<<<<< HEAD
 	private static final Logger log = LoggerFactory.getLogger(RateLimitFilter.class);
 	private static final DefaultRedisScript<Long> INCREMENT_SCRIPT = new DefaultRedisScript<>("""
 			local count = redis.call('INCR', KEYS[1])
@@ -58,6 +52,13 @@ public class RateLimitFilter extends OncePerRequestFilter {
 			rule(HttpMethod.POST, "/api/v1/uploads/presigned-url"),
 			new Rule("GET /api/v1/products", PathPatternRequestMatcher.withDefaults()
 					.matcher(HttpMethod.GET, "/api/v1/products/**"), true));
+=======
+	// 어떤 API를 어떻게 제한할지는 ApiPolicy.RATE_LIMITS에 둔다. 보안 설정과 같은 방식으로 경로를 비교한다.
+	private static final List<Rule> RULES = ApiPolicy.RATE_LIMITS.stream()
+			.map(limit -> new Rule(limit.bucket(),
+					PathPatternRequestMatcher.withDefaults().matcher(limit.method(), limit.pattern()), limit.limit()))
+			.toList();
+>>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 
 	private static final long WINDOW_MILLIS = 60_000;
 	private static final int MAX_TRACKED_KEYS = 100_000;
@@ -66,24 +67,31 @@ public class RateLimitFilter extends OncePerRequestFilter {
 	private final int publicProductRequestsPerMinute;
 	private final HandlerExceptionResolver resolver;
 	private final Clock clock;
-	private final StringRedisTemplate redisTemplate;
-
-	private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
-	private final AtomicLong lastSweptWindow = new AtomicLong();
-	private final AtomicBoolean fallbackWarningLogged = new AtomicBoolean();
+	private final SharedCounter counter;
+	private final KeyedHash clientKeyHashes;
 
 	public RateLimitFilter(int requestsPerMinute, HandlerExceptionResolver resolver, Clock clock,
-			StringRedisTemplate redisTemplate) {
-		this(requestsPerMinute, 120, resolver, clock, redisTemplate);
+			StringRedisTemplate redisTemplate, KeyedHash clientKeyHashes) {
+		this(requestsPerMinute, 120, resolver, clock, redisTemplate, clientKeyHashes);
 	}
 
 	public RateLimitFilter(int requestsPerMinute, int publicProductRequestsPerMinute,
-			HandlerExceptionResolver resolver, Clock clock, StringRedisTemplate redisTemplate) {
+			HandlerExceptionResolver resolver, Clock clock, StringRedisTemplate redisTemplate,
+			KeyedHash clientKeyHashes) {
+		this(requestsPerMinute, publicProductRequestsPerMinute, resolver, clock, redisTemplate,
+				new RedisCircuitBreaker(clock), clientKeyHashes);
+	}
+
+	/** @param clientKeyHashes Redis 키에 넣을 클라이언트 IP를 해시한다(SecretHashes.RATE_LIMIT_KEY). */
+	public RateLimitFilter(int requestsPerMinute, int publicProductRequestsPerMinute,
+			HandlerExceptionResolver resolver, Clock clock, StringRedisTemplate redisTemplate,
+			RedisCircuitBreaker redisCircuitBreaker, KeyedHash clientKeyHashes) {
 		this.requestsPerMinute = requestsPerMinute;
 		this.publicProductRequestsPerMinute = publicProductRequestsPerMinute;
 		this.resolver = resolver;
 		this.clock = clock;
-		this.redisTemplate = redisTemplate;
+		this.counter = new SharedCounter("rate-limit", redisTemplate, redisCircuitBreaker, clock, MAX_TRACKED_KEYS);
+		this.clientKeyHashes = clientKeyHashes;
 	}
 
 	@Override
@@ -96,13 +104,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
 		}
 
 		long now = clock.millis();
-		long currentWindow = now / WINDOW_MILLIS;
-		sweepOldWindows(currentWindow);
-
-		// 주문번호가 달라도 같은 API면 한 묶음으로 센다.
-		String key = request.getRemoteAddr() + " " + rule.bucket;
-		long count = incrementShared(key, currentWindow, now);
-		int limit = rule.publicRead ? publicProductRequestsPerMinute : requestsPerMinute;
+		// 분 단위 구간마다 센다. 주문번호가 달라도 같은 API면 한 묶음이다.
+		String key = "rate-limit:" + now / WINDOW_MILLIS + ":" + clientKey(request) + " " + rule.bucket;
+		long count = counter.increment(key, Duration.ofMillis(WINDOW_MILLIS));
+		int limit = switch (rule.limit) {
+			case DEFAULT -> requestsPerMinute;
+			case PUBLIC_READ -> publicProductRequestsPerMinute;
+			// 자동 완성은 검색어 한 번에 여러 번 부르므로 공개 조회 한도의 두 배까지 받는다.
+			case AUTOCOMPLETE -> publicProductRequestsPerMinute * 2;
+		};
 		if (count > limit) {
 			long retryAfterSeconds = Math.max(1, (WINDOW_MILLIS - now % WINDOW_MILLIS + 999) / 1000);
 			response.setHeader("Retry-After", Long.toString(retryAfterSeconds));
@@ -112,55 +122,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
 		chain.doFilter(request, response);
 	}
 
-	private long incrementShared(String key, long currentWindow, long now) {
-		// Redis outage fallback continues from this instance's observed count instead of resetting its allowance.
-		Window localWindow = incrementLocal(key, currentWindow);
-		String redisKey = "rate-limit:" + currentWindow + ":" + key;
-		try {
-			Long count = redisTemplate.execute(INCREMENT_SCRIPT, Collections.singletonList(redisKey),
-					Long.toString(WINDOW_MILLIS));
-			if (count == null) {
-				throw new DataAccessResourceFailureException("Redis returned no rate-limit counter");
-			}
-			fallbackWarningLogged.set(false);
-			return count;
-		} catch (DataAccessException ex) {
-			if (fallbackWarningLogged.compareAndSet(false, true)) {
-				log.warn("Redis rate-limit counter unavailable; applying per-instance fallback limit");
-			}
-			return localWindow.count;
-		}
+	/** Redis 키에 클라이언트 IP를 그대로 남기지 않는다(#136). 서버 키로 해시해 Redis를 볼 수 있어도 접속 IP를 알 수 없다. */
+	String clientKey(HttpServletRequest request) {
+		return clientKeyHashes.hash(request.getRemoteAddr());
 	}
 
-	private Window incrementLocal(String key, long currentWindow) {
-		return windows.compute(key, (k, existing) -> existing == null || existing.id != currentWindow
-				? new Window(currentWindow, 1)
-				: new Window(currentWindow, existing.count + 1));
-	}
-
-	/** 분이 바뀔 때 한 번, 지난 기록을 지운다. 그래도 너무 많으면(대량의 IP로 공격) 전부 비워 메모리를 지킨다. */
-	private void sweepOldWindows(long currentWindow) {
-		long last = lastSweptWindow.get();
-		if (last == currentWindow || !lastSweptWindow.compareAndSet(last, currentWindow)) {
-			return;
-		}
-		windows.values().removeIf(window -> window.id != currentWindow);
-		if (windows.size() > MAX_TRACKED_KEYS) {
-			windows.clear();
-		}
-	}
-
-	private static Rule rule(HttpMethod method, String pattern) {
-		return rule(method, pattern, method + " " + pattern);
-	}
-
-	private static Rule rule(HttpMethod method, String pattern, String bucket) {
-		return new Rule(bucket, PathPatternRequestMatcher.withDefaults().matcher(method, pattern), false);
-	}
-
-	private record Rule(String bucket, RequestMatcher matcher, boolean publicRead) {
-	}
-
-	private record Window(long id, int count) {
+	private record Rule(String bucket, RequestMatcher matcher, ApiPolicy.Limit limit) {
 	}
 }

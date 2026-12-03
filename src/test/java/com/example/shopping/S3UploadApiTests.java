@@ -17,12 +17,17 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+<<<<<<< HEAD
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+=======
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
+>>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -37,11 +42,16 @@ import com.example.shopping.domain.upload.service.LocalFileStorage;
 import com.example.shopping.domain.upload.service.S3FileStorage;
 import com.jayway.jsonpath.JsonPath;
 
+<<<<<<< HEAD
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
+=======
+import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.sync.RequestBody;
+>>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
@@ -49,16 +59,27 @@ import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+<<<<<<< HEAD
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 /** upload.storage=s3일 때의 업로드 API. S3 클라이언트는 가짜로 바꾼다. */
 @SpringBootTest(properties = { "upload.storage=s3", "upload.s3.bucket=shop-images",
 		"upload.s3.region=ap-northeast-2", "upload.s3.cdn-base-url=https://cdn.example.com" })
+=======
+
+/** upload.storage=s3일 때의 업로드 API. S3 클라이언트는 가짜로 바꾼다. */
+@SpringBootTest(properties = { "upload.storage=s3", "upload.s3.bucket=shop-images",
+		"upload.s3.region=ap-northeast-2", "upload.s3.cdn-base-url=https://cdn.example.com",
+		"upload.s3.access-key=TESTACCESSKEY", "upload.s3.secret-key=test-secret" })
+>>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
 @WithMockUser(roles = "ADMIN")
+<<<<<<< HEAD
 @Import(S3UploadApiTests.TestPresigner.class)
+=======
+>>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 class S3UploadApiTests {
 
 	private static final byte[] PNG = { (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0 };
@@ -73,6 +94,7 @@ class S3UploadApiTests {
 	@MockitoBean
 	private S3Client s3Client;
 
+<<<<<<< HEAD
 	/** 실행 환경에 AWS 키가 없어도 서명할 수 있도록 시험용 키를 쓰는 Presigner로 바꾼다. */
 	@TestConfiguration
 	static class TestPresigner {
@@ -88,6 +110,8 @@ class S3UploadApiTests {
 		}
 	}
 
+=======
+>>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 	@Test
 	void 업로드_API가_S3에_저장하고_CDN_주소를_돌려준다() throws Exception {
 		assertThat(context.getBean(FileStorage.class)).isInstanceOf(S3FileStorage.class);
@@ -164,6 +188,12 @@ class S3UploadApiTests {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.presignedUrl").value(Matchers.startsWith(
 						"https://shop-images.s3.ap-northeast-2.amazonaws.com/products/")))
+<<<<<<< HEAD
+=======
+				// 설정한 액세스 키로 서명한다.
+				.andExpect(jsonPath("$.data.presignedUrl").value(Matchers.containsString(
+						"X-Amz-Credential=TESTACCESSKEY%2F")))
+>>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 				.andExpect(jsonPath("$.data.headers.content-type").value(contentType))
 				.andExpect(jsonPath("$.data.expiresAt").exists())
 				.andReturn().getResponse().getContentAsString();

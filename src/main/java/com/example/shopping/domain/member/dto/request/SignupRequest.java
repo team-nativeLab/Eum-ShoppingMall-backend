@@ -1,13 +1,31 @@
 package com.example.shopping.domain.member.dto.request;
 
+import com.example.shopping.global.validation.ValidationPatterns;
+
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
+/**
+ * 이메일 회원가입
+ *
+ * @param email                  로그인에 쓸 이메일
+ * @param password               비밀번호. 공백 없이 영문·숫자·특수문자 8~64자
+ * @param name                   이름(50자 이하)
+ * @param phone                  연락처(예: 010-1234-5678, 하이픈은 생략 가능)(선택)
+ * @param emailVerificationToken 이메일 인증번호 확인(POST /api/v1/auth/email-verifications/confirm)이 준 토큰. 이메일 인증을 요구하는
+ *                               설정(SIGNUP_EMAIL_VERIFICATION_REQUIRED=true)이면 필수
+ * @param termsAgreed            이용약관 동의. 필수라 true만 받는다.
+ * @param privacyAgreed          개인정보 수집·이용 동의. 필수라 true만 받는다.
+ * @param marketingAgreed        마케팅 수신 동의(선택)
+ */
 public record SignupRequest(
 		@NotBlank(message = "이메일을 입력해 주세요.")
 		@Email(message = "이메일 형식이 올바르지 않습니다.")
+		@Pattern(regexp = ValidationPatterns.ASCII_EMAIL, message = "이메일은 영문·숫자·기호로만 입력해 주세요.")
 		@Size(max = 255, message = "이메일은 255자 이하여야 합니다.")
 		String email,
 
@@ -21,12 +39,28 @@ public record SignupRequest(
 		String name,
 
 		// 선택 입력
-		@Pattern(regexp = "^\\d{2,3}-?\\d{3,4}-?\\d{4}$", message = "연락처 형식이 올바르지 않습니다.")
-		String phone) {
+		@Pattern(regexp = ValidationPatterns.PHONE, message = "연락처 형식이 올바르지 않습니다.")
+		String phone,
+
+		// 이메일 인증(POST /api/v1/auth/email-verifications/confirm)으로 받은 토큰.
+		// SIGNUP_EMAIL_VERIFICATION_REQUIRED=true면 필수다.
+		@Size(max = 100, message = "이메일 인증 토큰이 올바르지 않습니다.")
+		String emailVerificationToken,
+		// 이용약관·개인정보 수집·이용 동의는 필수, 마케팅 수신 동의는 선택이다(#21).
+		@NotNull(message = "이용약관에 동의해 주세요.")
+		@AssertTrue(message = "이용약관에 동의해 주세요.")
+		Boolean termsAgreed,
+		@NotNull(message = "개인정보 수집·이용에 동의해 주세요.")
+		@AssertTrue(message = "개인정보 수집·이용에 동의해 주세요.")
+		Boolean privacyAgreed,
+		Boolean marketingAgreed) {
 
 	/** 요청 객체가 로그에 찍히더라도 비밀번호는 남지 않게 한다. */
 	@Override
 	public String toString() {
-		return "SignupRequest[email=" + email + ", password=****, name=" + name + ", phone=" + phone + "]";
+		return "SignupRequest[email=" + email + ", password=****, name=" + name + ", phone=" + phone
+				+ ", emailVerificationToken=" + (emailVerificationToken == null ? null : "****")
+				+ ", termsAgreed=" + termsAgreed + ", privacyAgreed=" + privacyAgreed
+				+ ", marketingAgreed=" + marketingAgreed + "]";
 	}
 }

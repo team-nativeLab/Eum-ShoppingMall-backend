@@ -20,9 +20,12 @@ import com.example.shopping.global.response.ApiResponse;
 import com.example.shopping.global.response.PageResponse;
 import com.example.shopping.global.security.CurrentMember;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
+/** 견적 문의 접수(비회원 가능)와 내 견적 내역 */
+@Tag(name = "견적 문의")
 @RestController
 @RequestMapping("/api/v1/quotes")
 @RequiredArgsConstructor

@@ -1,6 +1,5 @@
 package com.example.shopping.domain.member.service;
 
-import java.util.Locale;
 
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -11,6 +10,8 @@ import org.springframework.stereotype.Component;
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberRole;
 import com.example.shopping.domain.member.repository.MemberRepository;
+import com.example.shopping.global.validation.ContactFormats;
+import com.example.shopping.global.validation.ValidationPatterns;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,18 +42,22 @@ public class AdminAccountInitializer implements ApplicationRunner {
 			// 짧은 비밀번호로 관리자 계정이 만들어지는 것을 막기 위해 기동을 중단한다.
 			throw new IllegalStateException("관리자 초기 비밀번호(ADMIN_PASSWORD)는 " + MIN_PASSWORD_LENGTH + "자 이상이어야 합니다.");
 		}
-		String email = properties.email().trim().toLowerCase(Locale.ROOT);
+		String email = ContactFormats.loginEmail(properties.email());
+		if (!email.matches(ValidationPatterns.ASCII_EMAIL) || !email.contains("@")) {
+			// 로그인 API가 받지 않는 이메일로 만들면 그 계정으로 로그인할 수 없다(#137).
+			throw new IllegalStateException("관리자 초기 이메일(ADMIN_EMAIL)은 영문·숫자·기호로 된 이메일이어야 합니다.");
+		}
 		Member existing = memberRepository.findByEmail(email).orElse(null);
 		if (existing != null) {
 			if (existing.getRole() == MemberRole.ADMIN) {
 				existing.changeRole(MemberRole.SUPER_ADMIN);
 				memberRepository.save(existing);
 				refreshTokenService.revokeAll(existing.getId());
-				log.info("초기 관리자 계정을 최고 관리자로 승격했습니다: {}", email);
+				log.info("초기 관리자 계정을 최고 관리자로 승격했습니다.");
 			}
 			return;
 		}
 		memberRepository.save(Member.createSuperAdmin(email, passwordEncoder.encode(properties.password()), "관리자"));
-		log.info("초기 관리자 계정을 만들었습니다: {}", email);
+		log.info("초기 관리자 계정을 만들었습니다.");
 	}
 }

@@ -121,6 +121,13 @@ class CustomerApiTests {
 				.content("{\"password\":\"test-pass-1234\"}"))
 			.andExpect(status().isConflict())
 			.andExpect(jsonPath("$.code").value("ACCOUNT_HAS_ACTIVE_ORDERS"));
+
+		// PG 취소 결과를 기다리는 주문이 있어도 환불이 확정되기 전에는 탈퇴할 수 없다.
+		jdbcTemplate.update("update orders set status = 'CANCEL_REQUESTED' where order_no = 'ORD-ACTIVE-WITHDRAW'");
+		mockMvc.perform(delete("/api/v1/me").with(member(activeMemberId)).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"password\":\"test-pass-1234\"}"))
+			.andExpect(status().isConflict())
+			.andExpect(jsonPath("$.code").value("ACCOUNT_HAS_ACTIVE_ORDERS"));
 	}
 
 	// ───────── 장바구니 ─────────
@@ -211,11 +218,10 @@ class CustomerApiTests {
 	}
 
 	@Test
-	void 장바구니_결제예정금액은_무료배송_경계와_주문_계산을_따른다() throws Exception {
+	void 장바구니_결제예정금액은_무료배송_경계와_주문_계산을_따르고_할인은_없다() throws Exception {
 		long[] itemAmounts = { 99_999, 100_000, 100_001 };
-		long[] discounts = { 999, 1_000, 1_000 };
 		long[] shippingFees = { 5_000, 0, 0 };
-		long[] paymentAmounts = { 104_000, 99_000, 99_001 };
+		long[] paymentAmounts = { 104_999, 100_000, 100_001 };
 		RequestPostProcessor me = member(1);
 
 		for (int i = 0; i < itemAmounts.length; i++) {
@@ -226,7 +232,7 @@ class CustomerApiTests {
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.data.itemAmount").value(itemAmounts[i]))
 					.andExpect(jsonPath("$.data.totalAmount").value(itemAmounts[i]))
-					.andExpect(jsonPath("$.data.discountAmount").value(discounts[i]))
+					.andExpect(jsonPath("$.data.discountAmount").doesNotExist())
 					.andExpect(jsonPath("$.data.shippingFee").value(shippingFees[i]))
 					.andExpect(jsonPath("$.data.paymentAmount").value(paymentAmounts[i]));
 		}
@@ -251,7 +257,6 @@ class CustomerApiTests {
 				.andExpect(jsonPath("$.data.items[2].status").value("OUT_OF_STOCK"))
 				.andExpect(jsonPath("$.data.orderableCount").value(0))
 				.andExpect(jsonPath("$.data.totalAmount").value(0))
-				.andExpect(jsonPath("$.data.discountAmount").value(0))
 				.andExpect(jsonPath("$.data.shippingFee").value(0))
 				.andExpect(jsonPath("$.data.paymentAmount").value(0))
 				.andExpect(content().string(not(containsString("987654"))));
@@ -348,7 +353,8 @@ class CustomerApiTests {
 						.content(withoutContact))
 				.andExpect(status().isBadRequest());
 		mockMvc.perform(post("/api/v1/support/inquiries").contentType(MediaType.APPLICATION_JSON).content("""
-						{"inquiryType":"배송","title":"비회원 문의","content":"언제 오나요?","contactEmail":"guest@example.com"}
+						{"inquiryType":"배송","title":"비회원 문의","content":"언제 오나요?","contactEmail":"guest@example.com",
+						 "privacyAgreed":true}
 						"""))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.data.status").value("RECEIVED"));
@@ -374,7 +380,8 @@ class CustomerApiTests {
 		long privateProduct = productIdOf(insertProductWithSku("비공개 상품", 500000, true, "HIDDEN", 1));
 
 		mockMvc.perform(post("/api/v1/quotes").contentType(MediaType.APPLICATION_JSON).content("""
-						{"companyName":"이음건설","managerName":"김담당","phone":"02-1234-5678","content":"견적 요청"}
+						{"companyName":"이음건설","managerName":"김담당","phone":"02-1234-5678","content":"견적 요청",
+						 "privacyAgreed":true}
 						"""))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.data.phone").value("0212345678"))

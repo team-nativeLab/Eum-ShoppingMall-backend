@@ -29,6 +29,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderColumn;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -93,6 +94,29 @@ public class Product extends BaseTimeEntity {
 	@Column(nullable = false)
 	private long salesCount;
 
+	// 보이는 리뷰 수와 별점 합계. 목록마다 리뷰를 세지 않도록 리뷰를 쓰거나 숨길 때 함께 바꾼다(ProductRepository.adjustReviewStats).
+	@ColumnDefault("0")
+	@Column(nullable = false)
+	private int reviewCount;
+
+	@ColumnDefault("0")
+	@Column(nullable = false)
+	private int ratingSum;
+
+	// 베스트 상품 목록(?collection=featured)에 넣을지(#207). 홈의 베스트 영역은 홈 편성에서 고른 목록을 쓴다.
+	@ColumnDefault("false")
+	@Column(nullable = false)
+	private boolean featured;
+
+	// 오늘의 상품 목록(?collection=today)에 넣을지(#207)
+	@ColumnDefault("false")
+	@Column(nullable = false)
+	private boolean todayDeal;
+
+	// 발주처(#208). 관리자만 본다. 상품에 연결된 발주처는 지울 수 없다(fk_product_supplier).
+	@Column(name = "supplier_id")
+	private Long supplierId;
+
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@Column(nullable = false, length = 20)
@@ -100,6 +124,43 @@ public class Product extends BaseTimeEntity {
 
 	@OneToMany(mappedBy = "product", cascade = CascadeType.ALL)
 	private List<ProductSku> skus = new ArrayList<>();
+
+	// 관리자가 붙이는 상품 코드. 상품끼리 겹치지 않는다. 없으면 null
+	@Column(unique = true, length = 50)
+	private String productCode;
+
+	@Column(length = 100)
+	private String modelName;
+
+	// 목록·상세 위쪽에 보이는 한 줄 요약
+	@Column(length = 300)
+	private String summary;
+
+	@Column(length = 50)
+	private String countryOfOrigin;
+
+	// 상품별 배송 예정 안내(예: 평일 기준 2~3일 이내 출고)
+	@Column(length = 100)
+	private String shippingEstimate;
+
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@ColumnDefault("'PLAIN'")
+	@Column(nullable = false, length = 20)
+	private ProductDescriptionFormat descriptionFormat = ProductDescriptionFormat.PLAIN;
+
+	// 상세 갤러리. 첫 이미지가 대표 이미지(imageUrl)다.
+	@ElementCollection
+	@CollectionTable(name = "product_image", joinColumns = @JoinColumn(name = "product_id"),
+			foreignKey = @ForeignKey(name = "fk_product_image_product"))
+	@OrderColumn(name = "sort_order")
+	private List<ProductImage> images = new ArrayList<>();
+
+	@ElementCollection
+	@CollectionTable(name = "product_specification", joinColumns = @JoinColumn(name = "product_id"),
+			foreignKey = @ForeignKey(name = "fk_product_specification_product"))
+	@OrderColumn(name = "sort_order")
+	private List<ProductSpecification> specifications = new ArrayList<>();
 
 	/** @param listPrice 정가. 없으면 null 또는 0 */
 	public static Product create(Category category, String name, String description, String imageUrl, long basePrice,
@@ -160,6 +221,63 @@ public class Product extends BaseTimeEntity {
 		}
 	}
 
+	/** 발주처 지정(#208). null이면 바꾸지 않는다. */
+	public void changeSupplier(Long supplierId) {
+		if (supplierId != null) {
+			this.supplierId = supplierId;
+		}
+	}
+
+	/** 베스트·오늘의 상품 지정(#207). null인 항목은 바꾸지 않는다. */
+	public void changeCollections(Boolean featured, Boolean todayDeal) {
+		if (featured != null) {
+			this.featured = featured;
+		}
+		if (todayDeal != null) {
+			this.todayDeal = todayDeal;
+		}
+	}
+
+	/**
+	 * 상세 화면 정보. null인 항목은 바꾸지 않는다. 글은 빈 문자열을 주면 지우고, 갤러리·사양은 보낸 목록으로 통째로 바꾼다.
+	 * 갤러리를 바꾸면 대표 이미지도 첫 이미지로 맞춘다(갤러리를 비우면 대표 이미지도 지운다).
+	 */
+	public void updateDetail(Detail detail) {
+		if (detail.productCode() != null) {
+			this.productCode = blankToNull(detail.productCode());
+		}
+		if (detail.modelName() != null) {
+			this.modelName = blankToNull(detail.modelName());
+		}
+		if (detail.summary() != null) {
+			this.summary = blankToNull(detail.summary());
+		}
+		if (detail.countryOfOrigin() != null) {
+			this.countryOfOrigin = blankToNull(detail.countryOfOrigin());
+		}
+		if (detail.shippingEstimate() != null) {
+			this.shippingEstimate = blankToNull(detail.shippingEstimate());
+		}
+		if (detail.descriptionFormat() != null) {
+			this.descriptionFormat = detail.descriptionFormat();
+		}
+		if (detail.images() != null) {
+			this.images.clear();
+			this.images.addAll(detail.images());
+			this.imageUrl = images.isEmpty() ? null : images.get(0).getUrl();
+		}
+		if (detail.specifications() != null) {
+			this.specifications.clear();
+			this.specifications.addAll(detail.specifications());
+		}
+	}
+
+	/** 상세 화면 정보. 의미는 updateDetail 참고 */
+	public record Detail(String productCode, String modelName, String summary, String countryOfOrigin,
+			String shippingEstimate, ProductDescriptionFormat descriptionFormat, List<ProductImage> images,
+			List<ProductSpecification> specifications) {
+	}
+
 	public void addSku(String optionName, long price, int stock) {
 		skus.add(ProductSku.create(this, optionName, price, stock));
 	}
@@ -172,12 +290,18 @@ public class Product extends BaseTimeEntity {
 		this.priceVisible = priceVisible;
 	}
 
-	/** 소프트 삭제. 주문 내역이 참조하므로 행은 지우지 않는다. */
+	/** 소프트 삭제. 주문 내역이 참조하므로 행은 지우지 않는다. 베스트 지정도 푼다(홈 베스트 목록에서도 빠진다, #219). */
 	public void delete() {
 		this.status = ProductStatus.DELETED;
+		this.featured = false;
 	}
 
 	/** 금액 미표시 상품은 가격을 응답에 싣지 않도록 null을 돌려준다. */
+	/** 보이는 리뷰의 평균 별점(소수 첫째 자리). 리뷰가 없으면 null */
+	public Double getRating() {
+		return reviewCount <= 0 ? null : Math.round(ratingSum * 10.0 / reviewCount) / 10.0;
+	}
+
 	public Long getDisplayPrice() {
 		return priceVisible ? basePrice : null;
 	}

@@ -2,18 +2,25 @@ package com.example.shopping.domain.member.service;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
+import com.example.shopping.domain.consent.dto.response.MarketingConsentResponse;
+import com.example.shopping.domain.consent.service.ConsentService;
+import com.example.shopping.domain.member.dto.response.AdminMeResponse;
 import com.example.shopping.domain.member.dto.response.MeResponse;
 import com.example.shopping.domain.member.dto.request.PasswordChangeRequest;
 import com.example.shopping.domain.member.dto.request.ProfileUpdateRequest;
+import com.example.shopping.domain.member.dto.response.WithdrawalCheckResponse;
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberStatus;
+import com.example.shopping.domain.member.repository.MemberAddressRepository;
 import com.example.shopping.domain.member.repository.MemberRepository;
 import com.example.shopping.domain.cart.repository.CartItemRepository;
-import com.example.shopping.domain.order.repository.CheckoutDeliveryRepository;
 import com.example.shopping.domain.order.repository.OrderRepository;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
+import com.example.shopping.global.security.MemberTokenStateCache;
+import com.example.shopping.global.validation.ContactFormats;
 
 import lombok.RequiredArgsConstructor;
 
@@ -26,24 +33,46 @@ public class MemberService {
 	private final PasswordEncoder passwordEncoder;
 	private final RefreshTokenService refreshTokenService;
 	private final CartItemRepository cartItemRepository;
-	private final CheckoutDeliveryRepository checkoutDeliveryRepository;
+	private final MemberAddressRepository memberAddressRepository;
 	private final OrderRepository orderRepository;
+	private final MemberTokenStateCache memberTokenStateCache;
+	private final SocialAuthService socialAuthService;
+	private final ConsentService consentService;
+
+	/** 관리자 세션 복원(#248). 관리자 API 권한은 토큰으로 확인하고, 그 사이 역할이 바뀌었으면 막는다. */
+	public AdminMeResponse getAdminMe(Long memberId) {
+		Member member = findActive(memberId);
+		if (!member.getRole().canAccessAdminApi()) {
+			throw new BusinessException(ErrorCode.FORBIDDEN);
+		}
+		return AdminMeResponse.from(member);
+	}
 
 	public MeResponse getMe(Long memberId) {
-		return MeResponse.from(findActive(memberId));
+		return MeResponse.of(findActive(memberId), consentService.marketingAgreed(memberId));
 	}
 
 	public MeResponse updateProfile(Long memberId, ProfileUpdateRequest request) {
 		Member member = findActive(memberId);
 		String name = request.name() == null ? null : request.name().trim();
-		String phone = request.phone() == null ? null : request.phone().replace("-", "");
+		String phone = ContactFormats.phone(request.phone());
 		member.updateProfile(name, phone);
-		return MeResponse.from(memberRepository.save(member));
+		return MeResponse.of(memberRepository.save(member), consentService.marketingAgreed(memberId));
+	}
+
+	/** 마케팅 정보 수신 동의·철회(#229). 이메일·카카오·구글 가입 회원 모두 같다. */
+	public MarketingConsentResponse changeMarketingConsent(Long memberId, boolean agreed) {
+		findActive(memberId);
+		return consentService.changeMarketing(memberId, agreed);
 	}
 
 	/** 비밀번호를 바꾸면 다른 기기에 남아 있는 로그인(Refresh 토큰)을 모두 끊는다. 비밀번호가 유출됐을 때를 대비한 조치다. */
 	public void changePassword(Long memberId, PasswordChangeRequest request) {
 		Member member = findActive(memberId);
+		// 카카오·구글로만 가입해 비밀번호가 없으면 비밀번호 찾기(이메일 인증)로 정한다(#225).
+		if (!member.hasPassword()) {
+			throw new BusinessException(ErrorCode.PASSWORD_NOT_SET);
+		}
 		if (!passwordEncoder.matches(request.currentPassword(), member.getPasswordHash())) {
 			throw new BusinessException(ErrorCode.CURRENT_PASSWORD_MISMATCH);
 		}
@@ -52,22 +81,38 @@ public class MemberService {
 		}
 		member.changePassword(passwordEncoder.encode(request.newPassword()));
 		memberRepository.save(member);
+		memberTokenStateCache.refresh(member);
 		refreshTokenService.revokeAll(memberId);
 	}
 
 	@org.springframework.transaction.annotation.Transactional
-	public void withdraw(Long memberId, String password) {
+	/**
+	 * 비밀번호가 있는 계정은 현재 비밀번호를 확인한다. 카카오·구글로만 가입해 비밀번호가 없는 계정은 로그인(Access 토큰)만으로 탈퇴한다.
+	 * 카카오·구글 연결을 지우고, 탈퇴가 끝나면 제공자 쪽 연결도 끊는다(#225).
+	 */
+	/** 탈퇴하기 전 확인(#234). 탈퇴 요청과 같은 기준으로 센다. */
+	public WithdrawalCheckResponse withdrawalCheck(Long memberId) {
 		Member member = findActive(memberId);
-		if (!passwordEncoder.matches(password, member.getPasswordHash())) {
+		long activeOrders = orderRepository.countOrdersBlockingWithdrawal(memberId);
+		return new WithdrawalCheckResponse(activeOrders == 0, activeOrders, member.hasPassword());
+	}
+
+	/** @param reason 탈퇴 사유(#234). 화면의 선택지 문구. 상세는 reasonDetail */
+	public void withdraw(Long memberId, String password, String reason, String reasonDetail) {
+		Member member = findActive(memberId);
+		if (member.hasPassword() && (!StringUtils.hasText(password)
+				|| !passwordEncoder.matches(password, member.getPasswordHash()))) {
 			throw new BusinessException(ErrorCode.CURRENT_PASSWORD_MISMATCH);
 		}
 		if (orderRepository.countOrdersBlockingWithdrawal(memberId) > 0) {
 			throw new BusinessException(ErrorCode.ACCOUNT_HAS_ACTIVE_ORDERS);
 		}
 		cartItemRepository.deleteAllByMemberId(memberId);
-		checkoutDeliveryRepository.deleteByMemberId(memberId);
-		member.withdraw();
+		memberAddressRepository.deleteAllByMemberId(memberId);
+		socialAuthService.unlinkAllForWithdrawal(memberId);
+		member.withdraw(text(reason), text(reasonDetail));
 		memberRepository.save(member);
+		memberTokenStateCache.refresh(member);
 		refreshTokenService.revokeAll(memberId);
 	}
 
@@ -76,5 +121,9 @@ public class MemberService {
 		return memberRepository.findById(memberId)
 				.filter(member -> member.getStatus() == MemberStatus.ACTIVE)
 				.orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+	}
+
+	private static String text(String value) {
+		return StringUtils.hasText(value) ? value.trim() : null;
 	}
 }

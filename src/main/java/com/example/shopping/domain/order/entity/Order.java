@@ -4,10 +4,10 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-import com.example.shopping.domain.order.OrderAmounts;
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.global.entity.BaseTimeEntity;
 import com.example.shopping.global.exception.BusinessException;
@@ -95,6 +95,7 @@ public class Order extends BaseTimeEntity {
 	@Column(nullable = false)
 	private long itemAmount;
 
+	// 할인 정책이 없어 새 주문은 0이다. 이전 주문에 저장된 할인을 그대로 보여 주려고 남긴다.
 	@Column(nullable = false)
 	private long discountAmount;
 
@@ -120,9 +121,17 @@ public class Order extends BaseTimeEntity {
 	@Column(length = 50)
 	private String trackingNumber;
 
+	// 관리자 내부 메모(#223). 고객에게 보이지 않고, 보관 기간이 지나면 배송지와 함께 지운다.
+	@ColumnDefault("''")
+	@Column(nullable = false, length = 2000)
+	private String adminMemo = "";
+
 	// 주문 버튼을 여러 번 눌러도 주문이 하나만 생기도록 프론트가 보내는 키. 회원별로 유일하다.
 	@Column(name = "idempotency_key", length = 100)
 	private String idempotencyKey;
+
+	// 보유 기간이 지나 배송지 개인정보를 지운 시각(#134). PersonalDataRetentionCleaner만 채운다.
+	private LocalDateTime personalDataPurgedAt;
 
 	@Version
 	private long version;
@@ -146,18 +155,16 @@ public class Order extends BaseTimeEntity {
 		items.add(OrderItem.create(this, skuId, productName, optionName, price, quantity));
 	}
 
-	/** 품목을 다 담은 뒤 금액과 주문명을 확정한다. 금액이 상한을 넘으면 거절한다. */
-	public void finalizeAmounts() {
+	/** 품목을 다 담은 뒤 금액과 주문명을 확정한다. 배송비는 주문 시점의 정책으로 정해 저장한다. 금액이 상한을 넘으면 거절한다. */
+	public void finalizeAmounts(ShippingPolicy shippingPolicy) {
 		try {
 			long sum = 0;
 			for (OrderItem item : items) {
 				sum = Math.addExact(sum, Math.multiplyExact(item.getOrderPrice(), item.getQuantity()));
 			}
-			OrderAmounts amounts = OrderAmounts.calculate(sum);
-			this.itemAmount = amounts.itemAmount();
-			this.discountAmount = amounts.discountAmount();
-			this.shippingFee = amounts.shippingFee();
-			this.totalAmount = amounts.totalAmount();
+			this.itemAmount = sum;
+			this.shippingFee = shippingPolicy.shippingFeeFor(sum);
+			this.totalAmount = Math.addExact(sum, shippingFee);
 		} catch (ArithmeticException e) {
 			throw new BusinessException(ErrorCode.ORDER_AMOUNT_TOO_LARGE);
 		}
@@ -182,6 +189,10 @@ public class Order extends BaseTimeEntity {
 			throw new BusinessException(ErrorCode.INVALID_ORDER_STATUS);
 		}
 		this.status = next;
+	}
+
+	public void changeAdminMemo(String adminMemo) {
+		this.adminMemo = adminMemo;
 	}
 
 	/** null인 항목은 바꾸지 않는다. */

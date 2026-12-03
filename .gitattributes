@@ -2,3 +2,7 @@
 *.bat text eol=crlf
 *.jar binary
 *.sh text eol=lf
+<<<<<<< HEAD
+=======
+docker/rds/*.pem -text
+>>>>>>> 73929110e222ea8029ec766b3929bf4f87955201

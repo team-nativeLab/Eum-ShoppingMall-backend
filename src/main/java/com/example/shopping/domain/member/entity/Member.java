@@ -57,18 +57,23 @@ public class Member extends BaseTimeEntity {
 	@Column(length = 200)
 	private String suspensionReason;
 
-	// 기존 DB 스키마 호환을 위해 유지한다. 로그인 실패 제한에는 사용하지 않는다.
-	@ColumnDefault("0")
-	@Column(nullable = false)
-	private int failedLoginCount;
+	// 탈퇴 사유(#234). 화면의 선택지 문구와 기타 상세. 탈퇴할 때만 채운다.
+	@Column(length = 50)
+	private String withdrawalReason;
+
+	@Column(length = 500)
+	private String withdrawalReasonDetail;
 
 	/** Persisted generation used to invalidate access and refresh tokens after credential changes. */
 	@ColumnDefault("0")
 	@Column(name = "access_token_version", nullable = false)
 	private long accessTokenVersion;
 
-	// 기존 DB 스키마 호환을 위해 유지한다. 로그인 실패 제한에는 사용하지 않는다.
-	private LocalDateTime lockedUntil;
+	/** 비밀번호 없이 가입한 계정의 비밀번호 칸. BCrypt 형식이 아니라 어떤 비밀번호와도 맞지 않는다(#225). */
+	private static final String NO_PASSWORD = "!no-password!";
+
+	/** 가입할 때 이메일 인증을 마친 시각. 인증 없이 가입한 계정(기능 도입 전 가입 등)은 비어 있다. */
+	private LocalDateTime emailVerifiedAt;
 
 	/** 일반 회원(USER, ACTIVE)으로 생성한다. */
 	public static Member create(String email, String passwordHash, String name, String phone) {
@@ -78,6 +83,19 @@ public class Member extends BaseTimeEntity {
 		member.name = name;
 		member.phone = phone;
 		return member;
+	}
+
+	/**
+	 * 카카오·구글로 가입한 일반 회원(#225). 비밀번호가 없어 이메일 로그인은 할 수 없고, 비밀번호 찾기로 비밀번호를 정하면 쓸 수 있다.
+	 * 비밀번호 칸에는 어떤 비밀번호와도 맞지 않는 표시 값을 넣는다(BCrypt 형식이 아니다).
+	 */
+	public static Member createSocial(String email, String name, String phone) {
+		return create(email, NO_PASSWORD, name, phone);
+	}
+
+	/** 비밀번호가 있는 계정인지. 카카오·구글로만 가입해 아직 비밀번호를 정하지 않았으면 false */
+	public boolean hasPassword() {
+		return !NO_PASSWORD.equals(passwordHash);
 	}
 
 	public static Member createAdmin(String email, String passwordHash, String name) {
@@ -92,8 +110,14 @@ public class Member extends BaseTimeEntity {
 		return member;
 	}
 
+	public void markEmailVerified(LocalDateTime verifiedAt) {
+		this.emailVerifiedAt = verifiedAt;
+	}
+
+	/** 이전 권한이 담긴 Access 토큰을 더 쓸 수 없게 토큰 버전도 올린다. */
 	public void changeRole(MemberRole role) {
 		this.role = role;
+		this.accessTokenVersion++;
 	}
 
 	/** null인 항목은 바꾸지 않는다. 연락처는 빈 문자열을 주면 지운다. */
@@ -111,7 +135,9 @@ public class Member extends BaseTimeEntity {
 		this.accessTokenVersion++;
 	}
 
-	public void withdraw() {
+	public void withdraw(String reason, String reasonDetail) {
+		this.withdrawalReason = reason;
+		this.withdrawalReasonDetail = reasonDetail;
 		this.status = MemberStatus.WITHDRAWN;
 		this.withdrawnAt = LocalDateTime.now();
 		this.email = "withdrawn+" + id + "@invalid.local";

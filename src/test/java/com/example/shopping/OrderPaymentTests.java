@@ -2,7 +2,9 @@ package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -13,10 +15,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -37,6 +41,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -44,6 +49,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,20 +57,28 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.example.shopping.domain.order.entity.Order;
 import com.example.shopping.domain.order.service.OrderMaintenanceScheduler;
+import com.example.shopping.domain.payment.gateway.BankAccountVerifier;
 import com.example.shopping.domain.payment.gateway.PaymentGateway;
 import com.example.shopping.domain.payment.gateway.PgPayment;
 import com.example.shopping.domain.payment.gateway.PgPayment.PgStatus;
 import com.example.shopping.domain.payment.gateway.PgRejectedException;
 import com.example.shopping.domain.payment.gateway.PgUnavailableException;
 import com.example.shopping.domain.payment.gateway.PgVirtualAccount;
+import com.example.shopping.domain.payment.gateway.RefundAccount;
+import com.example.shopping.domain.payment.gateway.RefundBank;
 import com.example.shopping.domain.product.entity.ProductSku;
 import com.example.shopping.domain.product.repository.ProductSkuRepository;
+import com.example.shopping.global.exception.BusinessException;
+import com.example.shopping.global.exception.ErrorCode;
+import com.example.shopping.global.monitoring.OperatorAlerts;
 import com.jayway.jsonpath.JsonPath;
 
 import jakarta.persistence.EntityManager;
 
 /** 주문·결제·취소 흐름. 실제 PG 대신 가짜 PaymentGateway를 끼워 PG의 응답 상황별 처리를 검증한다. */
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:orders;MODE=MySQL")
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:orders;MODE=MySQL",
+		"app.alert.emails=ops@eum-shopping.test, dev@eum-shopping.test"})
+@Import(RecordingEmailSender.Config.class)
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
@@ -94,8 +108,17 @@ class OrderPaymentTests {
 	@Autowired
 	private TransactionTemplate transactionTemplate;
 
+	@Autowired
+	private OperatorAlerts operatorAlerts;
+
+	@Autowired
+	private RecordingEmailSender emails;
+
 	@MockitoBean
 	private PaymentGateway paymentGateway;
+
+	@MockitoBean
+	private BankAccountVerifier bankAccountVerifier;
 
 	@BeforeEach
 	void createMembers() {
@@ -125,11 +148,10 @@ class OrderPaymentTests {
 	}
 
 	@Test
-	void 배송비와_할인은_상품합계_기준으로_계산되어_주문상세에_저장된다() throws Exception {
+	void 배송비는_상품합계_기준으로_계산되어_주문상세에_저장되고_할인은_없다() throws Exception {
 		long[] prices = {99999, 100000, 100001};
-		long[] discounts = {999, 1000, 1000};
 		long[] shippingFees = {5000, 0, 0};
-		long[] totals = {104000, 99000, 99001};
+		long[] totals = {104999, 100000, 100001};
 		for (int i = 0; i < prices.length; i++) {
 			jdbcTemplate.update("delete from cart_item where member_id = ?", buyer);
 			String orderNo = createOrder(buyer,
@@ -137,35 +159,105 @@ class OrderPaymentTests {
 			mockMvc.perform(get("/api/v1/orders/{orderNo}", orderNo).with(member(buyer)))
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.data.itemAmount").value(prices[i]))
-					.andExpect(jsonPath("$.data.discountAmount").value(discounts[i]))
+					.andExpect(jsonPath("$.data.discountAmount").value(0))
 					.andExpect(jsonPath("$.data.shippingFee").value(shippingFees[i]))
 					.andExpect(jsonPath("$.data.totalAmount").value(totals[i]));
 		}
 	}
 
+	@Test
+	void 관리자가_바꾼_배송비_정책은_장바구니와_새_주문에만_적용된다() throws Exception {
+		long adminId = 900L;
+		long helmetSku = insertProductWithSku("안전모", 30000, true, 10);
+		String before = createOrder(buyer, helmetSku, 2);
+
+		// 아직 정하지 않았으면 기본값(10만 원 미만 배송비 5,000원)을 보여 준다. 고객 화면용 조회는 로그인 없이 된다.
+		mockMvc.perform(get("/api/v1/admin/shipping-policy").with(admin(adminId)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.shippingFee").value(5000))
+				.andExpect(jsonPath("$.data.freeShippingThreshold").value(100000))
+				.andExpect(jsonPath("$.data.updatedAt").doesNotExist());
+
+		mockMvc.perform(put("/api/v1/admin/shipping-policy").with(admin(adminId))
+						.contentType(MediaType.APPLICATION_JSON).content("""
+								{"shippingFee":3000,"freeShippingThreshold":50000}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.shippingFee").value(3000))
+				.andExpect(jsonPath("$.data.freeShippingThreshold").value(50000));
+		mockMvc.perform(get("/api/v1/shipping-policy").with(anonymous()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.shippingFee").value(3000))
+				.andExpect(jsonPath("$.data.freeShippingThreshold").value(50000));
+		// 주문서 선택지도 바뀐 정책을 따르고, 결제 수단은 서버가 처리할 수 있는 것만 준다.
+		mockMvc.perform(get("/api/v1/checkout/options").with(anonymous()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.shippingFee").value(3000))
+				.andExpect(jsonPath("$.data.freeShippingThreshold").value(50000))
+				.andExpect(jsonPath("$.data.freeShippingScope").value("cart"))
+				.andExpect(jsonPath("$.data.baseFeeMode").value("customer"))
+				.andExpect(jsonPath("$.data.deliveryRequests[0].id").value("call"))
+				.andExpect(jsonPath("$.data.shippingMethods[0].id").value("standard"))
+				.andExpect(jsonPath("$.data.paymentMethods[*].id")
+						.value(contains("creditCard", "bankTransfer", "virtualAccount", "mobile")));
+
+		// 장바구니 예상 금액과 새 주문은 바뀐 정책을 따른다. (30,000원 1개는 배송비, 2개는 무료배송)
+		jdbcTemplate.update("delete from cart_item where member_id = ?", buyer);
+		addToCart(buyer, helmetSku, 1);
+		mockMvc.perform(get("/api/v1/cart").with(member(buyer)))
+				.andExpect(jsonPath("$.data.shippingFee").value(3000))
+				.andExpect(jsonPath("$.data.paymentAmount").value(33000));
+		String after = createOrder(buyer, helmetSku, 2);
+		mockMvc.perform(get("/api/v1/orders/{orderNo}", after).with(member(buyer)))
+				.andExpect(jsonPath("$.data.shippingFee").value(0))
+				.andExpect(jsonPath("$.data.totalAmount").value(60000));
+		// 이미 만든 주문의 금액은 그대로다.
+		mockMvc.perform(get("/api/v1/orders/{orderNo}", before).with(member(buyer)))
+				.andExpect(jsonPath("$.data.shippingFee").value(5000))
+				.andExpect(jsonPath("$.data.totalAmount").value(65000));
+
+		// 무료배송 기준을 비우면 금액과 관계없이 배송비를 받는다.
+		mockMvc.perform(put("/api/v1/admin/shipping-policy").with(admin(adminId))
+						.contentType(MediaType.APPLICATION_JSON).content("{\"shippingFee\":3000}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.freeShippingThreshold").doesNotExist());
+		jdbcTemplate.update("delete from cart_item where member_id = ?", buyer);
+		addToCart(buyer, helmetSku, 5);
+		mockMvc.perform(get("/api/v1/cart").with(member(buyer)))
+				.andExpect(jsonPath("$.data.shippingFee").value(3000))
+				.andExpect(jsonPath("$.data.paymentAmount").value(153000));
+
+		// 잘못된 값과 일반 회원의 변경은 거절한다.
+		for (String body : new String[] { "{\"shippingFee\":-1}", "{}", "{\"shippingFee\":3000,\"freeShippingThreshold\":0}",
+				"{\"shippingFee\":1000001}" }) {
+			mockMvc.perform(put("/api/v1/admin/shipping-policy").with(admin(adminId))
+							.contentType(MediaType.APPLICATION_JSON).content(body))
+					.andExpect(status().isBadRequest());
+		}
+		mockMvc.perform(put("/api/v1/admin/shipping-policy").with(member(buyer))
+						.contentType(MediaType.APPLICATION_JSON).content("{\"shippingFee\":0}"))
+				.andExpect(status().isForbidden());
+	}
+
 	// ───────── 주문 생성 ─────────
 
 	@Test
-	void 선택한_품목_중_주문_가능한_것만_서버가_계산한_금액으로_주문하고_재고를_잡아_둔다() throws Exception {
+	void 요청에_담은_품목과_배송지로_서버가_계산한_금액의_주문을_만들고_재고를_잡아_둔다() throws Exception {
 		long helmetSku = insertProductWithSku("안전모", 30000, true, 5);
 		long hiddenSku = insertProductWithSku("견적 전용 장비", 987654, false, 5);
 		long vestSku = insertProductWithSku("안전 조끼", 20000, true, 5);
-		addToCart(buyer, helmetSku, 2);
-		addToCart(buyer, hiddenSku, 1);
+		// 장바구니에 무엇이 담겨 있든 주문은 요청에 담은 품목으로만 만든다.
 		addToCart(buyer, vestSku, 1);
-		// 조끼는 선택 해제
-		mockMvc.perform(patch("/api/v1/cart/items/{skuId}", vestSku).with(member(buyer))
-				.contentType(MediaType.APPLICATION_JSON).content("{\"selected\":false}"));
 
-		// 배송지를 입력하기 전에는 주문할 수 없다.
-		mockMvc.perform(post("/api/v1/orders").with(member(buyer)))
+		// 금액 미표시 상품이 섞여 있으면 주문 전체를 거절하고 재고도 잡지 않는다.
+		postOrder(buyer, null, items(helmetSku, 2, hiddenSku, 1))
 				.andExpect(status().isConflict())
-				.andExpect(jsonPath("$.code").value("DELIVERY_REQUIRED"));
-		saveDelivery(buyer);
+				.andExpect(jsonPath("$.code").value("PRICE_HIDDEN_PRODUCT"));
+		assertThat(stockOf(helmetSku)).isEqualTo(5);
 
-		String body = mockMvc.perform(post("/api/v1/orders").with(member(buyer)).header("Idempotency-Key", "key-1"))
+		String body = postOrder(buyer, "key-1", items(helmetSku, 2))
 				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.data.amount").value(64400))
+				.andExpect(jsonPath("$.data.amount").value(65000))
 				.andExpect(jsonPath("$.data.orderName").value("안전모"))
 				.andReturn().getResponse().getContentAsString();
 		String orderNo = JsonPath.read(body, "$.data.orderNo");
@@ -175,7 +267,7 @@ class OrderPaymentTests {
 		assertThat(stockOf(vestSku)).isEqualTo(5);
 
 		// 주문 버튼을 두 번 눌러도(같은 키) 주문은 하나이고 재고도 한 번만 줄어든다.
-		mockMvc.perform(post("/api/v1/orders").with(member(buyer)).header("Idempotency-Key", "key-1"))
+		postOrder(buyer, "key-1", items(helmetSku, 2))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.data.orderNo").value(orderNo));
 		assertThat(stockOf(helmetSku)).isEqualTo(3);
@@ -193,27 +285,36 @@ class OrderPaymentTests {
 	}
 
 	@Test
-	void 재고가_모자라거나_주문_가능한_품목이_없으면_주문을_거절한다() throws Exception {
+	void 재고가_모자라거나_판매하지_않거나_요청이_잘못되면_주문을_거절한다() throws Exception {
 		long scarceSku = insertProductWithSku("안전화", 50000, true, 1);
-		long hiddenSku = insertProductWithSku("견적 전용 장비", 500000, false, 5);
-		saveDelivery(buyer);
+		long hiddenProductSku = insertProductWithSku("비공개 장비", 50000, true, 5);
+		jdbcTemplate.update("update product set status = 'HIDDEN' where id = (select product_id from product_sku where id = ?)",
+				hiddenProductSku);
 
-		addToCart(buyer, hiddenSku, 1);
-		mockMvc.perform(post("/api/v1/orders").with(member(buyer)))
-				.andExpect(status().isConflict())
-				.andExpect(jsonPath("$.code").value("NO_ORDERABLE_ITEMS"));
-
-		addToCart(buyer, scarceSku, 2);
-		mockMvc.perform(post("/api/v1/orders").with(member(buyer)))
+		postOrder(buyer, null, items(scarceSku, 2))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("OUT_OF_STOCK"));
 		assertThat(stockOf(scarceSku)).isEqualTo(1);
+		postOrder(buyer, null, items(hiddenProductSku, 1))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("PRODUCT_NOT_ON_SALE"));
+		postOrder(buyer, null, items(999_999, 1))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("SKU_NOT_FOUND"));
 
-		mockMvc.perform(post("/api/v1/checkout/delivery").with(member(buyer)).contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"recipient":"홍길동","recipientPhone":"전화","zipCode":"123","address":""}
-								"""))
+		// 같은 옵션 중복, 빈 품목, 배송지 없음·형식 오류
+		postOrder(buyer, null, items(scarceSku, 1, scarceSku, 1)).andExpect(status().isBadRequest());
+		postOrder(buyer, null, "[]").andExpect(status().isBadRequest());
+		mockMvc.perform(post("/api/v1/orders").with(member(buyer)).contentType(MediaType.APPLICATION_JSON)
+						.content("{\"items\":" + items(scarceSku, 1) + "}"))
 				.andExpect(status().isBadRequest());
+		mockMvc.perform(post("/api/v1/orders").with(member(buyer)).contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"items":%s,"delivery":{"recipient":"홍길동","recipientPhone":"전화","zipCode":"123","address":""}}
+								""".formatted(items(scarceSku, 1))))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(post("/api/v1/orders").with(member(buyer))).andExpect(status().isBadRequest());
+		assertThat(stockOf(scarceSku)).isEqualTo(1);
 	}
 
 	@Test
@@ -223,8 +324,8 @@ class OrderPaymentTests {
 		String first = createOrder(buyer, sku, 2);
 		assertThat(stockOf(sku)).isEqualTo(2);
 
-		// 장바구니는 그대로 둔 채 주문만 다시 만든다. (주문을 반복해 재고를 묶어 두려는 시도)
-		String body = mockMvc.perform(post("/api/v1/orders").with(member(buyer)))
+		// 결제하지 않고 주문만 다시 만든다. (주문을 반복해 재고를 묶어 두려는 시도)
+		String body = postOrder(buyer, null, items(sku, 2))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getContentAsString();
 		String second = JsonPath.read(body, "$.data.orderNo");
@@ -238,17 +339,15 @@ class OrderPaymentTests {
 	@Test
 	void 금액이_0원인_주문과_정지된_회원의_주문은_만들_수_없다() throws Exception {
 		long freeSku = insertProductWithSku("무료 샘플", 0, true, 5);
-		addToCart(buyer, freeSku, 1);
-		saveDelivery(buyer);
 
-		mockMvc.perform(post("/api/v1/orders").with(member(buyer)))
+		postOrder(buyer, null, items(freeSku, 1))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("ORDER_AMOUNT_INVALID"));
 		assertThat(stockOf(freeSku)).isEqualTo(5);
 
 		jdbcTemplate.update("update member set status = 'SUSPENDED' where id = ?", buyer);
 		entityManager.clear();
-		mockMvc.perform(post("/api/v1/orders").with(member(buyer)))
+		postOrder(buyer, null, items(freeSku, 1))
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"));
 	}
@@ -260,17 +359,15 @@ class OrderPaymentTests {
 		String orderNo = createOrder(buyer, sku, 300);
 
 		assertThat(jdbcTemplate.queryForObject("select total_amount from orders where order_no = ?", Long.class,
-				orderNo)).isEqualTo(445_500);
+				orderNo)).isEqualTo(450_000);
 		assertThat(stockOf(sku)).isEqualTo(200);
 	}
 
 	@Test
 	void 결제_금액이_상한을_넘거나_계산이_long_범위를_넘으면_주문을_만들지_않는다() throws Exception {
 		long expensive = insertProductWithSku("고가 장비", Order.MAX_TOTAL_AMOUNT, true, 5);
-		addToCart(buyer, expensive, 2);
-		saveDelivery(buyer);
 
-		mockMvc.perform(post("/api/v1/orders").with(member(buyer)))
+		postOrder(buyer, null, items(expensive, 2))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("ORDER_AMOUNT_TOO_LARGE"));
 		assertThat(stockOf(expensive)).isEqualTo(5);
@@ -278,11 +375,10 @@ class OrderPaymentTests {
 		// 1조 원 × 10억 개는 long 범위를 넘는다. 장바구니 금액은 음수로 뒤집히지 않고, 주문은 거절된다.
 		long huge = insertProductWithSku("대량 재고 장비", Order.MAX_TOTAL_AMOUNT, true, ProductSku.MAX_STOCK);
 		addToCart(other, huge, ProductSku.MAX_STOCK);
-		saveDelivery(other);
 		mockMvc.perform(get("/api/v1/cart").with(member(other)))
 				.andExpect(jsonPath("$.data.items[0].amount").value(Long.MAX_VALUE))
 				.andExpect(jsonPath("$.data.totalAmount").value(Long.MAX_VALUE));
-		mockMvc.perform(post("/api/v1/orders").with(member(other)))
+		postOrder(other, null, items(huge, ProductSku.MAX_STOCK))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("ORDER_AMOUNT_TOO_LARGE"));
 		assertThat(stockOf(huge)).isEqualTo(ProductSku.MAX_STOCK);
@@ -295,7 +391,7 @@ class OrderPaymentTests {
 		mockMvc.perform(get("/api/v1/orders/{orderNo}", orderNo).with(member(other)))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
-		confirm(other, orderNo, 34700)
+		confirm(other, orderNo, 35000)
 				.andExpect(status().isNotFound());
 		mockMvc.perform(post("/api/v1/orders/{orderNo}/cancel", orderNo).with(member(other)))
 				.andExpect(status().isNotFound());
@@ -312,13 +408,13 @@ class OrderPaymentTests {
 		long hiddenSku = insertProductWithSku("견적 전용 장비", 500000, false, 5);
 		addToCart(buyer, hiddenSku, 1);
 		String orderNo = createOrder(buyer, helmetSku, 2);
-		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 64400)).thenReturn(pg(orderNo, PgStatus.DONE, 64400));
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 65000)).thenReturn(pg(orderNo, PgStatus.DONE, 65000));
 
-		confirm(buyer, orderNo, 64400)
+		confirm(buyer, orderNo, 65000)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.status").value("PAID"))
 				.andExpect(jsonPath("$.data.payment.method").value("CARD"))
-				.andExpect(jsonPath("$.data.payment.approvedAmount").value(64400))
+				.andExpect(jsonPath("$.data.payment.approvedAmount").value(65000))
 				.andExpect(jsonPath("$.data.paidAt").isNotEmpty());
 
 		// 결제한 수량만큼 누적 판매 수량(인기순 기준)이 오른다.
@@ -331,7 +427,7 @@ class OrderPaymentTests {
 				.andExpect(jsonPath("$.data.items[0].status").value("PRICE_HIDDEN"));
 
 		// 결제 완료 화면 새로고침
-		confirm(buyer, orderNo, 64400)
+		confirm(buyer, orderNo, 65000)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.status").value("PAID"));
 		verify(paymentGateway, times(1)).confirm(anyString(), anyString(), anyLong());
@@ -352,9 +448,9 @@ class OrderPaymentTests {
 	@Test
 	void PG가_승인한_금액이_주문_금액과_다르면_바로_환불하고_실패_처리한다() throws Exception {
 		String orderNo = createOrder(buyer, insertProductWithSku("안전모", 30000, true, 5), 2);
-		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 64400)).thenReturn(pg(orderNo, PgStatus.DONE, 100));
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 65000)).thenReturn(pg(orderNo, PgStatus.DONE, 100));
 
-		confirm(buyer, orderNo, 64400)
+		confirm(buyer, orderNo, 65000)
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("PAYMENT_AMOUNT_MISMATCH"));
 
@@ -364,12 +460,50 @@ class OrderPaymentTests {
 	}
 
 	@Test
+	void 보정_중_PG_승인_금액이_주문과_다르면_담당자_모두에게_메일로_알리고_반복해서_보내지_않는다() throws Exception {
+		String orderNo = createOrder(buyer, insertProductWithSku("안전모", 30000, true, 5), 1);
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 35000)).thenThrow(new PgUnavailableException("timeout", null));
+		confirm(buyer, orderNo, 35000).andExpect(status().isAccepted());
+		jdbcTemplate.update("update orders set updated_at = ?", LocalDateTime.now().minusMinutes(10));
+		entityManager.clear();
+		doReturn(Optional.of(pg(orderNo, PgStatus.DONE, 100))).when(paymentGateway).findByOrderNo(orderNo);
+
+		scheduler.reconcileStuckPayments();
+		operatorAlerts.sendPending();
+
+		assertThat(emails.lastTo("ops@eum-shopping.test").subject()).contains("담당자 확인 필요");
+		assertThat(emails.lastTo("ops@eum-shopping.test").text())
+				.contains("pg_amount_mismatch").contains(orderNo).contains("서버 35000 / PG 100");
+		assertThat(emails.lastTo("dev@eum-shopping.test").text()).contains(orderNo);
+
+		// 1분마다 도는 보정 작업이 같은 주문을 다시 올려도 메일을 또 보내지 않는다.
+		emails.clear();
+		scheduler.reconcileStuckPayments();
+		operatorAlerts.sendPending();
+		assertThat(emails.sentTo("ops@eum-shopping.test")).isEmpty();
+	}
+
+	@Test
+	void 금액_불일치_결제를_자동_환불하지_못하면_담당자에게_메일로_알린다() throws Exception {
+		String orderNo = createOrder(buyer, insertProductWithSku("안전모", 30000, true, 5), 2);
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 65000)).thenReturn(pg(orderNo, PgStatus.DONE, 100));
+		when(paymentGateway.cancel(eq(PAYMENT_KEY), anyString(), anyString()))
+				.thenThrow(new PgUnavailableException("timeout", null));
+
+		confirm(buyer, orderNo, 65000).andExpect(status().isBadRequest());
+		operatorAlerts.sendPending();
+
+		assertThat(emails.lastTo("ops@eum-shopping.test").text()).contains("refund_failed").contains(PAYMENT_KEY)
+				.doesNotContain("timeout");
+	}
+
+	@Test
 	void PG가_다른_주문의_결제를_승인했다고_응답하면_환불하고_실패_처리한다() throws Exception {
 		String orderNo = createOrder(buyer, insertProductWithSku("안전모", 30000, true, 5), 1);
-		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 34700))
-				.thenReturn(pg("SOME-OTHER-ORDER", PgStatus.DONE, 34700));
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 35000))
+				.thenReturn(pg("SOME-OTHER-ORDER", PgStatus.DONE, 35000));
 
-		confirm(buyer, orderNo, 34700)
+		confirm(buyer, orderNo, 35000)
 				.andExpect(status().is(422))
 				.andExpect(jsonPath("$.code").value("PAYMENT_FAILED"));
 
@@ -381,17 +515,17 @@ class OrderPaymentTests {
 	@Test
 	void PG가_거절하면_실패로_응답하고_다시_결제할_수_있다() throws Exception {
 		String orderNo = createOrder(buyer, insertProductWithSku("안전모", 30000, true, 5), 1);
-		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 34700))
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 35000))
 				.thenThrow(new PgRejectedException("REJECT_CARD_COMPANY", null))
-				.thenReturn(pg(orderNo, PgStatus.DONE, 34700));
+				.thenReturn(pg(orderNo, PgStatus.DONE, 35000));
 		when(paymentGateway.findByOrderNo(orderNo)).thenReturn(Optional.empty());
 
-		confirm(buyer, orderNo, 34700)
+		confirm(buyer, orderNo, 35000)
 				.andExpect(status().is(422))
 				.andExpect(jsonPath("$.code").value("PAYMENT_FAILED"));
 		assertThat(statusOf(orderNo)).isEqualTo("PENDING");
 
-		confirm(buyer, orderNo, 34700)
+		confirm(buyer, orderNo, 35000)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.status").value("PAID"));
 	}
@@ -399,12 +533,59 @@ class OrderPaymentTests {
 	@Test
 	void PG_응답을_못_받았어도_실제로_승인됐으면_결제완료로_처리한다() throws Exception {
 		String orderNo = createOrder(buyer, insertProductWithSku("안전모", 30000, true, 5), 1);
-		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 34700)).thenThrow(new PgUnavailableException("timeout", null));
-		when(paymentGateway.findByOrderNo(orderNo)).thenReturn(Optional.of(pg(orderNo, PgStatus.DONE, 34700)));
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 35000)).thenThrow(new PgUnavailableException("timeout", null));
+		when(paymentGateway.findByOrderNo(orderNo)).thenReturn(Optional.of(pg(orderNo, PgStatus.DONE, 35000)));
 
-		confirm(buyer, orderNo, 34700)
+		confirm(buyer, orderNo, 35000)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.status").value("PAID"));
+	}
+
+	@Test
+	void 승인을_기다리는_동안_보정_작업이_결제_전으로_되돌렸으면_늦게_온_승인을_다시_반영한다() throws Exception {
+		String orderNo = createOrder(buyer, insertProductWithSku("안전모", 30000, true, 5), 1);
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 35000)).thenAnswer(invocation -> {
+			jdbcTemplate.update("update orders set status = 'PENDING' where order_no = ?", orderNo);
+			return pg(orderNo, PgStatus.DONE, 35000);
+		});
+
+		confirm(buyer, orderNo, 35000)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.status").value("PAID"))
+				.andExpect(jsonPath("$.data.payment.approvedAmount").value(35000));
+		verify(paymentGateway, never()).cancel(anyString(), anyString(), anyString());
+	}
+
+	@Test
+	void 승인을_기다리는_동안_주문이_만료됐으면_돈만_빠져나가지_않게_승인을_취소한다() throws Exception {
+		String orderNo = createOrder(buyer, insertProductWithSku("안전모", 30000, true, 5), 1);
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 35000)).thenAnswer(invocation -> {
+			jdbcTemplate.update("update orders set status = 'EXPIRED' where order_no = ?", orderNo);
+			return pg(orderNo, PgStatus.DONE, 35000);
+		});
+		when(paymentGateway.cancel(PAYMENT_KEY, "주문에 결제를 반영하지 못함", "unapplied-" + orderNo))
+				.thenReturn(pg(orderNo, PgStatus.CANCELED, 35000));
+
+		confirm(buyer, orderNo, 35000)
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("PAYMENT_FAILED"));
+		verify(paymentGateway).cancel(PAYMENT_KEY, "주문에 결제를 반영하지 못함", "unapplied-" + orderNo);
+		assertThat(statusOf(orderNo)).isEqualTo("EXPIRED");
+	}
+
+	@Test
+	void 반영하지_못한_승인을_취소하지도_못하면_확인_중으로_알린다() throws Exception {
+		String orderNo = createOrder(buyer, insertProductWithSku("안전모", 30000, true, 5), 1);
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 35000)).thenAnswer(invocation -> {
+			jdbcTemplate.update("update orders set status = 'EXPIRED' where order_no = ?", orderNo);
+			return pg(orderNo, PgStatus.DONE, 35000);
+		});
+		when(paymentGateway.cancel(anyString(), anyString(), anyString()))
+				.thenThrow(new PgUnavailableException("timeout", null));
+
+		confirm(buyer, orderNo, 35000)
+				.andExpect(status().isAccepted())
+				.andExpect(jsonPath("$.code").value("PAYMENT_PENDING_CONFIRMATION"));
 	}
 
 	@Test
@@ -415,15 +596,15 @@ class OrderPaymentTests {
 				.thenThrow(new PgUnavailableException("timeout", null));
 		when(paymentGateway.findByOrderNo(anyString())).thenThrow(new PgUnavailableException("timeout", null));
 
-		confirm(buyer, paidOrder, 34700)
+		confirm(buyer, paidOrder, 35000)
 				.andExpect(status().isAccepted())
 				.andExpect(jsonPath("$.success").value(false))
 				.andExpect(jsonPath("$.code").value("PAYMENT_PENDING_CONFIRMATION"));
-		confirm(other, unpaidOrder, 24800).andExpect(status().isAccepted());
+		confirm(other, unpaidOrder, 25000).andExpect(status().isAccepted());
 		assertThat(statusOf(paidOrder)).isEqualTo("PAYMENT_PROCESSING");
 
 		// 확인 중인 주문에 또 승인을 요청하면 거절한다.
-		confirm(buyer, paidOrder, 34700)
+		confirm(buyer, paidOrder, 35000)
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("PAYMENT_IN_PROGRESS"));
 
@@ -439,7 +620,7 @@ class OrderPaymentTests {
 		assertThat(statusOf(paidOrder)).isEqualTo("PAYMENT_PROCESSING");
 
 		// PG 확인 결과: 한 건은 실제로 결제됐고, 한 건은 결제 기록이 없다.
-		doReturn(Optional.of(pg(paidOrder, PgStatus.DONE, 34700))).when(paymentGateway).findByOrderNo(paidOrder);
+		doReturn(Optional.of(pg(paidOrder, PgStatus.DONE, 35000))).when(paymentGateway).findByOrderNo(paidOrder);
 		doReturn(Optional.empty()).when(paymentGateway).findByOrderNo(unpaidOrder);
 		scheduler.reconcileStuckPayments();
 
@@ -468,10 +649,45 @@ class OrderPaymentTests {
 		assertThat(statusOf(freshOrder)).isEqualTo("PENDING");
 		assertThat(stockOf(sku)).isEqualTo(4);
 
-		confirm(buyer, expiredOrder, 64400)
+		confirm(buyer, expiredOrder, 65000)
 				.andExpect(status().isGone())
 				.andExpect(jsonPath("$.code").value("ORDER_EXPIRED"));
 		verify(paymentGateway, never()).confirm(anyString(), anyString(), anyLong());
+	}
+
+	@Test
+	void 만료할_주문이_한_묶음보다_많아도_한_번_실행에_모두_만료한다() throws Exception {
+		for (int i = 0; i < 120; i++) {
+			jdbcTemplate.update("""
+					insert into orders (order_no, member_id, status, total_amount, item_amount, discount_amount,
+					                    shipping_fee, order_name, expires_at, version, created_at, updated_at)
+					values (?, ?, 'PENDING', 10000, 10000, 0, 0, '만료 대상', ?, 0, now(), now())
+					""", "EXPIRE-" + i, buyer, LocalDateTime.now().minusMinutes(1));
+		}
+
+		scheduler.expireUnpaidOrders();
+
+		assertThat(jdbcTemplate.queryForObject("select count(*) from orders where status = 'PENDING'", Long.class))
+				.isZero();
+	}
+
+	@Test
+	void 가상계좌_보정_작업이_잠금을_잡고_있어도_결제_기한_만료는_처리된다() throws Exception {
+		long sku = insertProductWithSku("안전모", 30000, true, 5);
+		String expiredOrder = createOrder(buyer, sku, 2);
+		jdbcTemplate.update("update orders set expires_at = ? where order_no = ?",
+				LocalDateTime.now().minusMinutes(1), expiredOrder);
+		// 다른 서버가 PG를 조회하며 가상계좌 보정 잠금을 오래 잡고 있는 상황
+		jdbcTemplate.update("""
+				update scheduler_lock set lock_until = ?, lock_owner = 'other-instance'
+				where lock_name = 'reconcileWaitingDeposits'
+				""", LocalDateTime.now().plusMinutes(10));
+		entityManager.clear();
+
+		scheduler.expireUnpaidOrders();
+
+		assertThat(statusOf(expiredOrder)).isEqualTo("EXPIRED");
+		assertThat(stockOf(sku)).isEqualTo(5);
 	}
 
 	@Test
@@ -479,10 +695,10 @@ class OrderPaymentTests {
 		long sku = insertProductWithSku("안전모", 30000, true, 5);
 		String orderNo = createOrder(buyer, sku, 1);
 		LocalDateTime dueDate = LocalDateTime.now().plusDays(1);
-		PgPayment waiting = virtualAccountPg(orderNo, PgStatus.WAITING_FOR_DEPOSIT, 34700, dueDate);
-		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 34700)).thenReturn(waiting);
+		PgPayment waiting = virtualAccountPg(orderNo, PgStatus.WAITING_FOR_DEPOSIT, 35000, dueDate);
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 35000)).thenReturn(waiting);
 
-		confirm(buyer, orderNo, 34700)
+		confirm(buyer, orderNo, 35000)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.status").value("WAITING_DEPOSIT"))
 				.andExpect(jsonPath("$.data.payment.virtualAccount.bankCode").value("004"))
@@ -497,7 +713,7 @@ class OrderPaymentTests {
 				"select expires_at from orders where order_no = ?", LocalDateTime.class, orderNo);
 		assertThat(Duration.between(storedDueDate, dueDate).abs()).isLessThan(Duration.ofMinutes(1));
 
-		PgPayment deposited = virtualAccountPg(orderNo, PgStatus.DONE, 34700, dueDate);
+		PgPayment deposited = virtualAccountPg(orderNo, PgStatus.DONE, 35000, dueDate);
 		when(paymentGateway.findByOrderNo(orderNo)).thenReturn(Optional.of(deposited));
 		String webhook = """
 				{"eventType":"DEPOSIT_CALLBACK","createdAt":"2026-10-18T12:00:00.000000",
@@ -511,6 +727,10 @@ class OrderPaymentTests {
 
 		assertThat(statusOf(orderNo)).isEqualTo("PAID");
 		assertThat(jdbcTemplate.queryForObject("select status from payment", String.class)).isEqualTo("DONE");
+		// 입금이 끝난 가상계좌는 번호 끝 4자리와 입금자명 첫 글자만 남긴다(#144).
+		assertThat(jdbcTemplate.queryForObject(
+				"select concat(virtual_account_number, '/', virtual_account_customer_name) from payment", String.class))
+				.isEqualTo("****5678/홍**");
 		assertThat(stockOf(sku)).isEqualTo(4);
 		assertThat(salesCountOf(sku)).isEqualTo(1);
 		verify(paymentGateway, times(2)).findByOrderNo(orderNo);
@@ -520,9 +740,9 @@ class OrderPaymentTests {
 	void 가상계좌_웹훅의_secret이_다르면_입금_상태를_바꾸지_않는다() throws Exception {
 		String orderNo = createOrder(buyer, insertProductWithSku("안전모", 30000, true, 5), 1);
 		LocalDateTime dueDate = LocalDateTime.now().plusDays(1);
-		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 34700))
-				.thenReturn(virtualAccountPg(orderNo, PgStatus.WAITING_FOR_DEPOSIT, 34700, dueDate));
-		confirm(buyer, orderNo, 34700).andExpect(status().isOk());
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 35000))
+				.thenReturn(virtualAccountPg(orderNo, PgStatus.WAITING_FOR_DEPOSIT, 35000, dueDate));
+		confirm(buyer, orderNo, 35000).andExpect(status().isOk());
 
 		mockMvc.perform(post("/api/v1/payments/webhook").contentType(MediaType.APPLICATION_JSON).content("""
 				{"eventType":"DEPOSIT_CALLBACK","data":{"secret":"wrong-secret","status":"DONE","orderId":"%s"}}
@@ -538,15 +758,18 @@ class OrderPaymentTests {
 		long sku = insertProductWithSku("안전모", 30000, true, 5);
 		String orderNo = createOrder(buyer, sku, 1);
 		LocalDateTime dueDate = LocalDateTime.now().minusMinutes(1);
-		PgPayment waiting = virtualAccountPg(orderNo, PgStatus.WAITING_FOR_DEPOSIT, 34700, dueDate);
-		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 34700)).thenReturn(waiting);
-		confirm(buyer, orderNo, 34700).andExpect(status().isOk());
+		PgPayment waiting = virtualAccountPg(orderNo, PgStatus.WAITING_FOR_DEPOSIT, 35000, dueDate);
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, 35000)).thenReturn(waiting);
+		confirm(buyer, orderNo, 35000).andExpect(status().isOk());
 		when(paymentGateway.findByOrderNo(orderNo)).thenReturn(Optional.of(waiting));
 
-		scheduler.expireUnpaidOrders();
+		scheduler.reconcileExpiredDeposits();
 
 		assertThat(statusOf(orderNo)).isEqualTo("EXPIRED");
 		assertThat(jdbcTemplate.queryForObject("select status from payment", String.class)).isEqualTo("FAILED");
+		assertThat(jdbcTemplate.queryForObject(
+				"select concat(virtual_account_number, '/', virtual_account_customer_name) from payment", String.class))
+				.isEqualTo("****5678/홍**");
 		assertThat(stockOf(sku)).isEqualTo(5);
 	}
 
@@ -556,7 +779,7 @@ class OrderPaymentTests {
 		jdbcTemplate.update("update orders set expires_at = ?", LocalDateTime.now().minusSeconds(1));
 		entityManager.clear();
 
-		confirm(buyer, orderNo, 34700).andExpect(status().isGone());
+		confirm(buyer, orderNo, 35000).andExpect(status().isGone());
 		verify(paymentGateway, never()).confirm(anyString(), anyString(), anyLong());
 	}
 
@@ -656,7 +879,7 @@ class OrderPaymentTests {
 		assertThat(stockOf(sku)).isEqualTo(3);
 		assertThat(salesCountOf(sku)).isEqualTo(2);
 		when(paymentGateway.cancel(eq(PAYMENT_KEY), anyString(), anyString()))
-				.thenReturn(pg(orderNo, PgStatus.CANCELED, 64400));
+				.thenReturn(pg(orderNo, PgStatus.CANCELED, 65000));
 
 		mockMvc.perform(post("/api/v1/orders/{orderNo}/cancel", orderNo).with(member(buyer)))
 				.andExpect(status().isOk())
@@ -675,12 +898,144 @@ class OrderPaymentTests {
 	}
 
 	@Test
+	void 가상계좌로_입금이_끝난_주문은_환불_계좌와_함께_취소한다() throws Exception {
+		long sku = insertProductWithSku("가상계좌 환불 상품", 30000, true, 5);
+		String orderNo = payWithDepositedVirtualAccount(buyer, sku, 1);
+		RefundAccount account = new RefundAccount("20", "1002123456789", "홍길동");
+		when(paymentGateway.cancel(eq(PAYMENT_KEY), anyString(), anyString(), eq(account)))
+				.thenReturn(virtualAccountPg(orderNo, PgStatus.CANCELED, 35000, LocalDateTime.now().plusDays(1)));
+
+		mockMvc.perform(get("/api/v1/orders/{orderNo}", orderNo).with(member(buyer)))
+				.andExpect(jsonPath("$.data.refundAccountRequired").value(true));
+		// 환불 계좌 없이는 취소하지 않는다.
+		mockMvc.perform(post("/api/v1/orders/{orderNo}/cancel", orderNo).with(member(buyer)))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("REFUND_ACCOUNT_REQUIRED"));
+		assertThat(statusOf(orderNo)).isEqualTo("PAID");
+
+		// 은행 점검 시간이라 계좌인증을 쓸 수 없어도 취소한다. 토스가 취소할 때 계좌를 다시 확인한다.
+		when(bankAccountVerifier.enabled()).thenReturn(true);
+		when(bankAccountVerifier.matches(account))
+				.thenThrow(new BusinessException(ErrorCode.BANK_ACCOUNT_VERIFICATION_UNAVAILABLE));
+		cancelWithRefundAccount(orderNo, "20", "1002-123-456789", " 홍길동 ")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.status").value("CANCELED"));
+		verify(paymentGateway).cancel(eq(PAYMENT_KEY), anyString(), anyString(), eq(account));
+		assertThat(refundAccountRows()).isZero();
+	}
+
+	@Test
+	void 예금주가_다르거나_토스가_환불_계좌를_거절하면_취소하지_않고_계좌를_다시_받는다() throws Exception {
+		long sku = insertProductWithSku("가상계좌 계좌확인 상품", 30000, true, 5);
+		String orderNo = payWithDepositedVirtualAccount(buyer, sku, 1);
+
+		// 계좌인증을 켰으면 토스에 환불을 요청하기 전에 예금주를 확인한다.
+		when(bankAccountVerifier.enabled()).thenReturn(true);
+		when(bankAccountVerifier.matches(any(RefundAccount.class))).thenReturn(false);
+		cancelWithRefundAccount(orderNo, "20", "1002123456789", "김철수")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("REFUND_ACCOUNT_HOLDER_MISMATCH"));
+		verify(paymentGateway, never()).cancel(anyString(), anyString(), anyString(), any(RefundAccount.class));
+		assertThat(statusOf(orderNo)).isEqualTo("PAID");
+
+		// 계좌인증을 꺼 두면 토스가 결제 취소에서 계좌를 확인한다. 거절하면 주문을 되돌리고 계좌를 다시 받는다.
+		when(bankAccountVerifier.enabled()).thenReturn(false);
+		when(paymentGateway.cancel(eq(PAYMENT_KEY), anyString(), anyString(), any(RefundAccount.class)))
+				.thenThrow(new PgRejectedException("INVALID_REFUND_ACCOUNT_NUMBER", null));
+		when(paymentGateway.findByOrderNo(orderNo))
+				.thenReturn(Optional.of(virtualAccountPg(orderNo, PgStatus.DONE, 35000, LocalDateTime.now().plusDays(1))));
+		cancelWithRefundAccount(orderNo, "20", "1002123456789", "홍길동")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("REFUND_ACCOUNT_INVALID"));
+		assertThat(statusOf(orderNo)).isEqualTo("PAID");
+		assertThat(refundAccountRows()).isZero();
+	}
+
+	@Test
+	void 환불_계좌는_은행_목록의_은행_코드와_숫자_계좌번호로만_받는다() throws Exception {
+		mockMvc.perform(get("/api/v1/refund-banks").with(anonymous()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.length()").value(RefundBank.values().length))
+				.andExpect(jsonPath("$.data[?(@.code == '88')].name").value(hasItem("신한은행")))
+				.andExpect(jsonPath("$.data[?(@.code == '06')].name").value(hasItem("KB국민은행")));
+
+		long sku = insertProductWithSku("가상계좌 입력 검사 상품", 30000, true, 5);
+		String orderNo = payWithDepositedVirtualAccount(buyer, sku, 1);
+		// 목록의 두 자리 코드만 받는다(금융결제원 세 자리 코드 004도 받지 않음). 결제사에 보내기 전에 막는다.
+		cancelWithRefundAccount(orderNo, "004", "1002123456789", "홍길동")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+				.andExpect(jsonPath("$.errors[0].field").value("refundAccount.bankCode"));
+		cancelWithRefundAccount(orderNo, "20", "------", "홍길동")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors[0].field").value("refundAccount.accountNumber"));
+		verify(paymentGateway, never()).cancel(anyString(), anyString(), anyString(), any(RefundAccount.class));
+		assertThat(statusOf(orderNo)).isEqualTo("PAID");
+	}
+
+	@Test
+	void 환불_계좌_확인은_환불_계좌가_필요한_본인_주문에만_쓴다() throws Exception {
+		long sku = insertProductWithSku("가상계좌 계좌인증 상품", 30000, true, 5);
+		String orderNo = payWithDepositedVirtualAccount(buyer, sku, 1);
+		String unpaidOrderNo = createOrder(buyer, sku, 1);
+
+		// 계좌인증을 켜지 않았으면 화면이 확인 버튼을 숨기고 바로 취소를 보내게 알린다.
+		verifyRefundAccount(buyer, orderNo)
+				.andExpect(status().isServiceUnavailable())
+				.andExpect(jsonPath("$.code").value("BANK_ACCOUNT_VERIFICATION_NOT_CONFIGURED"));
+
+		when(bankAccountVerifier.enabled()).thenReturn(true);
+		when(bankAccountVerifier.matches(new RefundAccount("20", "1002123456789", "홍길동"))).thenReturn(true);
+		verifyRefundAccount(buyer, orderNo)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.valid").value(true));
+		// 남의 계좌 예금주를 알아보는 데 쓰지 못하게, 환불 계좌가 필요 없는 주문이나 남의 주문으로는 확인하지 않는다.
+		verifyRefundAccount(buyer, unpaidOrderNo)
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("REFUND_ACCOUNT_NOT_REQUIRED"));
+		verifyRefundAccount(other, orderNo).andExpect(status().isNotFound());
+		mockMvc.perform(post("/api/v1/orders/{orderNo}/refund-account/verify", orderNo)
+						.contentType(MediaType.APPLICATION_JSON).content(REFUND_ACCOUNT))
+				.andExpect(status().isUnauthorized());
+		verify(bankAccountVerifier, times(1)).matches(any(RefundAccount.class));
+	}
+
+	@Test
+	void 결과를_모르는_가상계좌_환불은_암호화해_둔_환불_계좌로_다시_요청하고_끝나면_지운다() throws Exception {
+		long sku = insertProductWithSku("가상계좌 보정 상품", 30000, true, 5);
+		String orderNo = payWithDepositedVirtualAccount(buyer, sku, 1);
+		RefundAccount account = new RefundAccount("88", "110123456789", "홍길동");
+		when(paymentGateway.cancel(eq(PAYMENT_KEY), anyString(), anyString(), eq(account)))
+				.thenThrow(new PgUnavailableException("timeout", null))
+				.thenReturn(virtualAccountPg(orderNo, PgStatus.CANCELED, 35000, LocalDateTime.now().plusDays(1)));
+		when(paymentGateway.findByOrderNo(orderNo))
+				.thenReturn(Optional.of(virtualAccountPg(orderNo, PgStatus.DONE, 35000, LocalDateTime.now().plusDays(1))));
+
+		cancelWithRefundAccount(orderNo, "88", "110-123-456789", "홍길동").andExpect(status().isAccepted());
+		assertThat(statusOf(orderNo)).isEqualTo("CANCEL_REQUESTED");
+		// 계좌번호·예금주는 암호화해 둔다.
+		entityManager.flush();
+		String stored = jdbcTemplate.queryForObject("select account_number_cipher from order_refund_account",
+				String.class);
+		assertThat(stored).startsWith("v1:").doesNotContain("110123456789");
+
+		jdbcTemplate.update("update orders set updated_at = ? where order_no = ?",
+				LocalDateTime.now().minusMinutes(10), orderNo);
+		entityManager.clear();
+		scheduler.reconcileStuckCancellations();
+
+		assertThat(statusOf(orderNo)).isEqualTo("CANCELED");
+		verify(paymentGateway, times(2)).cancel(eq(PAYMENT_KEY), anyString(), anyString(), eq(account));
+		assertThat(refundAccountRows()).isZero();
+	}
+
+	@Test
 	void PG_환불_응답이_없으면_취소_중으로_유지하고_재고는_보정_전까지_그대로_둔다() throws Exception {
 		long sku = insertProductWithSku("안전모", 30000, true, 5);
 		String orderNo = payOrder(buyer, sku, 2);
 		when(paymentGateway.cancel(anyString(), anyString(), anyString()))
 				.thenThrow(new PgUnavailableException("timeout", null));
-		when(paymentGateway.findByOrderNo(orderNo)).thenReturn(Optional.of(pg(orderNo, PgStatus.DONE, 64400)));
+		when(paymentGateway.findByOrderNo(orderNo)).thenReturn(Optional.of(pg(orderNo, PgStatus.DONE, 65000)));
 
 		mockMvc.perform(post("/api/v1/orders/{orderNo}/cancel", orderNo).with(member(buyer)))
 				.andExpect(status().isAccepted())
@@ -697,8 +1052,8 @@ class OrderPaymentTests {
 		String orderNo = payOrder(buyer, sku, 2);
 		when(paymentGateway.cancel(anyString(), anyString(), anyString()))
 				.thenThrow(new PgUnavailableException("timeout", null))
-				.thenReturn(pg(orderNo, PgStatus.CANCELED, 64400));
-		when(paymentGateway.findByOrderNo(orderNo)).thenReturn(Optional.of(pg(orderNo, PgStatus.DONE, 64400)));
+				.thenReturn(pg(orderNo, PgStatus.CANCELED, 65000));
+		when(paymentGateway.findByOrderNo(orderNo)).thenReturn(Optional.of(pg(orderNo, PgStatus.DONE, 65000)));
 
 		mockMvc.perform(post("/api/v1/orders/{orderNo}/cancel", orderNo).with(member(buyer)))
 				.andExpect(status().isAccepted());
@@ -708,7 +1063,7 @@ class OrderPaymentTests {
 		jdbcTemplate.update("update orders set updated_at = ? where order_no = ?",
 				LocalDateTime.now().minusMinutes(10), orderNo);
 		entityManager.clear();
-		doReturn(Optional.of(pg(orderNo, PgStatus.DONE, 64400))).when(paymentGateway).findByOrderNo(orderNo);
+		doReturn(Optional.of(pg(orderNo, PgStatus.DONE, 65000))).when(paymentGateway).findByOrderNo(orderNo);
 
 		scheduler.reconcileStuckCancellations();
 		scheduler.reconcileStuckCancellations();
@@ -729,9 +1084,12 @@ class OrderPaymentTests {
 		jdbcTemplate.update("update orders set status = 'CANCELED', updated_at = ? where order_no = ?",
 				LocalDateTime.now().minusMinutes(10), orderNo);
 		entityManager.clear();
-		doReturn(Optional.of(pg(orderNo, PgStatus.CANCELED, 64400))).when(paymentGateway).findByOrderNo(orderNo);
+		doReturn(Optional.of(pg(orderNo, PgStatus.CANCELED, 65000))).when(paymentGateway).findByOrderNo(orderNo);
 
+		// 5분마다 도는 취소 보정은 취소 확인 중인 주문만 보고, 예전 불일치는 하루 한 번 도는 작업이 맡는다.
 		scheduler.reconcileStuckCancellations();
+		assertThat(jdbcTemplate.queryForObject("select status from payment", String.class)).isEqualTo("DONE");
+		scheduler.reconcileLegacyCancellations();
 
 		assertThat(statusOf(orderNo)).isEqualTo("CANCELED");
 		assertThat(jdbcTemplate.queryForObject("select status from payment", String.class)).isEqualTo("CANCELED");
@@ -746,11 +1104,11 @@ class OrderPaymentTests {
 		jdbcTemplate.update("update orders set status = 'CANCELED', updated_at = ? where order_no = ?",
 				LocalDateTime.now().minusMinutes(10), orderNo);
 		entityManager.clear();
-		doReturn(Optional.of(pg(orderNo, PgStatus.DONE, 64400))).when(paymentGateway).findByOrderNo(orderNo);
+		doReturn(Optional.of(pg(orderNo, PgStatus.DONE, 65000))).when(paymentGateway).findByOrderNo(orderNo);
 		when(paymentGateway.cancel(PAYMENT_KEY, "고객 주문 취소", "cancel-" + orderNo))
-				.thenReturn(pg(orderNo, PgStatus.CANCELED, 64400));
+				.thenReturn(pg(orderNo, PgStatus.CANCELED, 65000));
 
-		scheduler.reconcileStuckCancellations();
+		scheduler.reconcileLegacyCancellations();
 
 		assertThat(statusOf(orderNo)).isEqualTo("CANCELED");
 		assertThat(jdbcTemplate.queryForObject("select status from payment", String.class)).isEqualTo("CANCELED");
@@ -766,9 +1124,9 @@ class OrderPaymentTests {
 		jdbcTemplate.update("update orders set status = 'CANCELED', updated_at = ? where order_no = ?",
 				LocalDateTime.now().minusDays(20), orderNo);
 		entityManager.clear();
-		doReturn(Optional.of(pg(orderNo, PgStatus.DONE, 64400))).when(paymentGateway).findByOrderNo(orderNo);
+		doReturn(Optional.of(pg(orderNo, PgStatus.DONE, 65000))).when(paymentGateway).findByOrderNo(orderNo);
 
-		scheduler.reconcileStuckCancellations();
+		scheduler.reconcileLegacyCancellations();
 
 		assertThat(statusOf(orderNo)).isEqualTo("CANCELED");
 		assertThat(jdbcTemplate.queryForObject("select status from payment", String.class)).isEqualTo("DONE");
@@ -889,12 +1247,12 @@ class OrderPaymentTests {
 
 	private PgPayment pg(String orderNo, PgStatus status, long amount) {
 		long balance = status == PgStatus.CANCELED ? 0 : amount;
-		return new PgPayment(PAYMENT_KEY, orderNo, status, amount, balance, "CARD", LocalDateTime.now(), "{}");
+		return new PgPayment(PAYMENT_KEY, orderNo, status, amount, balance, "CARD", LocalDateTime.now());
 	}
 
 	private PgPayment virtualAccountPg(String orderNo, PgStatus status, long amount, LocalDateTime dueDate) {
 		long balance = status == PgStatus.CANCELED ? 0 : amount;
-		return new PgPayment(PAYMENT_KEY, orderNo, status, amount, balance, "가상계좌", LocalDateTime.now(), "{}",
+		return new PgPayment(PAYMENT_KEY, orderNo, status, amount, balance, "가상계좌", LocalDateTime.now(),
 				new PgVirtualAccount("004", "12345678", "홍길동", dueDate), "webhook-secret");
 	}
 
@@ -906,20 +1264,37 @@ class OrderPaymentTests {
 				.andExpect(status().isOk());
 	}
 
-	private void saveDelivery(long memberId) throws Exception {
-		mockMvc.perform(post("/api/v1/checkout/delivery").with(member(memberId))
-						.contentType(MediaType.APPLICATION_JSON).content("""
-								{"recipient":"홍길동","recipientPhone":"010-1234-5678","zipCode":"06236",
-								 "address":"서울시 강남구 테헤란로 1","addressDetail":"101호","deliveryRequest":"문 앞"}
-								"""))
-				.andExpect(status().isOk());
+	private static final String DELIVERY = """
+			{"recipient":"홍길동","recipientPhone":"010-1234-5678","zipCode":"06236",
+			 "address":"서울시 강남구 테헤란로 1","addressDetail":"101호","deliveryRequest":"문 앞"}
+			""";
+
+	/** [{"skuId":..,"quantity":..}, ...] 옵션 ID와 수량을 번갈아 넣는다. */
+	private String items(long... skuIdAndQuantity) {
+		StringBuilder json = new StringBuilder("[");
+		for (int i = 0; i < skuIdAndQuantity.length; i += 2) {
+			if (i > 0) {
+				json.append(',');
+			}
+			json.append("{\"skuId\":").append(skuIdAndQuantity[i]).append(",\"quantity\":")
+					.append(skuIdAndQuantity[i + 1]).append('}');
+		}
+		return json.append(']').toString();
 	}
 
-	/** 장바구니 담기 → 배송지 저장 → 주문 생성까지 하고 주문번호를 돌려준다. */
+	private ResultActions postOrder(long memberId, String idempotencyKey, String items) throws Exception {
+		var request = post("/api/v1/orders").with(member(memberId)).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"items\":" + items + ",\"delivery\":" + DELIVERY + "}");
+		if (idempotencyKey != null) {
+			request.header("Idempotency-Key", idempotencyKey);
+		}
+		return mockMvc.perform(request);
+	}
+
+	/** 장바구니에 담고, 담은 품목과 배송지로 주문을 만든 뒤 주문번호를 돌려준다. */
 	private String createOrder(long memberId, long skuId, int quantity) throws Exception {
 		addToCart(memberId, skuId, quantity);
-		saveDelivery(memberId);
-		String body = mockMvc.perform(post("/api/v1/orders").with(member(memberId)))
+		String body = postOrder(memberId, null, items(skuId, quantity))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getContentAsString();
 		return JsonPath.read(body, "$.data.orderNo");
@@ -934,6 +1309,39 @@ class OrderPaymentTests {
 		confirm(memberId, orderNo, amount).andExpect(status().isOk());
 		return orderNo;
 	}
+
+	private String payWithDepositedVirtualAccount(long memberId, long skuId, int quantity) throws Exception {
+		String orderNo = createOrder(memberId, skuId, quantity);
+		long amount = jdbcTemplate.queryForObject("select total_amount from orders where order_no = ?", Long.class,
+				orderNo);
+		when(paymentGateway.confirm(PAYMENT_KEY, orderNo, amount))
+				.thenReturn(virtualAccountPg(orderNo, PgStatus.DONE, amount, LocalDateTime.now().plusDays(1)));
+		confirm(memberId, orderNo, amount).andExpect(status().isOk());
+		return orderNo;
+	}
+
+	private ResultActions cancelWithRefundAccount(String orderNo, String bankCode, String accountNumber,
+			String holderName) throws Exception {
+		return mockMvc.perform(post("/api/v1/orders/{orderNo}/cancel", orderNo).with(member(buyer))
+				.contentType(MediaType.APPLICATION_JSON).content("""
+						{"refundAccount":{"bankCode":"%s","accountNumber":"%s","holderName":"%s"}}
+						""".formatted(bankCode, accountNumber, holderName)));
+	}
+
+	/** 테스트 트랜잭션 안에서 저장·삭제한 환불 계좌를 DB에 반영한 뒤 센다. */
+	private long refundAccountRows() {
+		entityManager.flush();
+		return jdbcTemplate.queryForObject("select count(*) from order_refund_account", Long.class);
+	}
+
+	private ResultActions verifyRefundAccount(long memberId, String orderNo) throws Exception {
+		return mockMvc.perform(post("/api/v1/orders/{orderNo}/refund-account/verify", orderNo).with(member(memberId))
+				.contentType(MediaType.APPLICATION_JSON).content(REFUND_ACCOUNT));
+	}
+
+	private static final String REFUND_ACCOUNT = """
+			{"bankCode":"20","accountNumber":"1002-123-456789","holderName":"홍길동"}
+			""";
 
 	private org.springframework.test.web.servlet.ResultActions confirm(long memberId, String orderNo, long amount)
 			throws Exception {

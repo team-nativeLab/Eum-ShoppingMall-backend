@@ -19,9 +19,12 @@ import com.example.shopping.domain.home.dto.request.BannerUpdateRequest;
 import com.example.shopping.domain.home.service.AdminBannerService;
 import com.example.shopping.global.response.ApiResponse;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
+/** 홈 배너 관리(이미지, 연결 주소, 노출 순서·여부) */
+@Tag(name = "배너 관리")
 @RestController
 @RequestMapping("/api/v1/admin/banners")
 @RequiredArgsConstructor
@@ -42,12 +45,22 @@ public class AdminBannerController {
 		return ApiResponse.ok(adminBannerService.create(request));
 	}
 
+	/**
+	 * 배너 수정. 보낸 항목만 바꾸고, 연결 주소는 빈 문자열을 보내면 지운다.
+	 *
+	 * @param bannerId 배너 ID
+	 */
 	@PatchMapping("/{bannerId}")
 	public ApiResponse<BannerResponse> updateBanner(@PathVariable Long bannerId,
 			@Valid @RequestBody BannerUpdateRequest request) {
 		return ApiResponse.ok(adminBannerService.update(bannerId, request));
 	}
 
+	/**
+	 * 배너 삭제
+	 *
+	 * @param bannerId 배너 ID
+	 */
 	@DeleteMapping("/{bannerId}")
 	public ApiResponse<Void> deleteBanner(@PathVariable Long bannerId) {
 		adminBannerService.delete(bannerId);

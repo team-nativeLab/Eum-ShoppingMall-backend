@@ -15,10 +15,18 @@ import com.example.shopping.domain.upload.dto.response.UploadResponse;
 import com.example.shopping.domain.upload.service.UploadService;
 import com.example.shopping.global.response.ApiResponse;
 
+<<<<<<< HEAD
+=======
+import io.swagger.v3.oas.annotations.tags.Tag;
+>>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 /** 경로가 /admin 밖이지만 모두 관리자 전용이다 (SecurityConfig의 /api/v1/uploads/**). */
+<<<<<<< HEAD
+=======
+@Tag(name = "이미지 업로드")
+>>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 @RestController
 @RequestMapping("/api/v1/uploads")
 @RequiredArgsConstructor

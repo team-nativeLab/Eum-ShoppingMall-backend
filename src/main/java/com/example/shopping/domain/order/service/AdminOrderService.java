@@ -8,6 +8,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.util.StringUtils;
 
+import com.example.shopping.domain.history.entity.StatusHistoryTarget;
+import com.example.shopping.domain.history.service.StatusHistoryService;
 import com.example.shopping.domain.order.dto.response.AdminOrderDetailResponse;
 import com.example.shopping.domain.order.dto.response.AdminOrderSummaryResponse;
 import com.example.shopping.domain.order.dto.request.AdminOrderUpdateRequest;
@@ -15,9 +17,11 @@ import com.example.shopping.domain.order.entity.Order;
 import com.example.shopping.domain.order.entity.OrderStatus;
 import com.example.shopping.domain.order.repository.OrderRepository;
 import com.example.shopping.domain.order.service.OrderCancelService;
+import com.example.shopping.domain.payment.gateway.RefundAccount;
 import com.example.shopping.domain.payment.repository.PaymentRepository;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
+import com.example.shopping.global.persistence.LikePatterns;
 import com.example.shopping.global.response.PageResponse;
 import com.example.shopping.global.validation.SortValidator;
 
@@ -40,12 +44,13 @@ public class AdminOrderService {
 	private final OrderRepository orderRepository;
 	private final PaymentRepository paymentRepository;
 	private final OrderCancelService orderCancelService;
+	private final StatusHistoryService statusHistoryService;
 
 	public PageResponse<AdminOrderSummaryResponse> search(OrderStatus status, Long memberId, String orderNo,
 			Pageable pageable) {
 		SortValidator.requireAllowed(pageable, SORTABLE);
-		String trimmed = StringUtils.hasText(orderNo) ? orderNo.trim() : null;
-		return PageResponse.from(orderRepository.search(status, memberId, trimmed, pageable)
+		String orderNoPrefix = StringUtils.hasText(orderNo) ? LikePatterns.prefix(orderNo.trim()) : null;
+		return PageResponse.from(orderRepository.search(status, memberId, orderNoPrefix, pageable)
 				.map(AdminOrderSummaryResponse::from));
 	}
 
@@ -53,9 +58,10 @@ public class AdminOrderService {
 		return toDetail(find(orderId));
 	}
 
+	/** @param refundAccount 가상계좌로 입금까지 끝난 주문이면 필수(#241) */
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
-	public void cancel(Long orderId, Long adminId, String reason) {
-		orderCancelService.cancelByAdmin(orderId, adminId, reason.trim());
+	public void cancel(Long orderId, Long adminId, String reason, RefundAccount refundAccount) {
+		orderCancelService.cancelByAdmin(orderId, adminId, reason.trim(), refundAccount);
 	}
 
 	@Transactional
@@ -66,7 +72,15 @@ public class AdminOrderService {
 			if (!FULFILLMENT_STATUSES.contains(request.status())) {
 				throw new BusinessException(ErrorCode.INVALID_ORDER_STATUS);
 			}
-			order.changeStatus(request.status());
+			// 이미 그 상태면 그대로 둔다. 상태 전이표에 없는 변경은 409, 송장 없이 배송중은 400. 확인한 뒤에 바꾼다.
+			if (order.getStatus() != request.status()) {
+				if (!order.getStatus().canTransitTo(request.status())) {
+					throw new BusinessException(ErrorCode.INVALID_ORDER_STATUS);
+				}
+				requireInvoiceForShipping(order, request);
+				order.changeStatus(request.status());
+				statusHistoryService.record(StatusHistoryTarget.ORDER, orderId, request.status(), "관리자 상태 변경");
+			}
 		}
 
 		if (request.courier() != null || request.trackingNumber() != null) {
@@ -76,12 +90,28 @@ public class AdminOrderService {
 			}
 			order.registerInvoice(trim(request.courier()), trim(request.trackingNumber()));
 		}
+		if (request.adminMemo() != null) {
+			order.changeAdminMemo(request.adminMemo().trim());
+		}
 		return toDetail(order);
+	}
+
+	/** 배송중으로 바꾸려면 택배사·송장번호가 있어야 한다. 이 요청에 보낸 값도 센다. */
+	private static void requireInvoiceForShipping(Order order, AdminOrderUpdateRequest request) {
+		if (request.status() != OrderStatus.SHIPPED) {
+			return;
+		}
+		String courier = request.courier() != null ? request.courier() : order.getCourier();
+		String trackingNumber = request.trackingNumber() != null ? request.trackingNumber() : order.getTrackingNumber();
+		if (!StringUtils.hasText(courier) || !StringUtils.hasText(trackingNumber)) {
+			throw new BusinessException(ErrorCode.INVOICE_REQUIRED);
+		}
 	}
 
 	private AdminOrderDetailResponse toDetail(Order order) {
 		return AdminOrderDetailResponse.of(order,
-				paymentRepository.findFirstByOrderIdOrderByIdDesc(order.getId()).orElse(null));
+				paymentRepository.findFirstByOrderIdOrderByIdDesc(order.getId()).orElse(null),
+				statusHistoryService.list(StatusHistoryTarget.ORDER, order.getId()));
 	}
 
 	private Order find(Long orderId) {

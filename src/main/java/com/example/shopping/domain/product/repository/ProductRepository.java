@@ -1,5 +1,6 @@
 package com.example.shopping.domain.product.repository;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
@@ -15,21 +16,48 @@ import com.example.shopping.domain.product.entity.ProductStatus;
 import com.example.shopping.domain.upload.service.ImageReferences;
 
 public interface ProductRepository extends JpaRepository<Product, Long>, ProductSearchRepository, ImageReferences {
+<<<<<<< HEAD
 
 	/** 참조 없는 이미지 정리용. 삭제 처리된 상품도 행이 남아 있으므로 그 이미지도 지우지 않는다. */
 	@Override
 	@Query("select distinct p.imageUrl from Product p where p.imageUrl is not null")
 	List<String> findAllImageUrls();
+=======
+>>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 
-	/** 관리자용 검색. 카테고리·검색어는 선택 조건이며 넘겨준 상태의 상품만 조회한다. */
+	/** 참조 없는 이미지 정리용(대표 이미지와 상세 갤러리). 삭제 처리된 상품도 행이 남아 있으므로 그 이미지도 지우지 않는다. */
+	@Override
+	default List<String> findAllImageUrls() {
+		List<String> urls = new ArrayList<>(findAllMainImageUrls());
+		urls.addAll(findAllGalleryImageUrls());
+		return urls;
+	}
+
+	@Query("select distinct p.imageUrl from Product p where p.imageUrl is not null")
+	List<String> findAllMainImageUrls();
+
+	@Query("select distinct i.url from Product p join p.images i")
+	List<String> findAllGalleryImageUrls();
+
+	/** 발주처를 쓰는 상품(삭제 처리된 상품 포함)이 있는지 */
+	boolean existsBySupplierId(Long supplierId);
+
+	boolean existsByProductCode(String productCode);
+
+	boolean existsByProductCodeAndIdNot(String productCode, Long id);
+
+	/**
+	 * 관리자용 검색. 카테고리·검색어는 선택 조건이며 넘겨준 상태의 상품만 조회한다.
+	 * namePattern은 LikePatterns로 만든 LIKE 패턴이다. 검색어의 %·_를 글자 그대로 찾도록 이스케이프한다.
+	 */
 	@Query("""
 			select p from Product p
 			where p.status in :statuses
 			  and (:categoryId is null or p.category.id = :categoryId)
-			  and (:keyword is null or p.name like concat('%', :keyword, '%'))
+			  and (:namePattern is null or p.name like :namePattern escape '\\')
 			""")
 	Page<Product> search(@Param("statuses") Collection<ProductStatus> statuses, @Param("categoryId") Long categoryId,
-			@Param("keyword") String keyword, Pageable pageable);
+			@Param("namePattern") String namePattern, Pageable pageable);
 
 	/** 홈 화면의 신상품 */
 	List<Product> findTop8ByStatusInOrderByIdDesc(Collection<ProductStatus> statuses);
@@ -56,4 +84,38 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Product
 			  and p.status = com.example.shopping.domain.product.entity.ProductStatus.DELETED
 			""")
 	int detachDeletedProductsFromCategory(@Param("categoryId") Long categoryId);
+
+	/**
+	 * 보이는 리뷰 수와 별점 합계를 바꾼다. 리뷰를 쓰거나 다시 보이면 더하고, 숨기면 음수를 넘겨 뺀다.
+	 * 동시에 여러 리뷰가 들어와도 값이 어긋나지 않도록 한 쿼리로 바꾸고, 0 아래로는 내려가지 않게 한다.
+	 */
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("""
+			update Product p
+			set p.reviewCount = case when p.reviewCount + :countDelta < 0 then 0 else p.reviewCount + :countDelta end,
+			    p.ratingSum = case when p.ratingSum + :ratingDelta < 0 then 0 else p.ratingSum + :ratingDelta end
+			where p.id = :productId
+			""")
+	int adjustReviewStats(@Param("productId") Long productId, @Param("countDelta") int countDelta,
+			@Param("ratingDelta") int ratingDelta);
+
+	/** 브랜드 이름을 바꿀 때 이전 이름을 쓰던 상품의 브랜드도 바꾼다(삭제된 상품 포함). */
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update Product p set p.brand = :newName where p.brand = :oldName")
+	int renameBrand(@Param("oldName") String oldName, @Param("newName") String newName);
+
+	/** 홈 편성의 베스트 목록에 있는 상품을 베스트로 지정한다(#219). */
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update Product p set p.featured = true where p.featured = false and p.id in :ids")
+	int markFeatured(@Param("ids") Collection<Long> ids);
+
+	/** 홈 편성의 베스트 목록에 없는 상품의 베스트 지정을 푼다(#219). */
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update Product p set p.featured = false where p.featured = true and p.id not in :ids")
+	int unmarkFeaturedExcept(@Param("ids") Collection<Long> ids);
+
+	/** 홈 편성의 베스트 목록이 비었을 때 모든 상품의 베스트 지정을 푼다(#219). */
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update Product p set p.featured = false where p.featured = true")
+	int unmarkAllFeatured();
 }

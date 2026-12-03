@@ -15,6 +15,7 @@ import com.example.shopping.domain.product.entity.Certification;
 import com.example.shopping.domain.product.entity.Product;
 import com.example.shopping.domain.product.entity.ProductSku;
 import com.example.shopping.domain.product.entity.ProductStatus;
+import com.example.shopping.global.persistence.LikePatterns;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -29,8 +30,6 @@ import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 
 public class ProductSearchRepositoryImpl implements ProductSearchRepository {
-
-	private static final char LIKE_ESCAPE = '\\';
 
 	@PersistenceContext
 	private EntityManager entityManager;
@@ -56,13 +55,19 @@ public class ProductSearchRepositoryImpl implements ProductSearchRepository {
 	}
 
 	@Override
-	public Map<Long, Long> countByCategory(ProductSearchCondition condition) {
-		return countBy(condition, product -> product.get("category").get("id"));
-	}
-
-	@Override
-	public Map<String, Long> countByBrand(ProductSearchCondition condition) {
-		return countBy(condition, product -> product.get("brand"));
+	public List<CategoryBrandCount> countByCategoryAndBrand(ProductSearchCondition condition) {
+		CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+		CriteriaQuery<Tuple> query = cb.createTupleQuery();
+		Root<Product> product = query.from(Product.class);
+		Expression<Long> category = product.get("category").get("id");
+		Expression<String> brand = product.get("brand");
+		query.multiselect(category, brand, cb.count(product))
+				.where(predicates(cb, query, product, condition))
+				.groupBy(category, brand);
+		return entityManager.createQuery(query).getResultList().stream()
+				.map(row -> new CategoryBrandCount(row.get(0, Long.class), row.get(1, String.class),
+						row.get(2, Long.class)))
+				.toList();
 	}
 
 	@Override
@@ -83,7 +88,7 @@ public class ProductSearchRepositoryImpl implements ProductSearchRepository {
 				.getResultList();
 	}
 
-	/** 조건에 맞는 상품을 key별로 센다. key가 null인 상품(카테고리·브랜드 없음)은 결과에서 뺀다. */
+	/** 조건에 맞는 상품을 key별로 센다. key가 null인 상품은 결과에서 뺀다. */
 	private <T> Map<T, Long> countBy(ProductSearchCondition condition, Function<Root<Product>, Expression<T>> key) {
 		CriteriaBuilder cb = entityManager.getCriteriaBuilder();
 		CriteriaQuery<Tuple> query = cb.createTupleQuery();
@@ -113,10 +118,10 @@ public class ProductSearchRepositoryImpl implements ProductSearchRepository {
 			predicates.add(product.get("category").get("id").in(condition.categoryIds()));
 		}
 		if (condition.keyword() != null) {
-			String pattern = containsPattern(condition.keyword());
+			String pattern = LikePatterns.contains(condition.keyword().toLowerCase(Locale.ROOT));
 			predicates.add(cb.or(
-					cb.like(cb.lower(product.get("name")), pattern, LIKE_ESCAPE),
-					cb.like(cb.lower(product.get("brand")), pattern, LIKE_ESCAPE)));
+					cb.like(cb.lower(product.get("name")), pattern, LikePatterns.ESCAPE),
+					cb.like(cb.lower(product.get("brand")), pattern, LikePatterns.ESCAPE)));
 		}
 		if (condition.brands() != null && !condition.brands().isEmpty()) {
 			predicates.add(product.get("brand").in(condition.brands()));
@@ -148,6 +153,15 @@ public class ProductSearchRepositoryImpl implements ProductSearchRepository {
 			// Product.isSoldOut()과 같은 기준: 옵션이 있는데 재고가 남은 옵션이 하나도 없으면 품절
 			predicates.add(cb.or(cb.not(cb.exists(skuOf(cb, query, product, false))),
 					cb.exists(skuOf(cb, query, product, true))));
+		}
+		if (condition.collection() == ProductCollection.FEATURED) {
+			predicates.add(cb.isTrue(product.get("featured")));
+		} else if (condition.collection() == ProductCollection.TODAY) {
+			predicates.add(cb.isTrue(product.get("todayDeal")));
+		} else if (condition.collection() == ProductCollection.DISCOUNTED) {
+			// 금액 미표시 상품은 뺀다. 넣으면 할인 상품인지로 숨긴 가격이 정가보다 낮다는 것을 알 수 있다.
+			predicates.add(cb.isTrue(product.get("priceVisible")));
+			predicates.add(cb.greaterThan(product.<Long>get("listPrice"), product.<Long>get("basePrice")));
 		}
 		return predicates.toArray(Predicate[]::new);
 	}
@@ -186,14 +200,5 @@ public class ProductSearchRepositoryImpl implements ProductSearchRepository {
 		}
 		orders.add(cb.desc(product.get("id")));
 		return orders;
-	}
-
-	/** 검색어에 든 %와 _가 "아무 글자"로 해석되지 않고 글자 그대로 검색되게 한다. */
-	private String containsPattern(String keyword) {
-		String escaped = keyword.toLowerCase(Locale.ROOT)
-				.replace("\\", "\\\\")
-				.replace("%", "\\%")
-				.replace("_", "\\_");
-		return "%" + escaped + "%";
 	}
 }

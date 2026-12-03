@@ -6,10 +6,13 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 /**
- * 결제창이 성공 주소(successUrl)로 넘겨준 값을 그대로 보낸다.
+ * 결제창이 성공 주소(successUrl)로 넘겨준 값을 그대로 보낸다. 흐름: POST /api/v1/orders(주문 생성) → 토스페이먼츠 결제창 →
+ * 이 API(#248). 응답은 주문 상세다(카드·계좌이체는 status PAID, 가상계좌는 WAITING_DEPOSIT과 입금 계좌).
+ * 결제 수단·쿠폰·포인트는 보내지 않는다(결제 수단은 결제창에서 고르고, 쿠폰·포인트는 서버에 없다).
  *
- * @param orderId 주문 생성 응답의 orderNo
- * @param amount  검증용. 서버에 저장된 주문 금액과 다르면 거절한다.
+ * @param paymentKey 결제창이 넘겨준 paymentKey
+ * @param orderId    주문 생성 응답의 orderNo
+ * @param amount     검증용. 서버에 저장된 주문 금액과 다르면 거절한다.
  */
 public record PaymentConfirmRequest(
 		@NotBlank(message = "결제 키가 없습니다.")

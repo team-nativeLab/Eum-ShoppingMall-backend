@@ -19,10 +19,12 @@ import com.example.shopping.domain.product.dto.request.CategoryUpdateRequest;
 import com.example.shopping.domain.product.service.AdminCategoryService;
 import com.example.shopping.global.response.ApiResponse;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 /** ADM-008 카테고리 관리 */
+@Tag(name = "카테고리 관리")
 @RestController
 @RequestMapping("/api/v1/admin/categories")
 @RequiredArgsConstructor
@@ -36,20 +38,29 @@ public class AdminCategoryController {
 		return ApiResponse.ok(adminCategoryService.getAll());
 	}
 
+	/** 카테고리 등록. 상위 카테고리를 주면 그 아래에 만든다. */
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
 	public ApiResponse<AdminCategoryResponse> createCategory(@Valid @RequestBody CategoryCreateRequest request) {
 		return ApiResponse.ok(adminCategoryService.create(request));
 	}
 
-	/** 이름·정렬 순서·노출 여부(active) 수정 */
+	/**
+	 * 이름·정렬 순서·노출 여부(active) 수정
+	 *
+	 * @param categoryId 카테고리 ID
+	 */
 	@PatchMapping("/{categoryId}")
 	public ApiResponse<AdminCategoryResponse> updateCategory(@PathVariable Long categoryId,
 			@Valid @RequestBody CategoryUpdateRequest request) {
 		return ApiResponse.ok(adminCategoryService.update(categoryId, request));
 	}
 
-	/** 하위 카테고리나 소속 상품이 있으면 409로 거부하고, 비어 있을 때만 삭제한다. */
+	/**
+	 * 하위 카테고리나 소속 상품이 있으면 409로 거부하고, 비어 있을 때만 삭제한다.
+	 *
+	 * @param categoryId 카테고리 ID
+	 */
 	@DeleteMapping("/{categoryId}")
 	public ApiResponse<Void> deleteCategory(@PathVariable Long categoryId) {
 		adminCategoryService.delete(categoryId);

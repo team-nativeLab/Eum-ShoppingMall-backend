@@ -1,6 +1,7 @@
 package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
@@ -12,12 +13,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -76,7 +81,7 @@ class AdminApiTests {
 	@Test
 	@WithAnonymousUser
 	void 관리자_로그인은_관리자_계정에만_토큰을_준다() throws Exception {
-		insertMember("admin@example.com", "관리자", "ADMIN");
+		long adminId = insertMember("admin@example.com", "관리자", "ADMIN");
 		insertMember("member@example.com", "홍길동", "USER");
 
 		String body = adminLogin("admin@example.com", PASSWORD)
@@ -93,6 +98,56 @@ class AdminApiTests {
 		adminLogin("admin@example.com", "wrong-pass-1234")
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("LOGIN_FAILED"));
+
+		// 성공·실패를 감사 로그에 남긴다. 실패는 누가 했는지 모르므로 입력한 이메일만 남기고, 비밀번호는 남기지 않는다.
+		var logins = jdbcTemplate.queryForList("""
+				select actor_member_id, response_status, details from admin_audit_log
+				where action = 'LOGIN' order by id
+				""");
+		assertThat(logins).extracting(row -> row.get("RESPONSE_STATUS")).containsExactly(200, 401, 401);
+		assertThat(logins.get(0).get("ACTOR_MEMBER_ID")).isEqualTo(adminId);
+		assertThat(logins.get(1).get("ACTOR_MEMBER_ID")).isNull();
+		assertThat((String) logins.get(1).get("DETAILS")).contains("member@example.com");
+		assertThat((String) logins.get(2).get("DETAILS")).contains("admin@example.com");
+		assertThat(logins).allSatisfy(row -> assertThat(String.valueOf(row.get("DETAILS")))
+				.doesNotContain(PASSWORD, "wrong-pass-1234"));
+	}
+
+	@Test
+	@WithAnonymousUser
+	void 관리자_계정은_회원_로그인으로_들어올_수_없고_그_시도는_감사_로그에_남긴다() throws Exception {
+		insertMember("admin@example.com", "관리자", "ADMIN");
+		insertMember("super@example.com", "최고관리자", "SUPER_ADMIN");
+
+		// 비밀번호가 맞아도 틀린 것과 똑같이 응답하고 쿠키도 주지 않는다(#163).
+		for (String email : List.of("admin@example.com", "super@example.com")) {
+			postJson("/api/v1/auth/login", credentials(email, PASSWORD))
+					.andExpect(status().isUnauthorized())
+					.andExpect(jsonPath("$.code").value("LOGIN_FAILED"))
+					.andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+		}
+		postJson("/api/v1/auth/login", credentials("admin@example.com", "wrong-pass-1234"))
+				.andExpect(status().isUnauthorized());
+
+		var attempts = jdbcTemplate.queryForList("""
+				select actor_member_id, response_status, summary, details from admin_audit_log
+				where action = 'LOGIN' order by id
+				""");
+		assertThat(attempts).hasSize(3).allSatisfy(row -> {
+			assertThat(row.get("ACTOR_MEMBER_ID")).isNull();
+			assertThat(row.get("RESPONSE_STATUS")).isEqualTo(401);
+			assertThat(row.get("SUMMARY")).isEqualTo("관리자 계정 회원 로그인 시도(거절)");
+		});
+		assertThat((String) attempts.get(1).get("DETAILS")).contains("super@example.com");
+
+		// 일반 회원의 로그인 실패는 관리자 감사 로그에 남기지 않는다.
+		insertMember("member@example.com", "홍길동", "USER");
+		postJson("/api/v1/auth/login", credentials("member@example.com", "wrong-pass-1234"))
+				.andExpect(status().isUnauthorized());
+		postJson("/api/v1/auth/login", credentials("member@example.com", PASSWORD)).andExpect(status().isOk());
+		assertThat(jdbcTemplate.queryForObject("select count(*) from admin_audit_log", Long.class)).isEqualTo(3);
+
+		adminLogin("admin@example.com", PASSWORD).andExpect(status().isOk());
 	}
 
 	@Test
@@ -127,6 +182,17 @@ class AdminApiTests {
 	}
 
 	@Test
+	void 초기_관리자_이메일에_영문_외_문자가_있으면_기동을_멈춘다() {
+		AdminAccountInitializer initializer = new AdminAccountInitializer(
+				new AdminBootstrapProperties("ádmin@example.com", PASSWORD), memberRepository, passwordEncoder,
+				refreshTokenService);
+
+		assertThatThrownBy(() -> initializer.run(null)).isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("ADMIN_EMAIL");
+		assertThat(jdbcTemplate.queryForObject("select count(*) from member", Long.class)).isZero();
+	}
+
+	@Test
 	void 최고관리자만_역할을_바꾸고_변경된_회원의_토큰을_폐기한다() throws Exception {
 		long superAdminId = insertMember("super@example.com", "최고관리자", "SUPER_ADMIN");
 		long memberId = insertMember("role-target@example.com", "대상 회원", "ADMIN");
@@ -142,12 +208,11 @@ class AdminApiTests {
 				.andExpect(jsonPath("$.data.role").value("USER"));
 
 		assertThat(roleOf("role-target@example.com")).isEqualTo("USER");
-		assertThat(jdbcTemplate.queryForObject("select access_token_version from member where id = ?", Long.class,
-				memberId)).isZero();
 		assertThat(jdbcTemplate.queryForObject("select count(*) from refresh_token where member_id = ?", Long.class,
 				memberId)).isZero();
+		// 권한을 회수하면 이전 권한이 담긴 Access 토큰도 바로 쓸 수 없다.
 		mockMvc.perform(get("/api/v1/admin/orders").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
-				.andExpect(status().isOk());
+				.andExpect(status().isUnauthorized());
 
 		long adminId = insertMember("ordinary-admin@example.com", "관리자", "ADMIN");
 		mockMvc.perform(patch("/api/v1/admin/users/{userId}/role", memberId).with(admin(adminId))
@@ -215,6 +280,27 @@ class AdminApiTests {
 	}
 
 	@Test
+	void 회원_검색어의_퍼센트와_밑줄은_글자_그대로_찾고_이메일은_대소문자를_가리지_않는다() throws Exception {
+		insertMember("hong@example.com", "홍길동", "USER");
+		insertMember("a_b@example.com", "밑줄", "USER");
+		insertMember("axb@example.com", "엑스", "USER");
+
+		mockMvc.perform(get("/api/v1/admin/users").param("keyword", "_"))
+				.andExpect(jsonPath("$.data.totalElements").value(1))
+				.andExpect(jsonPath("$.data.content[0].email").value("a_b@example.com"));
+		mockMvc.perform(get("/api/v1/admin/users").param("keyword", "a_b"))
+				.andExpect(jsonPath("$.data.totalElements").value(1));
+		mockMvc.perform(get("/api/v1/admin/users").param("keyword", "%"))
+				.andExpect(jsonPath("$.data.totalElements").value(0));
+		mockMvc.perform(get("/api/v1/admin/users").param("keyword", "\\"))
+				.andExpect(jsonPath("$.data.totalElements").value(0));
+		// 이메일은 소문자로 저장하므로 대문자로 찾아도 나온다.
+		mockMvc.perform(get("/api/v1/admin/users").param("keyword", "HONG@"))
+				.andExpect(jsonPath("$.data.totalElements").value(1))
+				.andExpect(jsonPath("$.data.content[0].name").value("홍길동"));
+	}
+
+	@Test
 	void 관리자_변경을_기록하고_최고관리자만_감사로그를_조회한다() throws Exception {
 		long superAdminId = insertMember("audit-super@example.com", "최고관리자", "SUPER_ADMIN");
 		long adminId = insertMember("audit-admin@example.com", "관리자", "ADMIN");
@@ -230,12 +316,102 @@ class AdminApiTests {
 				String.class, superAdminId)).isEqualTo("contents");
 		assertThat(jdbcTemplate.queryForObject("select target_id from admin_audit_log where actor_member_id = ?",
 				String.class, superAdminId)).isEqualTo("terms");
+		// 무엇으로 바꿨는지(요청 본문)도 남긴다.
+		assertThat(jdbcTemplate.queryForObject("select details from admin_audit_log where actor_member_id = ?",
+				String.class, superAdminId)).isEqualTo("{\"title\":\"이용약관\",\"body\":\"서비스 이용 약관\"}");
 
 		mockMvc.perform(get("/api/v1/admin/audit-logs").with(admin(adminId)))
 				.andExpect(status().isForbidden());
-		mockMvc.perform(get("/api/v1/admin/audit-logs").with(superAdmin(superAdminId)))
+		mockMvc.perform(get("/api/v1/admin/audit-logs").param("kind", "CHANGE").with(superAdmin(superAdminId)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.totalElements").value(1))
+				.andExpect(jsonPath("$.data.content[0].details").value(Matchers.containsString("서비스 이용 약관")));
+		// 권한이 없어 거절된 감사 로그 조회 시도도 조회 기록으로 남는다(#138).
+		mockMvc.perform(get("/api/v1/admin/audit-logs").param("kind", "READ")
+				.param("actorMemberId", String.valueOf(adminId)).with(superAdmin(superAdminId)))
+				.andExpect(jsonPath("$.data.totalElements").value(1))
+				.andExpect(jsonPath("$.data.content[0].actorMemberId").value(adminId))
+				.andExpect(jsonPath("$.data.content[0].responseStatus").value(403));
+	}
+
+	@Test
+	void 개인정보가_보이는_관리자_조회는_누가_어떤_대상을_어떤_조건으로_봤는지_남기고_응답은_남기지_않는다() throws Exception {
+		long adminId = insertMember("reader-admin@example.com", "관리자", "ADMIN");
+		long memberId = insertMember("hong-read@example.com", "홍길동", "USER");
+
+		mockMvc.perform(get("/api/v1/admin/users").param("keyword", "hong").param("page", "0").with(admin(adminId)))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/v1/admin/users/{userId}", memberId).with(admin(adminId)))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/v1/admin/orders").param("status", "PAID").with(admin(adminId)))
+				.andExpect(status().isOk());
+		// 개인정보가 없는 조회(상품·대시보드)는 남기지 않는다.
+		mockMvc.perform(get("/api/v1/admin/products").with(admin(adminId))).andExpect(status().isOk());
+		mockMvc.perform(get("/api/v1/admin/dashboard").with(admin(adminId))).andExpect(status().isOk());
+
+		List<Map<String, Object>> reads = jdbcTemplate.queryForList("""
+				select action, target_type, target_id, details from admin_audit_log
+				where actor_member_id = ? order by id
+				""", adminId);
+		assertThat(reads).extracting(row -> row.get("ACTION") + " " + row.get("TARGET_TYPE") + "/" + row.get("TARGET_ID")
+				+ " " + row.get("DETAILS"))
+				.containsExactly("GET users/null {\"keyword\":\"hong\",\"page\":\"0\"}",
+						"GET users/" + memberId + " null",
+						"GET orders/null {\"status\":\"PAID\"}");
+		// 응답 본문(이름·연락처 등 개인정보)은 남기지 않는다.
+		assertThat(reads).allSatisfy(row -> assertThat(String.valueOf(row.get("DETAILS")))
+				.doesNotContain("홍길동", "01012345678"));
+	}
+
+	@Test
+	void 감사_로그는_경로_패턴으로_대상을_정하고_권한이_없어_거절된_시도도_남긴다() throws Exception {
+		long superAdminId = insertMember("target-super@example.com", "최고관리자", "SUPER_ADMIN");
+		long adminId = insertMember("target-admin@example.com", "관리자", "ADMIN");
+		long memberId = insertMember("target-member@example.com", "회원", "USER");
+		long skuId = insertSku();
+		long productId = jdbcTemplate.queryForObject("select product_id from product_sku where id = ?", Long.class, skuId);
+
+		byte[] png = { (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4 };
+		mockMvc.perform(multipart("/api/v1/uploads").file(new MockMultipartFile("file", "a.png", "image/png", png))
+				.with(admin(adminId)))
+				.andExpect(status().isOk());
+		mockMvc.perform(post(stockAdjustmentUrl(productId, skuId)).with(admin(adminId))
+				.contentType(MediaType.APPLICATION_JSON).content("""
+						{"delta":5,"reason":"입고"}
+						"""))
+				.andExpect(status().isOk());
+		// 최고 관리자 전용 기능을 시도해 거절된 기록은 남기고, 입력 오류는 남기지 않는다.
+		mockMvc.perform(patch("/api/v1/admin/users/{userId}/role", memberId).with(admin(adminId))
+				.contentType(MediaType.APPLICATION_JSON).content("""
+						{"role":"ADMIN"}
+						"""))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(post(stockAdjustmentUrl(productId, skuId)).with(admin(adminId))
+				.contentType(MediaType.APPLICATION_JSON).content("{}"))
+				.andExpect(status().isBadRequest());
+
+		assertThat(jdbcTemplate.queryForList("""
+				select target_type, target_id, response_status from admin_audit_log
+				where actor_member_id = ? order by id
+				""", adminId))
+				.extracting(row -> row.get("target_type") + "/" + row.get("target_id") + "/" + row.get("response_status"))
+				.containsExactly("uploads/null/200", "skus/" + skuId + "/200", "users/" + memberId + "/403");
+
+		// 날짜만 보내면 toDate는 그날 끝까지 포함한다.
+		jdbcTemplate.update("update admin_audit_log set created_at = ? where actor_member_id = ? and target_type = 'uploads'",
+				LocalDateTime.of(2026, 10, 1, 23, 30), adminId);
+		mockMvc.perform(get("/api/v1/admin/audit-logs").with(superAdmin(superAdminId))
+				.param("actorMemberId", String.valueOf(adminId)).param("targetType", "uploads")
+				.param("fromDate", "2026-10-01").param("toDate", "2026-10-01"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.totalElements").value(1));
+		mockMvc.perform(get("/api/v1/admin/audit-logs").with(superAdmin(superAdminId))
+				.param("actorMemberId", String.valueOf(adminId)).param("targetType", "uploads")
+				.param("fromDate", "2026-10-02T00:00:00"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.totalElements").value(0));
+		mockMvc.perform(get("/api/v1/admin/audit-logs").with(superAdmin(superAdminId)).param("fromDate", "2026-13-01"))
+				.andExpect(status().isBadRequest());
 	}
 
 	@Test
@@ -388,7 +564,7 @@ class AdminApiTests {
 				.andExpect(content().string(not(containsString("35000"))))
 				.andExpect(content().string(not(containsString("36000"))));
 
-		patchJson("/api/v1/admin/products/" + productId + "/visibility", """
+		patchJson("/api/v1/admin/products/" + productId, """
 				{"priceVisible":true}
 				""").andExpect(status().isOk());
 		mockMvc.perform(get("/api/v1/products/{id}", productId))
@@ -408,10 +584,8 @@ class AdminApiTests {
 		entityManager.clear();
 
 		patchJson("/api/v1/admin/products/" + productId, """
-				{"name":"경량 안전모","status":"HIDDEN","description":"",
-				 "skus":[{"id":%d,"optionName":"흰색","price":40000,"stock":5},
-				         {"optionName":"파랑","price":41000,"stock":3}]}
-				""".formatted(skuId))
+				{"name":"경량 안전모","status":"HIDDEN","description":""}
+				""")
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.name").value("경량 안전모"))
 				.andExpect(jsonPath("$.data.status").value("HIDDEN"))
@@ -454,6 +628,24 @@ class AdminApiTests {
 	}
 
 	@Test
+	void 관리자_상품_검색어의_퍼센트와_밑줄은_글자_그대로_찾는다() throws Exception {
+		for (String name : List.of("안전모 A_1", "안전모 AB1", "50% 할인 장갑")) {
+			postJson("/api/v1/admin/products", """
+					{"name":"%s","basePrice":10000,"skus":[{"optionName":"기본","price":10000,"stock":1}]}
+					""".formatted(name)).andExpect(status().isCreated());
+		}
+
+		mockMvc.perform(get("/api/v1/admin/products").param("keyword", "A_1"))
+				.andExpect(jsonPath("$.data.totalElements").value(1))
+				.andExpect(jsonPath("$.data.content[0].name").value("안전모 A_1"));
+		mockMvc.perform(get("/api/v1/admin/products").param("keyword", "%"))
+				.andExpect(jsonPath("$.data.totalElements").value(1))
+				.andExpect(jsonPath("$.data.content[0].name").value("50% 할인 장갑"));
+		mockMvc.perform(get("/api/v1/admin/products").param("keyword", "\\"))
+				.andExpect(jsonPath("$.data.totalElements").value(0));
+	}
+
+	@Test
 	void 고객에게_노출되는_상품에는_옵션이_필요하다() throws Exception {
 		postJson("/api/v1/admin/products", """
 				{"name":"옵션 없는 판매 상품","basePrice":5000}
@@ -474,7 +666,7 @@ class AdminApiTests {
 	}
 
 	@Test
-	void 입고하면_현재_재고에_수량이_더해지고_그사이_주문으로_줄어든_재고를_덮어쓰지_않는다() throws Exception {
+	void 재고를_조정하면_현재_재고에_더해지고_그사이_주문으로_줄어든_재고를_덮어쓰지_않는다() throws Exception {
 		String created = postJson("/api/v1/admin/products", """
 				{"name":"산업용 안전모","basePrice":30000,
 				 "skus":[{"optionName":"흰색","price":30000,"stock":10},{"optionName":"노랑","price":30000,"stock":0}]}
@@ -483,8 +675,8 @@ class AdminApiTests {
 		long whiteSku = ((Number) JsonPath.read(created, "$.data.skus[0].id")).longValue();
 		long yellowSku = ((Number) JsonPath.read(created, "$.data.skus[1].id")).longValue();
 
-		postJson(stockInUrl(productId, yellowSku), """
-				{"quantity":5}
+		postJson(stockAdjustmentUrl(productId, yellowSku), """
+				{"delta":5,"reason":"입고"}
 				""")
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.skus[0].stock").value(10))
@@ -493,13 +685,24 @@ class AdminApiTests {
 		// 관리자가 화면을 띄워 둔 사이 주문이 들어와 흰색 재고가 10 → 7로 줄어든 상황
 		jdbcTemplate.update("update product_sku set stock = 7, version = version + 1 where id = ?", whiteSku);
 
-		postJson(stockInUrl(productId, whiteSku), """
-				{"quantity":5}
+		postJson(stockAdjustmentUrl(productId, whiteSku), """
+				{"delta":5}
 				""")
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.skus[0].stock").value(12));
+		// 파손·분실은 음수로 줄인다. 현재 재고보다 많이 줄일 수는 없다.
+		postJson(stockAdjustmentUrl(productId, whiteSku), """
+				{"delta":-3,"reason":"파손"}
+				""")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.skus[0].stock").value(9));
+		postJson(stockAdjustmentUrl(productId, whiteSku), """
+				{"delta":-10}
+				""")
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("OUT_OF_STOCK"));
 		mockMvc.perform(get("/api/v1/admin/products/{id}", productId))
-				.andExpect(jsonPath("$.data.skus[0].stock").value(12))
+				.andExpect(jsonPath("$.data.skus[0].stock").value(9))
 				.andExpect(jsonPath("$.data.skus[1].stock").value(5));
 		// 품절이던 옵션은 재고가 들어오면 고객 화면에서 품절이 풀린다.
 		mockMvc.perform(get("/api/v1/products/{id}", productId))
@@ -507,7 +710,7 @@ class AdminApiTests {
 	}
 
 	@Test
-	void 잘못된_입고_요청은_거부한다() throws Exception {
+	void 잘못된_재고_조정_요청은_거부한다() throws Exception {
 		String first = postJson("/api/v1/admin/products", """
 				{"name":"안전모","basePrice":30000,"skus":[{"optionName":"흰색","price":30000,"stock":10}]}
 				""").andReturn().getResponse().getContentAsString();
@@ -518,31 +721,31 @@ class AdminApiTests {
 		long skuId = ((Number) JsonPath.read(first, "$.data.skus[0].id")).longValue();
 		long otherProductSku = ((Number) JsonPath.read(second, "$.data.skus[0].id")).longValue();
 
-		for (String body : new String[] { "{\"quantity\":0}", "{\"quantity\":-3}", "{\"quantity\":1000001}", "{}" }) {
-			postJson(stockInUrl(productId, skuId), body)
+		for (String body : new String[] { "{\"delta\":0}", "{\"delta\":1000001}", "{\"delta\":-1000001}", "{}" }) {
+			postJson(stockAdjustmentUrl(productId, skuId), body)
 					.andExpect(status().isBadRequest())
 					.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
 		}
 		// 다른 상품의 옵션, 없는 상품
-		postJson(stockInUrl(productId, otherProductSku), "{\"quantity\":1}")
+		postJson(stockAdjustmentUrl(productId, otherProductSku), "{\"delta\":1}")
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value("SKU_NOT_FOUND"));
-		postJson(stockInUrl(999_999, skuId), "{\"quantity\":1}")
+		postJson(stockAdjustmentUrl(999_999, skuId), "{\"delta\":1}")
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value("PRODUCT_NOT_FOUND"));
 
-		// 재고 상한(10억 개)을 넘는 입고는 받지 않고 재고도 그대로 둔다.
+		// 재고 상한(10억 개)을 넘는 조정은 받지 않고 재고도 그대로 둔다.
 		jdbcTemplate.update("update product_sku set stock = 999999999 where id = ?", skuId);
-		postJson(stockInUrl(productId, skuId), "{\"quantity\":2}")
+		postJson(stockAdjustmentUrl(productId, skuId), "{\"delta\":2}")
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("STOCK_LIMIT_EXCEEDED"));
 		assertThat(jdbcTemplate.queryForObject("select stock from product_sku where id = ?", Integer.class, skuId))
 				.isEqualTo(999_999_999);
-		postJson(stockInUrl(productId, skuId), "{\"quantity\":1}").andExpect(status().isOk());
+		postJson(stockAdjustmentUrl(productId, skuId), "{\"delta\":1}").andExpect(status().isOk());
 
-		// 삭제된 상품에는 입고할 수 없다.
+		// 삭제된 상품의 재고는 조정할 수 없다.
 		mockMvc.perform(delete("/api/v1/admin/products/{id}", productId)).andExpect(status().isOk());
-		postJson(stockInUrl(productId, skuId), "{\"quantity\":1}").andExpect(status().isNotFound());
+		postJson(stockAdjustmentUrl(productId, skuId), "{\"delta\":1}").andExpect(status().isNotFound());
 	}
 
 	@Test
@@ -629,8 +832,15 @@ class AdminApiTests {
 		mockMvc.perform(get("/api/v1/admin/orders").param("status", "PAID"))
 				.andExpect(jsonPath("$.data.totalElements").value(1))
 				.andExpect(jsonPath("$.data.content[0].orderNo").value("ORD-0001"));
-		mockMvc.perform(get("/api/v1/admin/orders").param("orderNo", "0002"))
+		// 주문번호는 전체나 앞부분으로 찾는다. 중간 일부로는 찾지 않는다(주문번호 인덱스를 쓰기 위해).
+		mockMvc.perform(get("/api/v1/admin/orders").param("orderNo", "ORD-0002"))
 				.andExpect(jsonPath("$.data.totalElements").value(1));
+		mockMvc.perform(get("/api/v1/admin/orders").param("orderNo", "ORD-000"))
+				.andExpect(jsonPath("$.data.totalElements").value(2));
+		mockMvc.perform(get("/api/v1/admin/orders").param("orderNo", "0002"))
+				.andExpect(jsonPath("$.data.totalElements").value(0));
+		mockMvc.perform(get("/api/v1/admin/orders").param("orderNo", "ORD_0002"))
+				.andExpect(jsonPath("$.data.totalElements").value(0));
 		mockMvc.perform(get("/api/v1/admin/orders").param("memberId", String.valueOf(memberId)))
 				.andExpect(jsonPath("$.data.totalElements").value(2));
 		mockMvc.perform(get("/api/v1/admin/orders").param("memberId", "999999"))
@@ -817,9 +1027,10 @@ class AdminApiTests {
 				.andExpect(jsonPath("$.data.contactEmail").value("guest@example.com"))
 				.andExpect(jsonPath("$.data.content").value("언제 오나요?"));
 
+		// 빈 답변은 답변을 지운다는 뜻이다(#223). 답변 전이면 그대로 접수 상태다.
 		patchJson("/api/v1/admin/inquiries/" + inquiryId, """
 				{"answer":""}
-				""").andExpect(status().isBadRequest());
+				""").andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("RECEIVED"));
 		patchJson("/api/v1/admin/inquiries/" + inquiryId, """
 				{"answer":"내일 도착 예정입니다."}
 				""")
@@ -1023,8 +1234,8 @@ class AdminApiTests {
 		return mockMvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON).content(body));
 	}
 
-	private String stockInUrl(long productId, long skuId) {
-		return "/api/v1/admin/products/" + productId + "/skus/" + skuId + "/stock-in";
+	private String stockAdjustmentUrl(long productId, long skuId) {
+		return "/api/v1/admin/products/" + productId + "/skus/" + skuId + "/stock-adjustments";
 	}
 
 	private long idOf(ResultActions result) throws Exception {
@@ -1033,9 +1244,32 @@ class AdminApiTests {
 	}
 
 	private ResultActions adminLogin(String email, String password) throws Exception {
-		return postJson("/api/v1/admin/auth/login", """
+		return postJson("/api/v1/admin/auth/login", credentials(email, password));
+	}
+
+	private static String credentials(String email, String password) {
+		return """
 				{"email":"%s","password":"%s"}
-				""".formatted(email, password));
+				""".formatted(email, password);
+	}
+
+	@Test
+	void 관리자_화면은_새로_고친_뒤_관리자_정보를_복원한다() throws Exception {
+		long adminId = insertMember("restore-admin@example.com", "복원관리자", "ADMIN");
+		long memberId = insertMember("restore-member@example.com", "복원회원", "USER");
+
+		mockMvc.perform(get("/api/v1/admin/me").with(admin(adminId)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.id").value(adminId))
+				.andExpect(jsonPath("$.data.email").value("restore-admin@example.com"))
+				.andExpect(jsonPath("$.data.role").value("ADMIN"))
+				.andExpect(jsonPath("$.data.status").value("ACTIVE"));
+		// 회원 토큰은 관리자 API에 들어오지 못하고, 관리자 토큰이라도 그 사이 회원으로 바뀌었으면 막는다.
+		mockMvc.perform(get("/api/v1/admin/me").with(jwt().jwt(token -> token.subject(String.valueOf(memberId)))
+				.authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(get("/api/v1/admin/me").with(admin(memberId)))
+				.andExpect(status().isForbidden());
 	}
 
 	private long insertMember(String email, String name, String role) {

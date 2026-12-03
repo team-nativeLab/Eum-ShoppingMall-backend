@@ -7,9 +7,22 @@ AWS ECS Fargate와 ALB 예시 구성은 [AWS 배포 구성](deployment-aws.md)�
 ## 애플리케이션 환경 변수
 
 - `TRUSTED_PROXY_CIDRS`: 전달 헤더를 신뢰할 프록시의 정확한 CIDR 목록. 여러 대역은 쉼표로 구분합니다. 예: `10.20.1.0/24,2001:db8:1234::/64`. 실제 프록시 대역으로 교체하고 `0.0.0.0/0`, `::/0` 또는 모든 사설망을 넣지 않습니다.
-- `REFRESH_COOKIE_SAME_SITE`: 기본값은 `Strict`입니다. 웹 프론트와 API가 서로 다른 사이트일 때만 `None`으로 바꾸고, HTTPS와 `Secure` 쿠키를 유지합니다. `None`과 `Secure=false` 조합은 애플리케이션 시작 시 거부됩니다.
-- `CORS_ALLOWED_ORIGINS`: 쿠키 자격 증명을 쓰는 CORS 허용 프론트엔드 주소를 정확히 지정합니다. 와일드카드 대신 실제 origin 목록을 사용합니다. Refresh/logout 요청은 이 목록에 없는 `Origin`에서 오면 거부합니다.
+- `REFRESH_COOKIE_SAME_SITE`: 기본값은 `Strict`입니다. Terraform에서는 `refresh_cookie_same_site` 변수로 정합니다. 아래 "웹 프론트 도메인"을 먼저 확인합니다. `None`과 `Secure=false` 조합은 애플리케이션 시작 시 거부됩니다.
+- `CORS_ALLOWED_ORIGINS`: 쿠키 자격 증명을 쓰는 CORS 허용 프론트엔드 주소(고객 사이트와 관리자 화면)를 정확히 지정합니다. 와일드카드 대신 실제 origin 목록을 사용합니다. 회원 Refresh/logout 요청은 이 목록에 없는 `Origin`에서 오면 거부합니다.
+- `CORS_ADMIN_ORIGINS`: 위 목록 중 관리자 화면 주소입니다. Terraform에서는 `cors_admin_origins` 변수로 정합니다. 관리자 Refresh/logout(`/api/v1/admin/auth/refresh`, `/api/v1/admin/auth/logout`)은 이 목록에 없는 `Origin`에서 오면 거부합니다. 비우면 관리자는 Access 토큰이 끝날 때마다(15분) 다시 로그인해야 합니다.
+- `ADMIN_MFA_REQUIRED`: 관리자 OTP 2단계 인증. 기본값 `true`를 운영에서 바꾸지 않습니다. 관리자는 첫 로그인에서 OTP 앱을 등록합니다(README "관리자 로그인과 세션").
+- `ADMIN_SESSION_IDLE_TIMEOUT`, `ADMIN_SESSION_MAX_LIFETIME`: 관리자 세션의 미사용 제한(기본 `30m`)과 최대 유지 시간(기본 `8h`). 필요하면 Terraform `app_environment`로 바꿉니다.
 - Redis 연결 환경 변수는 공유 가능한 운영 Redis를 가리켜야 합니다. 로컬 단일 인스턴스용 주소를 운영에 그대로 쓰지 않습니다.
+
+## 웹 프론트 도메인
+
+로그인 유지(Refresh 토큰)는 HttpOnly 쿠키로 합니다. 브라우저는 웹 프론트와 API가 같은 사이트(등록 도메인이 같음)일 때만 이 쿠키를 문제없이 저장하고 보냅니다.
+
+- **권장:** 웹 프론트와 API를 같은 등록 도메인 아래에 둡니다. 예: `shop.example.com`(웹), `api.example.com`(API). 이때는 `Strict`를 그대로 씁니다.
+- **`*.vercel.app` 주소:** `vercel.app`은 공개 접미사 목록에 있어 `eum-shopping-mall-frontend.vercel.app` 하나가 별도 사이트입니다. 어떤 API 도메인과도 같은 사이트가 될 수 없습니다.
+  - `Strict`·`Lax` 쿠키는 이런 다른 사이트의 `fetch` 응답으로 저장되지 않고, 다른 사이트에서 보낸 요청에 실리지도 않습니다. 그래서 Access 토큰이 끝나는 15분마다 다시 로그인해야 합니다.
+  - `None`으로 바꿔도 다른 사이트 쿠키를 기본으로 막는 Safari(iPhone의 모든 브라우저 포함)에서는 같은 문제가 남습니다. 운영에서는 자체 도메인을 연결합니다.
+- **프론트 서버가 API를 대신 호출하는 구성(Vercel rewrites 등):** API가 받는 클라이언트 IP가 모두 프론트 서버의 IP가 됩니다. 그러면 IP별 요청 제한과 감사 로그의 IP가 의미를 잃습니다. 이 구성을 쓰려면 프론트 서버 대역을 `TRUSTED_PROXY_CIDRS`에 넣을 수 있는지 먼저 확인합니다.
 
 ## 네트워크와 프록시
 
@@ -18,7 +31,7 @@ AWS ECS Fargate와 ALB 예시 구성은 [AWS 배포 구성](deployment-aws.md)�
 - HTTPS 종료 지점에서 HTTP를 HTTPS로 리다이렉트하고 HSTS를 적용합니다.
 - 프록시 본문 제한은 최소 10 MB로 설정합니다. 애플리케이션은 이미지 파일 5 MB, 멀티파트 요청 6 MB까지 받습니다.
 - 결제 응답을 기다리는 프록시 제한은 60초 이상으로 둡니다. 현재 애플리케이션의 PG 응답 대기시간은 10초입니다.
-- 로드밸런서 헬스체크는 `GET /actuator/health/readiness`를 사용합니다. Readiness에는 Redis 상태도 포함됩니다. Redis는 토큰 검증과 공유 요청 제한에 필요하기 때문입니다.
+- 로드밸런서 헬스체크는 `GET /actuator/health/readiness`를 사용합니다. Readiness에는 Redis 상태를 넣지 않습니다. Redis가 멈추면 모든 서버가 내려가 Redis와 상관없는 기능까지 멈추기 때문입니다. Redis를 쓰는 기능(토큰 상태 캐시, 공유 요청 제한)은 장애 중 대체 동작으로 응답하고, Redis 상태는 `/actuator/health`(관리자)와 지표로 봅니다.
 - 관리자 API를 사무실 IP로 제한하려면 고정된 사무실 CIDR을 확인한 뒤 프록시 방화벽에서 별도로 적용합니다. 사무실 대역이 없으면 VPN/관리 네트워크 정책을 정해야 합니다.
 
 ## 배포 후 확인
