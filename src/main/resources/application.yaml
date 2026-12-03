@@ -217,16 +217,6 @@ app:
   auth:
     # true면 회원가입에 이메일 인증 토큰이 필요하다. 프론트가 인증 화면을 붙이고 메일 서버(MAIL_HOST)를 설정한 뒤 켠다.
     signup-email-verification-required: ${SIGNUP_EMAIL_VERIFICATION_REQUIRED:false}
-    # true면 회원가입(이메일·카카오·구글)에 휴대폰 본인인증(identityVerificationId)이 필요하다(#239). PORTONE_API_SECRET을 넣은 뒤 켠다.
-    signup-identity-verification-required: ${SIGNUP_IDENTITY_VERIFICATION_REQUIRED:false}
-  identity-verification:
-    # 휴대폰 본인인증(#239). 포트원(PortOne) V2 본인인증을 쓴다. API Secret이 없으면 본인인증 API는 503이고 나머지 기능은 그대로다.
-    # 프론트는 포트원 SDK(PortOne.requestIdentityVerification)에 상점 ID(storeId)와 본인인증 채널 키(channelKey)를 넣는다.
-    # PASS는 KG이니시스 통합인증 채널로 쓸 수 있고, 다날·KCP 휴대폰 본인인증 채널도 같은 방식이다.
-    portone:
-      api-secret: ${PORTONE_API_SECRET:}
-    # 인증을 마친 뒤 이 시간 안에 쓴 본인인증만 받는다.
-    max-age: ${IDENTITY_VERIFICATION_MAX_AGE:10m}
   social:
     # 카카오·구글 로그인(#225). 키가 없는 제공자는 503(SOCIAL_LOGIN_NOT_CONFIGURED)으로 알리고, 나머지 기능은 그대로 동작한다.
     # 비밀 값(Client Secret, Admin 키)은 서버 환경변수·시크릿으로만 넣고 커밋하는 파일에는 넣지 않는다.

@@ -13,6 +13,8 @@ MySQL 스키마는 Flyway로 관리합니다. 빈 데이터베이스는 Hibernat
 
 `local` 프로파일도 Flyway와 Hibernate 검증을 씁니다. 이전에 Hibernate `update`로 만든 로컬 데이터베이스를 보존하려고, 이미 있는 로컬 스키마를 버전 1로 베이스라인 처리합니다. 이 베이스라인은 로컬에서만 씁니다. 운영에서는 자동 베이스라인을 켜지 않습니다. 기존 운영 데이터베이스에 Flyway를 연결하기 전에는 스키마를 확인하고 직접 베이스라인을 잡습니다. 첫 마이그레이션은 기본 카테고리나 관리자 계정을 만들지 않으며, 이 데이터는 계속 애플리케이션 부트스트랩이 맡습니다.
 
+쓰지 않는 스키마: 휴대폰 본인인증을 없애면서(#250) V43의 `member.phone_verified_at` 컬럼과 `identity_verification_use` 테이블은 코드가 더 읽지 않습니다. 이미 적용한 마이그레이션이라 파일은 남기고, 정리는 새 마이그레이션으로 합니다.
+
 ## 관리자 내부 메모와 상태 변경 이력
 
 - **내부 메모(#223):** 관리자 주문(`PATCH /api/v1/admin/orders/{orderId}`)과 1:1 문의(`PATCH /api/v1/admin/inquiries/{inquiryId}`)에 `adminMemo`(2,000자)를 보내면 저장하고, 빈 문자열이면 지웁니다. 고객 응답에는 없고, 개인정보 보관 기간이 지나면 다른 개인정보와 함께 지웁니다.
@@ -245,7 +247,7 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 - 요청 제한이 없는 비로그인 쓰기 API
 - 요청 본문으로 비밀번호를 받는데 요청 제한이 없는 API(#162). 비밀번호 변경과 회원 탈퇴는 한 묶음으로 셉니다.
 
-로그인한 회원 API라도 요청마다 외부 API(본인인증 조회, 계좌인증, PG)를 부르면 요청 제한을 둡니다(#246). 예: 휴대폰 번호 변경, 주문·취소·결제 승인, 환불 계좌 확인. 새로 만드는 API가 외부 API를 부르면 `RATE_LIMITS`에도 넣습니다.
+로그인한 회원 API라도 요청마다 외부 API(계좌인증, PG)를 부르면 요청 제한을 둡니다(#246). 예: 주문·취소·결제 승인, 환불 계좌 확인. 새로 만드는 API가 외부 API를 부르면 `RATE_LIMITS`에도 넣습니다.
 
 IP별 요청 제한과 로그인 잠금은 같은 Redis 카운터 구현(`SharedCounter`)을 쓰고, Redis 장애 중에는 인스턴스별로 셉니다.
 
@@ -313,19 +315,6 @@ Access 토큰은 웹·앱 모두 응답 본문으로 받아 `Authorization: Bear
 - **연결 관리:** `GET /api/v1/me/social-accounts`(연결 목록), `DELETE /api/v1/me/social-accounts/{provider}`(연결 끊기). 비밀번호가 없는 계정의 마지막 연결은 끊을 수 없습니다(409 `SOCIAL_UNLINK_NOT_ALLOWED`). 탈퇴하면 연결을 지우고, `KAKAO_ADMIN_KEY`가 있으면 카카오 연결 끊기도 부릅니다(카카오 정책).
 - **설정:** `SOCIAL_REDIRECT_URIS`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_APP_CLIENT_IDS`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET`, `KAKAO_APP_ID`, `KAKAO_ADMIN_KEY`. 비밀 값은 서버 환경변수·시크릿으로만 넣습니다. 키가 없는 제공자는 503(`SOCIAL_LOGIN_NOT_CONFIGURED`)입니다.
 - **같은 규칙:** IP별 요청 제한(로그인은 이메일 로그인과, 가입은 이메일 가입과 한 묶음), 앱 API의 브라우저 요청 거절(403)은 이메일 로그인과 같습니다. 가입 대기에는 토큰 해시만 저장하고, 지난 가입 대기는 매시간 지웁니다.
-
-## 휴대폰 본인인증
-
-휴대폰 본인인증(PASS 등)으로 휴대폰 번호를 확인합니다(#239). 포트원(PortOne) V2 본인인증을 쓰며, PASS는 KG이니시스 통합인증 채널로, 휴대폰 본인인증은 다날·KCP 채널로 붙입니다.
-
-- **흐름:** 프론트가 포트원 SDK `PortOne.requestIdentityVerification({ storeId, identityVerificationId, channelKey })`로 본인인증 창을 띄웁니다. `identityVerificationId`는 프론트가 만듭니다(예: `identity-verification-{UUID}`). 인증이 끝나면 그 ID를 아래 API에 보내고, 서버가 포트원에서 결과를 조회합니다(`GET https://api.portone.io/identity-verifications/{id}`).
-- **쓰는 곳:**
-  - 회원가입(이메일·카카오·구글): `identityVerificationId`를 보내면 인증한 이름·휴대폰 번호로 가입합니다(요청의 `name`·`phone`은 쓰지 않음). `SIGNUP_IDENTITY_VERIFICATION_REQUIRED=true`면 필수입니다.
-  - 이메일 찾기: `POST /api/v1/auth/find-email/identity` → 인증한 이름·번호로 가입한 계정의 이메일, 가입일, 비밀번호 여부, 연결된 카카오·구글. 휴대폰 주인임을 확인했으므로 이메일을 가리지 않습니다.
-  - 비밀번호 재설정: `POST /api/v1/auth/password-reset/identity`(`identityVerificationId`, `email`, `newPassword`). 계정의 이름·번호가 인증 정보와 같아야 하고, 다르면 400 `IDENTITY_MISMATCH`입니다. 다른 기기의 로그인은 모두 끊습니다.
-  - 휴대폰 번호 변경: `PUT /api/v1/me/phone`. 인증한 이름·번호로 바꾸고 내 정보의 `phoneVerified`가 true가 됩니다. 그냥 수정(`PATCH /api/v1/me`)으로 번호를 바꾸면 false로 돌아갑니다.
-- **검사:** 상태가 `VERIFIED`인지, 인증한 지 10분(`IDENTITY_VERIFICATION_MAX_AGE`) 안인지 확인합니다. 같은 본인인증은 한 번만 쓰고(409 `IDENTITY_VERIFICATION_ALREADY_USED`), 작업이 실패하면 다시 쓸 수 있습니다. 이름은 공백을 빼고 비교하고, 관리자 계정은 찾거나 바꾸지 않습니다. 연계 정보(CI)·중복가입 확인 정보(DI)는 저장하지 않습니다.
-- **설정:** 서버에는 `PORTONE_API_SECRET`(비밀), 프론트에는 상점 ID `storeId`와 본인인증 채널 키 `channelKey`(공개)를 넣습니다. 키가 없으면 본인인증 API는 503(`IDENTITY_VERIFICATION_NOT_CONFIGURED`)이고 나머지 기능은 그대로 동작합니다. 포트원 응답이 늦거나 오류면 503(`IDENTITY_PROVIDER_UNAVAILABLE`)입니다.
 
 ## 로그인 시도 제한
 

@@ -17,14 +17,12 @@ import com.example.shopping.domain.member.entity.MemberRole;
  *                        탈퇴할 때 비밀번호를 보내지 않는다.
  * @param joinedAt        가입 시각(#229)
  * @param marketingAgreed 지금 마케팅 정보 수신에 동의한 상태인지(#229). 바꾸려면 PUT /api/v1/me/marketing-consent
- * @param phoneVerified   휴대폰 번호를 본인인증으로 확인했는지(#239). 본인인증으로 바꾸려면 PUT /api/v1/me/phone
  */
 public record MeResponse(Long id, String email, String name, String phone, MemberRole role, boolean hasPassword,
-		LocalDateTime joinedAt, boolean marketingAgreed, boolean phoneVerified) {
+		LocalDateTime joinedAt, boolean marketingAgreed) {
 
 	public static MeResponse of(Member member, boolean marketingAgreed) {
 		return new MeResponse(member.getId(), member.getEmail(), member.getName(), member.getPhone(),
-				member.getRole(), member.hasPassword(), member.getCreatedAt(), marketingAgreed,
-				member.isPhoneVerified());
+				member.getRole(), member.hasPassword(), member.getCreatedAt(), marketingAgreed);
 	}
 }
