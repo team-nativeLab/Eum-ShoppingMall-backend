@@ -16,6 +16,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 이벤트 등록·수정(전체 수정). 비워 둘 수 있는 글은 빈 문자열로 저장한다.
+ * 진행 상태(ONGOING·UPCOMING·ENDED)는 요청에 받지 않는다. 서버가 startAt·endAt과 지금 시각으로 계산한다(#248).
+ * 시작·종료를 바꾸려면 기간을 고치고, 고객 화면에서 내리려면 visible을 false로 한다.
  *
  * @param title           이벤트명(100자 이하)
  * @param subtitle        목록 카드의 부제
