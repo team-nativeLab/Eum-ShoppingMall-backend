@@ -179,9 +179,9 @@ class AuthApiTests {
 		insertMember("super-admin@example.com", PASSWORD, "SUPER_ADMIN", "ACTIVE");
 
 		String memberToken = loginAndGetToken(EMAIL, PASSWORD);
-		// 관리자 계정은 관리자 로그인으로만 들어온다(#163).
-		String adminToken = loginAndGetToken("/api/v1/admin/auth/login", "admin@example.com", PASSWORD);
-		String superAdminToken = loginAndGetToken("/api/v1/admin/auth/login", "super-admin@example.com", PASSWORD);
+		// 관리자도 웹 로그인으로 들어온다(#252).
+		String adminToken = loginAndGetToken("/api/v1/auth/login", "admin@example.com", PASSWORD);
+		String superAdminToken = loginAndGetToken("/api/v1/auth/login", "super-admin@example.com", PASSWORD);
 
 		mockMvc.perform(get("/api/v1/admin/orders").header(HttpHeaders.AUTHORIZATION, "Bearer " + memberToken))
 				.andExpect(status().isForbidden());
