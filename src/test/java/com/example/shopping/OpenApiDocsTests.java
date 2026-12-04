@@ -72,7 +72,7 @@ class OpenApiDocsTests {
 				"/api/v1/app/config", "/api/v1/auth/signup", "/api/v1/products")
 				.doesNotContainKeys("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout",
 						"/api/v1/admin/products");
-		assertThat(admin).containsKeys("/api/v1/admin/products", "/api/v1/admin/auth/login", "/api/v1/uploads")
+		assertThat(admin).containsKeys("/api/v1/admin/products", "/api/v1/admin/auth/refresh", "/api/v1/uploads")
 				.doesNotContainKeys("/api/v1/products");
 
 		mockMvc.perform(get("/v3/api-docs/web"))
@@ -110,7 +110,7 @@ class OpenApiDocsTests {
 		mockMvc.perform(get("/v3/api-docs/admin"))
 				.andExpect(jsonPath("$.paths['/api/v1/admin/products'].get.responses['403'].content['application/json'].example.code")
 						.value("FORBIDDEN"))
-				.andExpect(jsonPath("$.paths['/api/v1/admin/auth/login'].post.responses['403']").doesNotExist());
+				.andExpect(jsonPath("$.paths['/api/v1/admin/auth/refresh'].post.responses['403']").doesNotExist());
 	}
 
 	/** 새 API를 추가하면 컨트롤러에 @Tag(한국어 이름)와 클래스 Javadoc(태그 설명)을 달고 메서드에 Javadoc을 적는다. */

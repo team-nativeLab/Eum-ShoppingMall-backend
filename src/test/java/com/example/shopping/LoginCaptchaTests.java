@@ -92,12 +92,12 @@ class LoginCaptchaTests {
 	void 관리자_로그인도_같은_규칙을_따른다() throws Exception {
 		String email = insertMember("ADMIN");
 		for (int i = 0; i < 3; i++) {
-			login("/api/v1/admin/auth/login", email, WRONG, null).andExpect(status().isUnauthorized());
+			login("/api/v1/auth/login", email, WRONG, null).andExpect(status().isUnauthorized());
 		}
 
-		login("/api/v1/admin/auth/login", email, PASSWORD, null)
+		login("/api/v1/auth/login", email, PASSWORD, null)
 				.andExpect(jsonPath("$.code").value("CAPTCHA_REQUIRED"));
-		login("/api/v1/admin/auth/login", email, PASSWORD, FakeCaptchaVerifier.HUMAN).andExpect(status().isOk());
+		login("/api/v1/auth/login", email, PASSWORD, FakeCaptchaVerifier.HUMAN).andExpect(status().isOk());
 	}
 
 	@Test

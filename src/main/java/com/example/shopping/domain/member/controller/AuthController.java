@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.shopping.domain.member.controller.AuthTokenResponder.Session;
+import com.example.shopping.domain.member.dto.AuthTokens;
 import com.example.shopping.domain.member.dto.request.EmailVerificationConfirmRequest;
 import com.example.shopping.domain.member.dto.request.EmailVerificationSendRequest;
 import com.example.shopping.domain.member.dto.request.FindEmailRequest;
@@ -22,6 +23,9 @@ import com.example.shopping.domain.member.dto.response.EmailVerificationSendResp
 import com.example.shopping.domain.member.dto.response.LoginResponse;
 import com.example.shopping.domain.member.dto.request.SignupRequest;
 import com.example.shopping.domain.member.dto.response.SignupResponse;
+import com.example.shopping.domain.member.dto.response.WebLoginResponse;
+import com.example.shopping.domain.member.service.AdminMfaService;
+import com.example.shopping.domain.member.service.AuthService.WebLoginResult;
 import com.example.shopping.domain.member.service.AuthService;
 import com.example.shopping.domain.member.service.EmailVerificationService;
 import com.example.shopping.domain.member.service.FindEmailService;
@@ -107,13 +111,22 @@ public class AuthController {
 	}
 
 	/**
-	 * WEB-018 로그인. Access 토큰은 응답 본문으로, Refresh 토큰은 HttpOnly 쿠키로 내려준다.
-	 * 관리자 계정은 비밀번호가 맞아도 실패로 응답한다. 관리자는 관리자 로그인(ADM-001)만 쓴다(#163).
+	 * WEB-018·ADM-001 웹 로그인(#252). 회원과 관리자가 함께 쓰고, 응답의 role이 ADMIN·SUPER_ADMIN이면 관리자 화면으로 보낸다.
+	 * Access 토큰은 응답 본문으로 준다. Refresh 토큰은 회원이면 쿠키 refresh_token, 관리자면 관리자 쿠키 admin_refresh_token이다.
+	 * 관리자 OTP는 보류 중이며, 켜면(ADMIN_MFA_REQUIRED) 관리자는 토큰 대신 mfaToken을 받는다.
 	 */
 	@PostMapping("/login")
-	public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request,
+	public ResponseEntity<ApiResponse<WebLoginResponse>> login(@Valid @RequestBody LoginRequest request,
 			HttpServletRequest httpRequest) {
-		return responder.withTokens(Session.MEMBER, authService.login(request, httpRequest.getRemoteAddr()));
+		WebLoginResult result = authService.webLogin(request, httpRequest.getRemoteAddr());
+		if (result.mfaChallenge() != null) {
+			AdminMfaService.Challenge challenge = result.mfaChallenge();
+			return ResponseEntity.ok(ApiResponse.ok(WebLoginResponse.mfa(result.role(), challenge.mfaToken(),
+					challenge.expiresIn(), challenge.setupRequired())));
+		}
+		AuthTokens tokens = result.tokens();
+		return responder.withTokens(result.adminSession() ? Session.ADMIN : Session.MEMBER, tokens,
+				WebLoginResponse.authenticated(result.role(), tokens.accessToken(), tokens.expiresIn()));
 	}
 
 	/**
