@@ -42,7 +42,7 @@ public class AuthService {
 	private static final String ADMIN_LOGIN_FAILED = "관리자 로그인 실패";
 	private static final String ADMIN_PASSWORD_VERIFIED = "관리자 비밀번호 확인(OTP 대기)";
 	private static final String ADMIN_OTP_FAILED = "관리자 OTP 확인 실패";
-	private static final String ADMIN_MEMBER_LOGIN_REJECTED = "관리자 계정 회원 로그인 시도(거절)";
+	private static final String ADMIN_MEMBER_LOGIN_REJECTED = "관리자 계정 앱 로그인 시도(거절)";
 
 	private final MemberRepository memberRepository;
 	private final PasswordEncoder passwordEncoder;
@@ -124,7 +124,7 @@ public class AuthService {
 	}
 
 	/**
-	 * 회원 로그인. 관리자 계정은 받지 않는다(#163).
+	 * 앱 로그인. 회원 계정만 받는다. 관리자는 웹 로그인으로 들어온다(#163, #252).
 	 *
 	 * @param clientIp 서버가 확인한 클라이언트 IP. 로봇 확인 서비스가 토큰을 받은 IP와 비교한다.
 	 */
@@ -133,20 +133,24 @@ public class AuthService {
 	}
 
 	/**
-	 * 관리자 로그인 1단계(비밀번호). 일반 회원 계정이면 계정이 없는 것과 똑같이 응답한다.
-	 * OTP를 요구하면(#164) 토큰 대신 OTP 확인용 1회용 토큰을 주고, 로그인은 verifyAdminMfa에서 끝난다.
-	 * 각 단계의 성공·실패를 감사 로그에 남긴다. 기록에 실패해도 로그인 결과는 바꾸지 않는다.
+	 * 웹 로그인(#252). 회원과 관리자를 모두 받고, 계정의 권한으로 세션 종류를 정한다.
+	 * 회원은 회원 세션을, 관리자는 관리자 세션(30분 미사용·8시간, #164)을 받는다. 관리자 OTP를 켰으면(ADMIN_MFA_REQUIRED)
+	 * 토큰 대신 OTP 확인용 1회용 토큰을 주고, 로그인은 verifyAdminMfa에서 끝난다.
+	 * 관리자 계정의 각 단계 성공·실패는 감사 로그에 남긴다. 기록에 실패해도 로그인 결과는 바꾸지 않는다.
 	 */
-	public AdminLoginResult adminLogin(LoginRequest request, String clientIp) {
-		Member admin = authenticate(request, clientIp, true);
-		if (adminMfaService.isRequiredFor(admin)) {
-			AdminMfaService.Challenge challenge = adminMfaService.start(admin);
-			recordAdminLogin(admin.getId(), clientIp, null, 200, ADMIN_PASSWORD_VERIFIED);
-			return new AdminLoginResult(null, challenge);
+	public WebLoginResult webLogin(LoginRequest request, String clientIp) {
+		Member member = authenticate(request, clientIp, true);
+		if (!member.getRole().canAccessAdminApi()) {
+			return new WebLoginResult(member.getRole(), issueTokens(member), false, null);
 		}
-		AuthTokens tokens = issueAdminTokens(admin, newAdminSessionExpiry());
-		recordAdminLogin(admin.getId(), clientIp, null, 200, ADMIN_LOGIN_SUCCEEDED);
-		return new AdminLoginResult(tokens, null);
+		if (adminMfaService.isRequiredFor(member)) {
+			AdminMfaService.Challenge challenge = adminMfaService.start(member);
+			recordAdminLogin(member.getId(), clientIp, null, 200, ADMIN_PASSWORD_VERIFIED);
+			return new WebLoginResult(member.getRole(), null, true, challenge);
+		}
+		AuthTokens tokens = issueAdminTokens(member, newAdminSessionExpiry());
+		recordAdminLogin(member.getId(), clientIp, null, 200, ADMIN_LOGIN_SUCCEEDED);
+		return new WebLoginResult(member.getRole(), tokens, true, null);
 	}
 
 	/** 관리자 로그인 2단계(OTP). 코드를 확인하고 토큰을 준다. 처음 넣은 코드면 OTP 등록도 이때 끝난다. */
@@ -183,7 +187,7 @@ public class AuthService {
 	}
 
 	/**
-	 * 회원 재발급은 관리자 토큰을, 관리자 재발급은 회원 토큰을 주지 않는다(#163). 관리자 계정은 관리자 로그인으로만 들어오고,
+	 * 회원 재발급은 관리자 토큰을, 관리자 재발급은 회원 토큰을 주지 않는다(#163). 관리자 계정은 웹 로그인에서 관리자 세션만 받고(#252),
 	 * 권한을 바꾸면 토큰 버전이 올라 이전 Refresh 토큰을 쓸 수 없으므로, 토큰 주인의 지금 권한이 그 세션의 종류다.
 	 */
 	private AuthTokens refresh(String refreshToken, boolean adminSession) {
@@ -212,11 +216,13 @@ public class AuthService {
 	}
 
 	/**
-	 * 회원 로그인 API는 회원 계정만, 관리자 로그인 API는 관리자 계정만 받는다(#163). 다른 쪽 계정이면 비밀번호가 맞아도
-	 * 틀린 것과 똑같이 응답하고 실패 횟수도 센다. 맞았을 때 횟수를 지우면 로봇 확인 요구가 풀리는 것으로 비밀번호가 맞았는지 알 수 있다.
-	 * 관리자 로그인 API로 온 실패와, 회원 로그인 API로 관리자 계정을 노린 시도는 감사 로그에 남긴다.
+	 * 웹 로그인은 회원·관리자 계정을 모두 받고(#252), 앱 로그인은 회원 계정만 받는다(#163). 앱 로그인에 관리자 계정이면
+	 * 비밀번호가 맞아도 틀린 것과 똑같이 응답하고 실패 횟수도 센다. 맞았을 때 횟수를 지우면 로봇 확인 요구가 풀리는 것으로
+	 * 비밀번호가 맞았는지 알 수 있다. 관리자 계정을 대상으로 한 실패는 감사 로그에 남긴다.
+	 *
+	 * @param acceptAdmin 관리자 계정을 받을지(웹 로그인)
 	 */
-	private Member authenticate(LoginRequest request, String clientIp, boolean adminApi) {
+	private Member authenticate(LoginRequest request, String clientIp, boolean acceptAdmin) {
 		String email = ContactFormats.loginEmail(request.email());
 		Member member = memberRepository.findByEmail(email).orElse(null);
 		boolean adminAccount = member != null && member.getRole().canAccessAdminApi();
@@ -228,7 +234,7 @@ public class AuthService {
 
 			// 이메일이 없는 경우와 비밀번호가 틀린 경우를 구분해서 알려주지 않고, 둘 다 실패 횟수를 센다.
 			if (member == null || member.getStatus() == MemberStatus.WITHDRAWN || !passwordMatches
-					|| adminAccount != adminApi) {
+					|| (adminAccount && !acceptAdmin)) {
 				loginAttemptLimiter.recordFailure(email);
 				throw new BusinessException(ErrorCode.LOGIN_FAILED);
 			}
@@ -239,9 +245,9 @@ public class AuthService {
 			}
 			return member;
 		} catch (BusinessException e) {
-			if (adminApi || adminAccount) {
+			if (adminAccount) {
 				recordAdminLogin(null, clientIp, email, e.getErrorCode().getStatus().value(),
-						adminApi ? ADMIN_LOGIN_FAILED : ADMIN_MEMBER_LOGIN_REJECTED);
+						acceptAdmin ? ADMIN_LOGIN_FAILED : ADMIN_MEMBER_LOGIN_REJECTED);
 			}
 			throw e;
 		}
@@ -276,12 +282,15 @@ public class AuthService {
 	}
 
 	/**
-	 * 관리자 로그인 1단계 결과. 둘 중 하나만 있다.
+	 * 웹 로그인 결과(#252). tokens와 mfaChallenge 중 하나만 있다.
 	 *
-	 * @param tokens       OTP를 요구하지 않아 바로 준 토큰
+	 * @param role         로그인한 계정의 권한
+	 * @param tokens       바로 준 토큰(OTP를 요구하면 null)
+	 * @param adminSession 관리자 세션인지(관리자 Refresh 쿠키를 준다)
 	 * @param mfaChallenge OTP를 요구할 때 OTP 확인용 1회용 토큰
 	 */
-	public record AdminLoginResult(AuthTokens tokens, AdminMfaService.Challenge mfaChallenge) {
+	public record WebLoginResult(MemberRole role, AuthTokens tokens, boolean adminSession,
+			AdminMfaService.Challenge mfaChallenge) {
 	}
 
 }

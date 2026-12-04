@@ -94,10 +94,12 @@ public class AdminMfaService {
 		this.clock = clock;
 	}
 
-	/** 비밀번호를 확인한 뒤 OTP를 요구할지. 설정으로 껐어도 OTP를 등록한 관리자에게는 요구한다. */
-	@Transactional(readOnly = true)
+	/**
+	 * 비밀번호를 확인한 뒤 OTP를 요구할지. 설정(ADMIN_MFA_REQUIRED)만 따른다. 지금은 보류(false, #252)라 OTP를 등록한
+	 * 관리자에게도 묻지 않고, 켜면 모든 관리자에게 묻는다(등록하지 않았으면 등록부터).
+	 */
 	public boolean isRequiredFor(Member admin) {
-		return properties.mfaRequired() || mfaRepository.findById(admin.getId()).map(AdminMfa::isEnabled).orElse(false);
+		return properties.mfaRequired();
 	}
 
 	/** 비밀번호를 확인한 관리자에게 OTP 확인용 1회용 토큰을 준다. 그 관리자의 이전 토큰은 지운다. */

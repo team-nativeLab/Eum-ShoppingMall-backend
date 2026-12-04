@@ -10,16 +10,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.shopping.domain.member.controller.AuthTokenResponder.Session;
-import com.example.shopping.domain.member.dto.AuthTokens;
 import com.example.shopping.domain.member.dto.request.AdminMfaTokenRequest;
 import com.example.shopping.domain.member.dto.request.AdminMfaVerifyRequest;
-import com.example.shopping.domain.member.dto.request.LoginRequest;
-import com.example.shopping.domain.member.dto.response.AdminLoginResponse;
 import com.example.shopping.domain.member.dto.response.AdminMfaSetupResponse;
 import com.example.shopping.domain.member.dto.response.LoginResponse;
 import com.example.shopping.domain.member.service.AdminMfaService;
 import com.example.shopping.domain.member.service.AuthService;
-import com.example.shopping.domain.member.service.AuthService.AdminLoginResult;
 import com.example.shopping.global.response.ApiResponse;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,7 +26,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * 관리자 세션은 회원 세션과 따로 둔다(#163). Refresh 쿠키(admin_refresh_token)는 이 경로로만 가고,
  * 재발급·로그아웃은 관리자 화면 주소(CORS_ADMIN_ORIGINS)에서 온 요청만 받는다(RefreshCookieOriginFilter).
- * 로그인은 비밀번호와 OTP 두 단계다(#164). 세션은 30분 동안 쓰지 않거나 로그인한 지 8시간이 지나면 끝난다.
+ * 관리자도 웹 로그인(POST /api/v1/auth/login)으로 들어오고(#252), OTP 두 번째 단계(#164)는 보류 중이다(ADMIN_MFA_REQUIRED).
+ * 세션은 30분 동안 쓰지 않거나 로그인한 지 8시간이 지나면 끝난다.
  */
 @Tag(name = "관리자 인증")
 @RestController
@@ -41,24 +38,6 @@ public class AdminAuthController {
 	private final AuthService authService;
 	private final AdminMfaService adminMfaService;
 	private final AuthTokenResponder responder;
-
-	/**
-	 * ADM-001 관리자 로그인 1단계(비밀번호). 권한이 ADMIN인 계정만 받는다.
-	 * OTP를 요구하면 쿠키 없이 mfaToken을 주고(mfaSetupRequired면 등록부터), 요구하지 않으면 토큰을 준다.
-	 */
-	@PostMapping("/login")
-	public ResponseEntity<ApiResponse<AdminLoginResponse>> login(@Valid @RequestBody LoginRequest request,
-			HttpServletRequest httpRequest) {
-		AdminLoginResult result = authService.adminLogin(request, httpRequest.getRemoteAddr());
-		if (result.mfaChallenge() != null) {
-			AdminMfaService.Challenge challenge = result.mfaChallenge();
-			return ResponseEntity.ok(ApiResponse.ok(AdminLoginResponse.mfa(challenge.mfaToken(),
-					challenge.expiresIn(), challenge.setupRequired())));
-		}
-		AuthTokens tokens = result.tokens();
-		return responder.withTokens(Session.ADMIN, tokens,
-				AdminLoginResponse.authenticated(tokens.accessToken(), tokens.expiresIn()));
-	}
 
 	/** OTP 앱에 등록할 비밀 키와 QR 주소. OTP를 아직 등록하지 않은 관리자만 받는다(이미 등록했으면 409). */
 	@PostMapping("/mfa/setup")
