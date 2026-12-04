@@ -146,6 +146,9 @@ public final class ApiPolicy {
 			"/api/v1/admin/suppliers",
 			"/api/v1/admin/quotes",
 			"/api/v1/admin/points",
+			// 취소·반품·교환 신청(#258)은 회수지(이름·연락처·주소)를 보여 준다.
+			"/api/v1/admin/claims",
+			"/api/v1/admin/claims/{claimId}",
 			"/api/v1/admin/audit-logs");
 
 	/** 로그인 없이 여는 운영 경로. API 문서는 켰을 때만 있다(API_DOCS_ENABLED). */
@@ -208,6 +211,8 @@ public final class ApiPolicy {
 			post("/api/v1/products/*/questions"),
 			post("/api/v1/orders"),
 			post("/api/v1/orders/*/cancel"),
+			// 취소·반품·교환 신청(#258)은 환불 계좌를 확인할 때 계좌인증 비용이 든다.
+			post("/api/v1/orders/*/claims"),
 			// 쿠폰 코드 등록(#256)은 코드를 바꿔 가며 넣어 보지 못하게 막는다.
 			post("/api/v1/me/coupons/redeem"),
 			// 환불 계좌 확인(#241)은 호출마다 계좌인증 비용이 든다.
