@@ -23,10 +23,12 @@ import com.example.shopping.domain.payment.entity.PaymentStatus;
  *                            EXPIRED(결제 기한 만료)
  * @param orderName           주문명(예: 안전모 외 2건)
  * @param itemAmount          상품 금액 합계(원)
- * @param discountAmount      할인 금액(원). 할인 기능이 없어 지금은 0
+ * @param discountAmount      쿠폰 할인 금액(원, #256). 쿠폰을 쓰지 않았으면 0
+ * @param pointsUsed          쓴 적립금(원, #256). 쓰지 않았으면 0
+ * @param memberCouponId      쓴 쿠폰(회원이 받은 쿠폰 ID, #256). 쓰지 않았으면 null
  * @param shippingFee         배송비(원)
  * @param remoteAreaFee       shippingFee에 들어 있는 제주·도서산간 추가 배송비(원, #254). 없으면 0
- * @param totalAmount         결제 금액(원) = itemAmount - discountAmount + shippingFee
+ * @param totalAmount         결제 금액(원) = itemAmount - discountAmount - pointsUsed + shippingFee
  * @param shippingAddress     배송지. 배송지 입력 전이면 null
  * @param courier             택배사. 발송 전이면 null
  * @param trackingNumber      송장번호. 발송 전이면 null
@@ -43,7 +45,8 @@ import com.example.shopping.domain.payment.entity.PaymentStatus;
  * @param refundAccountRequired 취소할 때 환불 계좌(refundAccount)를 보내야 하는지(#241). 가상계좌로 입금까지 끝난 주문이면 true
  */
 public record AdminOrderDetailResponse(Long id, String orderNo, Long memberId, OrderStatus status, String orderName,
-		long itemAmount, long discountAmount, long shippingFee, long remoteAreaFee, long totalAmount,
+		long itemAmount, long discountAmount, long pointsUsed, Long memberCouponId, long shippingFee,
+		long remoteAreaFee, long totalAmount,
 		AddressResponse shippingAddress,
 		String courier, String trackingNumber, List<ItemResponse> items, PaymentResponse payment,
 		LocalDateTime createdAt, LocalDateTime paidAt, String cancelReason, Long cancelledByMemberId,
@@ -81,14 +84,15 @@ public record AdminOrderDetailResponse(Long id, String orderNo, Long memberId, O
 	 * @param optionName  주문할 때의 옵션 이름
 	 * @param orderPrice  주문할 때의 단가(원)
 	 * @param quantity    수량
-	 * @param status      품목 상태. ORDERED(주문), CANCELED(취소), RETURNED(반품)
+	 * @param status      품목 상태. ORDERED(주문), CANCELED(취소), RETURNED(모두 반품)
+	 * @param returnedQuantity 반품을 완료한 수량(#258). 반품·교환을 신청할 때 이 품목 ID(id)와 남은 수량(quantity - returnedQuantity)을 쓴다.
 	 */
 	public record ItemResponse(Long id, Long skuId, String productName, String optionName, long orderPrice,
-			int quantity, OrderItemStatus status) {
+			int quantity, OrderItemStatus status, int returnedQuantity) {
 
 		static ItemResponse from(OrderItem item) {
 			return new ItemResponse(item.getId(), item.getSkuId(), item.getProductName(), item.getOptionName(),
-					item.getOrderPrice(), item.getQuantity(), item.getStatus());
+					item.getOrderPrice(), item.getQuantity(), item.getStatus(), item.getReturnedQuantity());
 		}
 	}
 
@@ -136,7 +140,8 @@ public record AdminOrderDetailResponse(Long id, String orderNo, Long memberId, O
 
 	public static AdminOrderDetailResponse of(Order order, Payment payment, List<StatusHistoryResponse> statusHistory) {
 		return new AdminOrderDetailResponse(order.getId(), order.getOrderNo(), order.getMemberId(), order.getStatus(),
-				order.getOrderName(), order.getItemAmount(), order.getDiscountAmount(), order.getShippingFee(),
+				order.getOrderName(), order.getItemAmount(), order.getDiscountAmount(), order.getPointsUsed(),
+				order.getMemberCouponId(), order.getShippingFee(),
 				order.getRemoteAreaFee(),
 				order.getTotalAmount(), AddressResponse.from(order.getShippingAddress()), order.getCourier(),
 				order.getTrackingNumber(), order.getItems().stream().map(ItemResponse::from).toList(),

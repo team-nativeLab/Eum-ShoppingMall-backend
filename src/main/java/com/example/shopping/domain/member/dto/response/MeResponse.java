@@ -6,7 +6,7 @@ import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberRole;
 
 /**
- * 내 정보. 포인트·적립금·쿠폰은 서버에 없다(화면에서 숨긴다).
+ * 내 정보
  *
  * @param id              회원 ID
  * @param email           이메일(로그인 식별자)
@@ -17,12 +17,14 @@ import com.example.shopping.domain.member.entity.MemberRole;
  *                        탈퇴할 때 비밀번호를 보내지 않는다.
  * @param joinedAt        가입 시각(#229)
  * @param marketingAgreed 지금 마케팅 정보 수신에 동의한 상태인지(#229). 바꾸려면 PUT /api/v1/me/marketing-consent
+ * @param pointBalance    지금 쓸 수 있는 적립금(원, #256). 내역은 GET /api/v1/me/points
  */
 public record MeResponse(Long id, String email, String name, String phone, MemberRole role, boolean hasPassword,
-		LocalDateTime joinedAt, boolean marketingAgreed) {
+		LocalDateTime joinedAt, boolean marketingAgreed, long pointBalance) {
 
 	public static MeResponse of(Member member, boolean marketingAgreed) {
 		return new MeResponse(member.getId(), member.getEmail(), member.getName(), member.getPhone(),
-				member.getRole(), member.hasPassword(), member.getCreatedAt(), marketingAgreed);
+				member.getRole(), member.hasPassword(), member.getCreatedAt(), marketingAgreed,
+				member.getPointBalance());
 	}
 }

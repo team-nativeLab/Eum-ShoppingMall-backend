@@ -1,5 +1,6 @@
 package com.example.shopping.domain.order.entity;
 
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -60,6 +61,11 @@ public class OrderItem {
 	@Column(nullable = false, length = 30)
 	private OrderItemStatus status = OrderItemStatus.ORDERED;
 
+	// 반품을 완료한 수량(#258). 모두 반품하면 상태가 RETURNED가 된다.
+	@ColumnDefault("0")
+	@Column(name = "returned_quantity", nullable = false)
+	private int returnedQuantity;
+
 	static OrderItem create(Order order, Long skuId, String productName, String optionName, long orderPrice,
 			int quantity) {
 		OrderItem item = new OrderItem();
@@ -70,5 +76,21 @@ public class OrderItem {
 		item.orderPrice = orderPrice;
 		item.quantity = quantity;
 		return item;
+	}
+
+	/** 아직 반품하지 않은 수량 */
+	public int returnableQuantity() {
+		return quantity - returnedQuantity;
+	}
+
+	/** 반품을 완료한 수량을 더한다(#258). 남은 수량보다 많으면 프로그래밍 오류다. */
+	public void markReturned(int returned) {
+		if (returned < 1 || returned > returnableQuantity()) {
+			throw new IllegalStateException("반품 수량이 남은 수량을 넘습니다: " + returned + " > " + returnableQuantity());
+		}
+		returnedQuantity += returned;
+		if (returnedQuantity == quantity) {
+			status = OrderItemStatus.RETURNED;
+		}
 	}
 }

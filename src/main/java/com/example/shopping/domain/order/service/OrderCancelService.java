@@ -182,6 +182,15 @@ public class OrderCancelService {
 	}
 
 	/**
+	 * 환불에 쓸 계좌를 확인한다(반품·취소 신청, #258). 가상계좌 결제가 아니면 계좌가 필요 없어 null이다.
+	 * 가상계좌인데 계좌가 없으면 400(REFUND_ACCOUNT_REQUIRED), 계좌인증을 켰고 예금주가 다르면 400이다.
+	 * 은행을 부를 수 있으므로 DB 트랜잭션 밖에서 부른다.
+	 */
+	public RefundAccount checkRefundAccount(Payment payment, RefundAccount refundAccount) {
+		return refundAccountFor(payment, refundAccount);
+	}
+
+	/**
 	 * 입금까지 끝난 가상계좌 결제는 환불 계좌가 있어야 취소된다(#241). 계좌인증을 켰으면 예금주를 먼저 확인하고,
 	 * 다른 결제 수단이면 보낸 계좌를 쓰지 않는다. 계좌인증은 화면 안내용 사전 확인이다. 토스가 결제 취소에서 계좌를 다시
 	 * 확인하므로, 은행 점검 시간처럼 계좌인증을 쓸 수 없으면 확인을 건너뛰고 취소를 요청한다.
@@ -222,7 +231,7 @@ public class OrderCancelService {
 	}
 
 	/** 토스가 환불 계좌 때문에 거절했으면 고객이 고칠 수 있게 알려 준다(#241). 나머지는 취소 실패다. */
-	private static ErrorCode refundAccountError(String pgCode) {
+	public static ErrorCode refundAccountError(String pgCode) {
 		if ("INVALID_REFUND_ACCOUNT_INFO".equals(pgCode)) {
 			return ErrorCode.REFUND_ACCOUNT_HOLDER_MISMATCH;
 		}
