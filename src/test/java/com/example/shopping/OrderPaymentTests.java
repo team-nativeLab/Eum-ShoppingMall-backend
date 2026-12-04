@@ -361,6 +361,31 @@ class OrderPaymentTests {
 	}
 
 	@Test
+	void 같은_멱등_키로_본문을_바꿔_다시_보내도_처음_주문을_그대로_돌려주고_키는_회원마다_따로_본다() throws Exception {
+		long helmetSku = insertProductWithSku("안전모", 30000, true, 5);
+		long vestSku = insertProductWithSku("안전 조끼", 20000, true, 5);
+		String body = postOrder(buyer, "retry-key", items(helmetSku, 1))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		String orderNo = JsonPath.read(body, "$.data.orderNo");
+		long amount = ((Number) JsonPath.read(body, "$.data.amount")).longValue();
+
+		// 품목과 수량이 달라도 새 주문을 만들지 않고 처음 주문(금액 포함)을 그대로 돌려준다(#265, 지금 동작).
+		postOrder(buyer, "retry-key", items(vestSku, 2))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.orderNo").value(orderNo))
+				.andExpect(jsonPath("$.data.amount").value(amount));
+		assertThat(stockOf(helmetSku)).isEqualTo(4);
+		assertThat(stockOf(vestSku)).isEqualTo(5);
+
+		// 다른 회원이 같은 키를 쓰면 그 회원의 주문이 새로 생긴다.
+		postOrder(other, "retry-key", items(vestSku, 2))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.orderNo").value(not(orderNo)));
+		assertThat(stockOf(vestSku)).isEqualTo(3);
+	}
+
+	@Test
 	void 재고가_모자라거나_판매하지_않거나_요청이_잘못되면_주문을_거절한다() throws Exception {
 		long scarceSku = insertProductWithSku("안전화", 50000, true, 1);
 		long hiddenProductSku = insertProductWithSku("비공개 장비", 50000, true, 5);

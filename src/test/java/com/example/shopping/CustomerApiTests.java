@@ -2,7 +2,9 @@ package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -252,7 +254,11 @@ class CustomerApiTests {
 		mockMvc.perform(get("/api/v1/cart").with(me))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.items[0].status").value("PRICE_HIDDEN"))
-				.andExpect(jsonPath("$.data.items[0].price").doesNotExist())
+				// 단가·금액은 키가 있고 값이 null이다(문서 타입도 null 허용, #265).
+				.andExpect(jsonPath("$.data.items[0]", hasKey("price")))
+				.andExpect(jsonPath("$.data.items[0].price").value(nullValue()))
+				.andExpect(jsonPath("$.data.items[0]", hasKey("amount")))
+				.andExpect(jsonPath("$.data.items[0].amount").value(nullValue()))
 				.andExpect(jsonPath("$.data.items[1].status").value("OUT_OF_STOCK"))
 				.andExpect(jsonPath("$.data.items[2].status").value("OUT_OF_STOCK"))
 				.andExpect(jsonPath("$.data.orderableCount").value(0))
