@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.example.shopping.domain.legal.dto.request.LegalDocumentRequest;
 import com.example.shopping.domain.legal.dto.response.LegalDocumentResponse;
 import com.example.shopping.domain.legal.service.AdminLegalDocumentService;
+import com.example.shopping.global.exception.ApiErrorCodes;
+import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.ApiResponse;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -49,6 +51,7 @@ public class AdminLegalDocumentController {
 	 * @param type 문서 종류(terms, privacy, guide, shipping)
 	 */
 	@PutMapping("/{type}")
+	@ApiErrorCodes({ ErrorCode.LEGAL_DOCUMENT_NOT_FOUND, ErrorCode.LEGAL_DOCUMENT_LOCKED, ErrorCode.CONCURRENT_UPDATE })
 	public ApiResponse<LegalDocumentResponse.Admin> save(@PathVariable String type,
 			@Valid @RequestBody LegalDocumentRequest request) {
 		return ApiResponse.ok(adminLegalDocumentService.save(type, request));

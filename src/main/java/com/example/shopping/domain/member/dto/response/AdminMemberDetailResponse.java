@@ -16,7 +16,7 @@ import com.example.shopping.domain.order.entity.OrderStatus;
  * @param email            이메일
  * @param name             이름
  * @param phone            연락처. 없으면 null
- * @param role             권한. USER(회원), ADMIN(관리자)
+ * @param role             권한. USER(회원), ADMIN(관리자), SUPER_ADMIN(최고 관리자)
  * @param status           상태. ACTIVE(정상), SUSPENDED(정지), WITHDRAWN(탈퇴)
  * @param createdAt        가입 시각
  * @param withdrawnAt      탈퇴 시각. 탈퇴하지 않았으면 null

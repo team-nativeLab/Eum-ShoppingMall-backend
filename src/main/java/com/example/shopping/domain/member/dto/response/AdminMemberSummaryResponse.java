@@ -12,7 +12,7 @@ import com.example.shopping.domain.member.entity.MemberStatus;
  * @param id        회원 ID
  * @param email     이메일
  * @param name      이름
- * @param role      권한. USER(회원), ADMIN(관리자)
+ * @param role      권한. USER(회원), ADMIN(관리자), SUPER_ADMIN(최고 관리자)
  * @param status    상태. ACTIVE(정상), SUSPENDED(정지), WITHDRAWN(탈퇴)
  * @param createdAt 가입 시각
  * @param withdrawnAt 탈퇴 시각(#231). 탈퇴하지 않았으면 null
