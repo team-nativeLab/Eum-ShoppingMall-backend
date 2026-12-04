@@ -136,6 +136,21 @@ public enum ErrorCode {
 	POINTS_EXCEED_ORDER(HttpStatus.BAD_REQUEST, "쿠폰 할인 후 상품 금액보다 많은 적립금을 쓸 수 없습니다."),
 	POINTS_ZERO_AMOUNT(HttpStatus.BAD_REQUEST, "0원은 지급하거나 차감할 수 없습니다."),
 
+	// 취소·반품·교환 신청(#258)
+	CLAIM_NOT_FOUND(HttpStatus.NOT_FOUND, "취소·반품·교환 신청을 찾을 수 없습니다."),
+	CLAIM_NOT_ALLOWED(HttpStatus.CONFLICT, "지금 주문 상태에서는 신청할 수 없습니다. 취소는 배송 전, 반품·교환은 배송중·배송완료 주문만 신청할 수 있습니다."),
+	CLAIM_IN_PROGRESS(HttpStatus.CONFLICT, "이 주문에 처리 중인 취소·반품·교환 신청이 있습니다. 처리가 끝난 뒤 다시 신청해 주세요."),
+	CLAIM_RETURN_INFO_REQUIRED(HttpStatus.BAD_REQUEST, "회수 방법과 회수지를 입력해 주세요."),
+	CLAIM_ITEMS_REQUIRED(HttpStatus.BAD_REQUEST, "신청할 상품과 수량을 선택해 주세요."),
+	CLAIM_ITEM_INVALID(HttpStatus.BAD_REQUEST, "신청 상품을 확인해 주세요. 이 주문의 상품만 신청할 수 있습니다."),
+	CLAIM_QUANTITY_EXCEEDED(HttpStatus.BAD_REQUEST, "신청 수량이 주문 수량(이미 반품한 수량 제외)보다 많습니다."),
+	CLAIM_PARTIAL_CANCEL_NOT_SUPPORTED(HttpStatus.BAD_REQUEST, "일부 상품만 취소할 수는 없습니다. 주문 전체를 취소하거나 받은 뒤 반품을 신청해 주세요."),
+	CLAIM_STATUS_CHANGE_NOT_ALLOWED(HttpStatus.CONFLICT, "지금 신청 상태에서는 바꿀 수 없습니다."),
+	CLAIM_COMPLETE_SEPARATELY(HttpStatus.BAD_REQUEST, "완료는 완료 처리(POST /api/v1/admin/claims/{claimId}/complete)로 해 주세요."),
+	CLAIM_REFUND_IN_PROGRESS(HttpStatus.CONFLICT, "환불을 처리하고 있는 신청입니다. 잠시 후 다시 확인해 주세요."),
+	CLAIM_REFUND_PENDING_CONFIRMATION(HttpStatus.ACCEPTED, "환불 결과를 확인 중입니다. 잠시 후 신청 상세에서 확인해 주세요."),
+	CLAIM_REFUND_FAILED(HttpStatus.BAD_GATEWAY, "환불에 실패했습니다. 잠시 후 다시 시도해 주세요."),
+
 	// 결제
 	PAYMENT_AMOUNT_MISMATCH(HttpStatus.BAD_REQUEST, "결제 금액이 일치하지 않습니다."),
 	PAYMENT_FAILED(HttpStatus.UNPROCESSABLE_CONTENT, "결제에 실패했습니다."),

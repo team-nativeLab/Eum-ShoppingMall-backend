@@ -7,5 +7,7 @@ public enum StatusHistoryTarget {
 	/** 1:1 문의(InquiryStatus) */
 	INQUIRY,
 	/** 상품 문의(ProductQuestionStatus) */
-	PRODUCT_QUESTION
+	PRODUCT_QUESTION,
+	/** 취소·반품·교환 신청(ClaimStatus, #258) */
+	CLAIM
 }
