@@ -101,6 +101,10 @@ class AmountCheckConstraintMySqlTests {
 				"ck_order_item_order_price", "ck_order_item_quantity",
 				"ck_payment_approved_amount", "ck_payment_balance_amount",
 				"ck_shipping_policy_shipping_fee", "ck_shipping_policy_free_shipping_threshold",
+				// 제주·도서산간 추가 배송비와 반품·교환 배송비(V45, #254)
+				"ck_shipping_policy_jeju_extra_fee", "ck_shipping_policy_island_extra_fee",
+				"ck_shipping_policy_return_shipping_fee", "ck_shipping_policy_exchange_shipping_fee",
+				"ck_orders_remote_area_fee",
 				// 리뷰 별점(1~5)과 상품의 리뷰 수·별점 합계(V28)
 				"ck_product_review_rating", "ck_product_review_count");
 	}

@@ -25,6 +25,7 @@ import com.example.shopping.domain.payment.entity.PaymentStatus;
  * @param itemAmount          상품 금액 합계(원)
  * @param discountAmount      할인 금액(원). 할인 기능이 없어 지금은 0
  * @param shippingFee         배송비(원)
+ * @param remoteAreaFee       shippingFee에 들어 있는 제주·도서산간 추가 배송비(원, #254). 없으면 0
  * @param totalAmount         결제 금액(원) = itemAmount - discountAmount + shippingFee
  * @param shippingAddress     배송지. 배송지 입력 전이면 null
  * @param courier             택배사. 발송 전이면 null
@@ -42,7 +43,8 @@ import com.example.shopping.domain.payment.entity.PaymentStatus;
  * @param refundAccountRequired 취소할 때 환불 계좌(refundAccount)를 보내야 하는지(#241). 가상계좌로 입금까지 끝난 주문이면 true
  */
 public record AdminOrderDetailResponse(Long id, String orderNo, Long memberId, OrderStatus status, String orderName,
-		long itemAmount, long discountAmount, long shippingFee, long totalAmount, AddressResponse shippingAddress,
+		long itemAmount, long discountAmount, long shippingFee, long remoteAreaFee, long totalAmount,
+		AddressResponse shippingAddress,
 		String courier, String trackingNumber, List<ItemResponse> items, PaymentResponse payment,
 		LocalDateTime createdAt, LocalDateTime paidAt, String cancelReason, Long cancelledByMemberId,
 		LocalDateTime cancelledAt, String adminMemo, List<StatusHistoryResponse> statusHistory,
@@ -135,6 +137,7 @@ public record AdminOrderDetailResponse(Long id, String orderNo, Long memberId, O
 	public static AdminOrderDetailResponse of(Order order, Payment payment, List<StatusHistoryResponse> statusHistory) {
 		return new AdminOrderDetailResponse(order.getId(), order.getOrderNo(), order.getMemberId(), order.getStatus(),
 				order.getOrderName(), order.getItemAmount(), order.getDiscountAmount(), order.getShippingFee(),
+				order.getRemoteAreaFee(),
 				order.getTotalAmount(), AddressResponse.from(order.getShippingAddress()), order.getCourier(),
 				order.getTrackingNumber(), order.getItems().stream().map(ItemResponse::from).toList(),
 				PaymentResponse.from(payment), order.getCreatedAt(), order.getPaidAt(), order.getCancelReason(),

@@ -86,6 +86,7 @@ public final class ApiPolicy {
 			"/api/v1/search/recommended-keywords",
 			"/api/v1/app/config",
 			"/api/v1/shipping-policy",
+			"/api/v1/shipping-policy/remote-area",
 			"/api/v1/checkout/options",
 			"/api/v1/refund-banks",
 			"/api/v1/contents/**",

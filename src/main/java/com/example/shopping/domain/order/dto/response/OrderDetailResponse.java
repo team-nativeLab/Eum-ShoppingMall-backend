@@ -22,6 +22,7 @@ import com.example.shopping.domain.payment.entity.PaymentStatus;
  * @param itemAmount      상품 금액 합계(원)
  * @param discountAmount  할인 금액(원). 할인 기능이 없어 지금은 0
  * @param shippingFee     배송비(원)
+ * @param remoteAreaFee   shippingFee에 들어 있는 제주·도서산간 추가 배송비(원, #254). 없으면 0
  * @param totalAmount     결제 금액(원) = itemAmount - discountAmount + shippingFee
  * @param shippingAddress 배송지
  * @param courier         택배사. 발송 전이면 null
@@ -41,6 +42,7 @@ public record OrderDetailResponse(
 		long itemAmount,
 		long discountAmount,
 		long shippingFee,
+		long remoteAreaFee,
 		long totalAmount,
 		AddressResponse shippingAddress,
 		String courier,
@@ -55,7 +57,8 @@ public record OrderDetailResponse(
 
 	public static OrderDetailResponse of(Order order, Payment payment) {
 		return new OrderDetailResponse(order.getOrderNo(), order.getStatus(), order.getOrderName(),
-				order.getItemAmount(), order.getDiscountAmount(), order.getShippingFee(), order.getTotalAmount(),
+				order.getItemAmount(), order.getDiscountAmount(), order.getShippingFee(), order.getRemoteAreaFee(),
+				order.getTotalAmount(),
 				AddressResponse.from(order.getShippingAddress()), order.getCourier(), order.getTrackingNumber(),
 				order.getItems().stream().map(ItemResponse::from).toList(), PaymentResponse.from(payment),
 				order.getCreatedAt(), order.getPaidAt(), order.getExpiresAt(),
