@@ -8,6 +8,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.util.StringUtils;
 
+import com.example.shopping.domain.claim.entity.ClaimStatus;
+import com.example.shopping.domain.claim.entity.ClaimType;
+import com.example.shopping.domain.claim.repository.OrderClaimRepository;
 import com.example.shopping.domain.history.entity.StatusHistoryTarget;
 import com.example.shopping.domain.history.service.StatusHistoryService;
 import com.example.shopping.domain.order.dto.response.AdminOrderDetailResponse;
@@ -45,6 +48,7 @@ public class AdminOrderService {
 	private final PaymentRepository paymentRepository;
 	private final OrderCancelService orderCancelService;
 	private final StatusHistoryService statusHistoryService;
+	private final OrderClaimRepository orderClaimRepository;
 
 	public PageResponse<AdminOrderSummaryResponse> search(OrderStatus status, Long memberId, String orderNo,
 			Pageable pageable) {
@@ -78,6 +82,11 @@ public class AdminOrderService {
 					throw new BusinessException(ErrorCode.INVALID_ORDER_STATUS);
 				}
 				requireInvoiceForShipping(order, request);
+				if (request.status() == OrderStatus.SHIPPED && orderClaimRepository.existsByOrderIdAndTypeAndStatusIn(
+						orderId, ClaimType.CANCEL, ClaimStatus.ACTIVE)) {
+					// 고객이 취소를 신청한 주문을 그대로 보내지 않게 신청을 먼저 처리(완료·거절)하게 한다(#258).
+					throw new BusinessException(ErrorCode.ORDER_CANCEL_CLAIM_PENDING);
+				}
 				order.changeStatus(request.status());
 				statusHistoryService.record(StatusHistoryTarget.ORDER, orderId, request.status(), "관리자 상태 변경");
 			}
