@@ -1,10 +1,7 @@
 package com.example.shopping.domain.product.service;
 
-<<<<<<< HEAD
-=======
 import java.util.HashSet;
 import java.util.List;
->>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 import java.util.Objects;
 import java.util.Set;
 
@@ -29,10 +26,7 @@ import com.example.shopping.domain.product.entity.ProductStatus;
 import com.example.shopping.domain.product.repository.CategoryRepository;
 import com.example.shopping.domain.product.repository.ProductRepository;
 import com.example.shopping.domain.product.repository.ProductSkuRepository;
-<<<<<<< HEAD
-=======
 import com.example.shopping.domain.product.repository.SupplierRepository;
->>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 import com.example.shopping.domain.upload.service.UploadService;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
@@ -52,11 +46,8 @@ public class AdminProductService {
 	private final CategoryRepository categoryRepository;
 	private final ProductReadCache readCache;
 	private final UploadService uploadService;
-<<<<<<< HEAD
-=======
 	private final SupplierRepository supplierRepository;
 	private final FeaturedProductListener featuredProductListener;
->>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 
 	/** 상태를 지정하지 않으면 삭제된 상품을 뺀 전체(판매중·품절·비공개)를 조회한다. */
 	public PageResponse<AdminProductSummaryResponse> search(ProductStatus status, Long categoryId, String keyword,
@@ -76,10 +67,7 @@ public class AdminProductService {
 	public AdminProductDetailResponse create(ProductCreateRequest request) {
 		ProductStatus status = request.status() == null ? ProductStatus.ON_SALE : requireManageable(request.status());
 		uploadService.requireUploadedImageUrl(request.imageUrl());
-<<<<<<< HEAD
-=======
 		requireUniqueProductCode(request.productCode(), null);
->>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 		boolean priceVisible = request.priceVisible() == null || request.priceVisible();
 		Product product = Product.create(findCategory(request.categoryId()), request.name().trim(),
 				request.description(), request.imageUrl(), request.basePrice(), request.listPrice(), priceVisible,
@@ -105,11 +93,8 @@ public class AdminProductService {
 	public AdminProductDetailResponse update(Long productId, ProductUpdateRequest request) {
 		Product product = find(productId);
 		ProductStatus status = request.status() == null ? null : requireManageable(request.status());
-<<<<<<< HEAD
-=======
 		// 엔티티를 바꾸기 전에 확인한다. 바꾼 뒤에 조회하면 바뀐 코드가 먼저 DB에 반영돼 유니크 키 위반이 난다.
 		requireUniqueProductCode(request.productCode(), productId);
->>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 		// 수정 화면이 기존 값을 그대로 다시 보내도 통과시킨다. 제한 전에 저장한 외부 주소일 수 있다.
 		if (!Objects.equals(request.imageUrl(), product.getImageUrl())) {
 			uploadService.requireUploadedImageUrl(request.imageUrl());

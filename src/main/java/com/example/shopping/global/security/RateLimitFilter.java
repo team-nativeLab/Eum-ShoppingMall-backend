@@ -28,37 +28,11 @@ import jakarta.servlet.http.HttpServletResponse;
  * 정상 동작 시 Redis 카운터를 공유하고, Redis 장애 시에는 각 인스턴스의 제한으로 요청을 완화한다(SharedCounter).
  */
 public class RateLimitFilter extends OncePerRequestFilter {
-<<<<<<< HEAD
-	private static final Logger log = LoggerFactory.getLogger(RateLimitFilter.class);
-	private static final DefaultRedisScript<Long> INCREMENT_SCRIPT = new DefaultRedisScript<>("""
-			local count = redis.call('INCR', KEYS[1])
-			if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
-			return count
-			""", Long.class);
-
-	// 보안 설정과 같은 방식으로 경로를 비교한다. *는 경로 한 칸(주문번호 등)을 뜻한다.
-	private static final List<Rule> RULES = List.of(
-			rule(HttpMethod.POST, "/api/v1/auth/login", "POST /api/v1/login"),
-			rule(HttpMethod.POST, "/api/v1/auth/signup"),
-			rule(HttpMethod.POST, "/api/v1/auth/refresh"),
-			rule(HttpMethod.POST, "/api/v1/admin/auth/login", "POST /api/v1/login"),
-			rule(HttpMethod.PATCH, "/api/v1/me/password"),
-			rule(HttpMethod.POST, "/api/v1/quotes"),
-			rule(HttpMethod.POST, "/api/v1/support/inquiries"),
-			rule(HttpMethod.POST, "/api/v1/orders"),
-			rule(HttpMethod.POST, "/api/v1/orders/*/cancel"),
-			rule(HttpMethod.POST, "/api/v1/payments/confirm"),
-			rule(HttpMethod.POST, "/api/v1/uploads"),
-			rule(HttpMethod.POST, "/api/v1/uploads/presigned-url"),
-			new Rule("GET /api/v1/products", PathPatternRequestMatcher.withDefaults()
-					.matcher(HttpMethod.GET, "/api/v1/products/**"), true));
-=======
 	// 어떤 API를 어떻게 제한할지는 ApiPolicy.RATE_LIMITS에 둔다. 보안 설정과 같은 방식으로 경로를 비교한다.
 	private static final List<Rule> RULES = ApiPolicy.RATE_LIMITS.stream()
 			.map(limit -> new Rule(limit.bucket(),
 					PathPatternRequestMatcher.withDefaults().matcher(limit.method(), limit.pattern()), limit.limit()))
 			.toList();
->>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 
 	private static final long WINDOW_MILLIS = 60_000;
 	private static final int MAX_TRACKED_KEYS = 100_000;
