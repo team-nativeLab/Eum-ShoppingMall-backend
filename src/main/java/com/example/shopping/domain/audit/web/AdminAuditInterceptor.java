@@ -81,12 +81,6 @@ public class AdminAuditInterceptor implements HandlerInterceptor {
 		}
 	}
 
-<<<<<<< HEAD
-	private boolean isAuditedPath(String path) {
-		// 이미지 업로드는 서버를 거치는 업로드와 직접 업로드의 완료 요청을 남긴다.
-		return path.startsWith("/api/v1/admin/") || "/api/v1/uploads".equals(path)
-				|| "/api/v1/uploads/complete".equals(path);
-=======
 	private static boolean isRecordedStatus(int status) {
 		return (status >= 200 && status < 300) || status == HttpServletResponse.SC_FORBIDDEN;
 	}
@@ -128,7 +122,6 @@ public class AdminAuditInterceptor implements HandlerInterceptor {
 	private String details(HttpServletRequest request) {
 		ContentCachingRequestWrapper cached = WebUtils.getNativeRequest(request, ContentCachingRequestWrapper.class);
 		return cached == null ? null : AuditDetails.fromJsonBody(cached.getContentAsByteArray());
->>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 	}
 
 	private Long authenticatedMemberId() {

@@ -16,14 +16,6 @@ import com.example.shopping.domain.product.entity.ProductStatus;
 import com.example.shopping.domain.upload.service.ImageReferences;
 
 public interface ProductRepository extends JpaRepository<Product, Long>, ProductSearchRepository, ImageReferences {
-<<<<<<< HEAD
-
-	/** 참조 없는 이미지 정리용. 삭제 처리된 상품도 행이 남아 있으므로 그 이미지도 지우지 않는다. */
-	@Override
-	@Query("select distinct p.imageUrl from Product p where p.imageUrl is not null")
-	List<String> findAllImageUrls();
-=======
->>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 
 	/** 참조 없는 이미지 정리용(대표 이미지와 상세 갤러리). 삭제 처리된 상품도 행이 남아 있으므로 그 이미지도 지우지 않는다. */
 	@Override

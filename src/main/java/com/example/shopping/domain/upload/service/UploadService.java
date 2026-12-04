@@ -90,23 +90,16 @@ public class UploadService {
 	 * 외부 주소를 막아 두면 이미지가 사라지거나 바뀌는 일이 없고, 참조 없는 이미지 정리가 우리 파일만 다루면 된다.
 	 */
 	public void requireUploadedImageUrl(String url) {
-<<<<<<< HEAD
-		if (StringUtils.hasText(url) && !fileStorage.isStoredUrl(url)) {
-=======
 		if (StringUtils.hasText(url) && !isUploadedImageUrl(url)) {
->>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 			throw new BusinessException(ErrorCode.INVALID_IMAGE_URL);
 		}
 	}
 
-<<<<<<< HEAD
-=======
 	/** 업로드 API가 돌려준 주소인지 */
 	public boolean isUploadedImageUrl(String url) {
 		return fileStorage.isStoredUrl(url);
 	}
 
->>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 	private PresignedUploadStorage presignedStorage() {
 		PresignedUploadStorage storage = presignedUploadStorage.getIfAvailable();
 		if (storage == null) {

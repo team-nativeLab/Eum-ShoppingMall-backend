@@ -80,26 +80,12 @@ public class SecurityConfig {
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				// 경로별 공개 여부는 ApiPolicy 한 곳에 둔다. 표에 없는 API는 로그인한 회원만 부를 수 있다.
 				.authorizeHttpRequests(auth -> auth
-<<<<<<< HEAD
-						.requestMatchers(PUBLIC_AUTH).permitAll()
-						.requestMatchers("/error").permitAll()
-						.requestMatchers(HttpMethod.GET, PUBLIC_GET).permitAll()
-						// 견적 문의·1:1 문의 접수는 비회원도 가능하다. 같은 경로의 GET(내 내역 조회)은 로그인이 필요하다.
-						.requestMatchers(HttpMethod.POST, "/api/v1/quotes", "/api/v1/support/inquiries",
-								"/api/v1/payments/webhook").permitAll()
-						.requestMatchers(API_DOCS).permitAll()
-						.requestMatchers("/actuator/health/**").permitAll()
-						// 헬스 체크 외의 운영 엔드포인트는 켜더라도 관리자만 볼 수 있다.
-						.requestMatchers("/api/v1/admin/**", "/api/v1/uploads", "/api/v1/uploads/**", "/actuator/**")
-								.hasRole("ADMIN")
-=======
 						.requestMatchers(paths(ApiPolicy.PUBLIC_AUTH)).permitAll()
 						.requestMatchers(HttpMethod.GET, paths(ApiPolicy.PUBLIC_GET)).permitAll()
 						.requestMatchers(HttpMethod.POST, paths(ApiPolicy.PUBLIC_POST)).permitAll()
 						.requestMatchers(paths(ApiPolicy.PUBLIC_OPERATIONS)).permitAll()
 						.requestMatchers(paths(ApiPolicy.ADMIN_API)).hasRole("ADMIN") //admin API는 admin만 접근 가능
 						.requestMatchers(paths(ApiPolicy.ADMIN_OPERATIONS)).hasRole("ADMIN")
->>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 						.anyRequest().authenticated())
 				// Authorization: Bearer 헤더의 Access 토큰을 검증해 로그인 회원으로 인증한다.
 				.oauth2ResourceServer(oauth2 -> oauth2
