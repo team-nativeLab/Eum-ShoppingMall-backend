@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,6 +30,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.shopping.global.exception.ErrorCode;
 import com.jayway.jsonpath.JsonPath;
 
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -112,11 +114,11 @@ class OpenApiDocsTests {
 						not(hasKey("data"))))
 				.andExpect(jsonPath("$.paths['/api/v1/me'].get.responses['401'].content['application/json'].example",
 						not(hasKey("errors"))))
-				.andExpect(jsonPath(
-						"$.paths['/api/v1/auth/login'].post.responses['400'].content['application/json'].example.errors[0].field")
-						.value("email"))
-				// 토큰을 읽지 않는 로그인은 401 대신 입력 오류(400)와 요청 제한(429, Retry-After)
-				.andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['401']").doesNotExist())
+				.andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['400'].content['application/json']"
+						+ ".examples['INVALID_INPUT'].value.errors[0].field").value("email"))
+				// 토큰을 읽지 않는 로그인은 토큰 401(UNAUTHORIZED) 대신 로그인 실패 401(LOGIN_FAILED, #265)과 요청 제한(429, Retry-After)
+				.andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['401'].content['application/json'].examples",
+						not(hasKey("UNAUTHORIZED"))))
 				.andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['400']").exists())
 				.andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['429'].headers['Retry-After']").exists())
 				// 대상 ID가 있는 경로는 404
@@ -126,7 +128,152 @@ class OpenApiDocsTests {
 		mockMvc.perform(get("/v3/api-docs/admin"))
 				.andExpect(jsonPath("$.paths['/api/v1/admin/products'].get.responses['403'].content['application/json'].example.code")
 						.value("FORBIDDEN"))
-				.andExpect(jsonPath("$.paths['/api/v1/admin/auth/refresh'].post.responses['403']").doesNotExist());
+				// 관리자 재발급은 관리자 권한 403이 아니라, 관리자 화면 주소가 아닌 Origin을 막는 403이다(#265).
+				.andExpect(jsonPath("$.paths['/api/v1/admin/auth/refresh'].post.responses['403'].description",
+						not(containsString("관리자 권한"))));
+	}
+
+	/**
+	 * @ApiErrorCodes로 적은 코드는 실제로 보내는 상태코드(ErrorCode)의 실패 응답에 코드별 예시로 있다(#265).
+	 * 모든 실패 응답 예시는 코드와 상태코드·안내 문구가 ErrorCode와 같고, 실제 실패 응답처럼 data가 없다.
+	 */
+	@Test
+	@SuppressWarnings("unchecked")
+	void 실패_응답_예시의_코드는_그_상태코드와_안내_문구가_실제_오류_코드와_같다() throws Exception {
+		List<String> wrong = new ArrayList<>();
+		for (String group : GROUPS) {
+			String json = mockMvc.perform(get("/v3/api-docs/{group}", group)).andReturn().getResponse()
+					.getContentAsString(StandardCharsets.UTF_8);
+			Map<String, Map<String, Map<String, Object>>> paths = JsonPath.read(json, "$.paths");
+			paths.forEach((path, item) -> item.forEach((method, operation) -> {
+				String api = group + " " + method.toUpperCase() + " " + path;
+				if (operation.keySet().stream().anyMatch(key -> key.startsWith("x-"))) {
+					wrong.add(api + ": 확장 필드가 문서에 남음");
+				}
+				((Map<String, Map<String, Object>>) operation.get("responses")).forEach((status, response) -> {
+					Map<String, Object> media = response.get("content") == null ? null
+							: ((Map<String, Map<String, Object>>) response.get("content")).get("application/json");
+					if (Integer.parseInt(status) < 400 || media == null) {
+						return;
+					}
+					if (media.containsKey("example") && media.containsKey("examples")) {
+						wrong.add(api + " " + status + ": example과 examples가 함께 있음");
+					}
+					Map<String, Object> values = new LinkedHashMap<>();
+					if (media.get("examples") instanceof Map<?, ?> examples) {
+						examples.forEach((name, example) -> values.put((String) name, ((Map<String, Object>) example).get("value")));
+					} else {
+						values.put("", media.get("example"));
+					}
+					values.forEach((name, example) -> {
+						if (!(example instanceof Map<?, ?> value)) {
+							wrong.add(api + " " + status + ": 예시 없음");
+							return;
+						}
+						ErrorCode code = ErrorCode.valueOf((String) value.get("code"));
+						if ((!name.isEmpty() && !name.equals(code.name()))
+								|| code.getStatus().value() != Integer.parseInt(status)
+								|| !code.getMessage().equals(value.get("message")) || value.containsKey("data")) {
+							wrong.add(api + " " + status + ": " + name + " " + value);
+						}
+					});
+				});
+			}));
+		}
+		assertThat(wrong).isEmpty();
+	}
+
+	/** 프론트가 점검한 API(장바구니·주문, 관리자 인증, 업로드·약관, 소셜 연결·비밀번호)의 실제 오류 코드가 문서에 있다(#265). */
+	@Test
+	void 주문_로그인_관리자_인증_업로드_소셜_연결의_실제_오류_코드가_문서에_있다() throws Exception {
+		Map<String, Object> web = docs("web");
+		Map<String, Object> admin = docs("admin");
+
+		assertThat(errorCodes(web, "post", "/api/v1/orders")).containsAllEntriesOf(Map.of(
+				"403", List.of("ACCOUNT_SUSPENDED"),
+				"404", List.of("SKU_NOT_FOUND", "COUPON_NOT_FOUND"),
+				"409", List.of("PRICE_HIDDEN_PRODUCT", "PRODUCT_NOT_ON_SALE", "OUT_OF_STOCK", "ORDER_AMOUNT_INVALID",
+						"COUPON_NOT_APPLICABLE", "COUPON_MINIMUM_ORDER_NOT_MET", "POINTS_INSUFFICIENT", "CONCURRENT_UPDATE"),
+				"400", List.of("INVALID_INPUT", "POINTS_EXCEED_ORDER", "ORDER_PAYMENT_AMOUNT_TOO_SMALL",
+						"ORDER_AMOUNT_TOO_LARGE")));
+		// 미리 계산은 회원 상태를 보지 않고 주문을 만들지 않는다(403·동시 주문 충돌 없음).
+		Map<String, List<String>> preview = errorCodes(web, "post", "/api/v1/orders/preview");
+		assertThat(preview).doesNotContainKey("403").containsEntry("404", List.of("SKU_NOT_FOUND", "COUPON_NOT_FOUND"));
+		assertThat(preview.get("409")).contains("COUPON_NOT_APPLICABLE", "POINTS_INSUFFICIENT")
+				.doesNotContain("CONCURRENT_UPDATE");
+		assertThat(errorCodes(web, "post", "/api/v1/cart/items"))
+				.containsEntry("404", List.of("PRODUCT_NOT_FOUND"))
+				.containsEntry("409", List.of("OUT_OF_STOCK"));
+		// 경로 변수로 짐작한 404(NOT_FOUND) 대신 실제 코드
+		assertThat(errorCodes(web, "delete", "/api/v1/cart/items/{skuId}"))
+				.containsEntry("404", List.of("CART_ITEM_NOT_FOUND"));
+
+		assertThat(errorCodes(web, "post", "/api/v1/auth/login")).containsAllEntriesOf(Map.of(
+				"400", List.of("INVALID_INPUT", "CAPTCHA_REQUIRED", "CAPTCHA_INVALID"),
+				"401", List.of("LOGIN_FAILED"),
+				"403", List.of("ACCOUNT_SUSPENDED"),
+				"429", List.of("TOO_MANY_REQUESTS", "LOGIN_LOCKED"),
+				"503", List.of("CAPTCHA_UNAVAILABLE")));
+		assertThat(errorCodes(admin, "post", "/api/v1/admin/auth/mfa/setup")).containsAllEntriesOf(Map.of(
+				"401", List.of("ADMIN_MFA_TOKEN_INVALID"),
+				"409", List.of("ADMIN_MFA_ALREADY_ENABLED")));
+		assertThat(errorCodes(admin, "post", "/api/v1/admin/auth/mfa/verify")).containsAllEntriesOf(Map.of(
+				"400", List.of("INVALID_INPUT", "ADMIN_MFA_SETUP_REQUIRED"),
+				"401", List.of("ADMIN_MFA_TOKEN_INVALID", "ADMIN_MFA_CODE_INVALID"),
+				"429", List.of("TOO_MANY_REQUESTS", "ADMIN_MFA_LOCKED")));
+		assertThat(errorCodes(admin, "post", "/api/v1/admin/auth/refresh")).containsAllEntriesOf(Map.of(
+				"401", List.of("UNAUTHORIZED"),
+				"403", List.of("FORBIDDEN")));
+		assertThat(errorCodes(admin, "post", "/api/v1/admin/auth/logout")).containsEntry("403", List.of("FORBIDDEN"))
+				.doesNotContainKey("401");
+
+		assertThat(errorCodes(admin, "post", "/api/v1/uploads")).containsAllEntriesOf(Map.of(
+				"400", List.of("INVALID_INPUT", "INVALID_FILE"),
+				"413", List.of("FILE_TOO_LARGE"),
+				"503", List.of("UPLOAD_FAILED")));
+		assertThat(errorCodes(admin, "post", "/api/v1/uploads/complete")).containsAllEntriesOf(Map.of(
+				"404", List.of("UPLOAD_NOT_FOUND"),
+				"501", List.of("PRESIGNED_UPLOAD_NOT_SUPPORTED")));
+		assertThat(errorCodes(admin, "put", "/api/v1/admin/legal-documents/{type}")).containsAllEntriesOf(Map.of(
+				"404", List.of("LEGAL_DOCUMENT_NOT_FOUND"),
+				"409", List.of("LEGAL_DOCUMENT_LOCKED", "CONCURRENT_UPDATE")));
+
+		// 소셜 연결은 404를 보내지 않는다(없는 제공자는 400 SOCIAL_PROVIDER_NOT_SUPPORTED).
+		assertThat(errorCodes(web, "post", "/api/v1/me/social-accounts/{provider}")).doesNotContainKey("404")
+				.containsAllEntriesOf(Map.of(
+						"403", List.of("FORBIDDEN"),
+						"409", List.of("SOCIAL_ACCOUNT_IN_USE", "SOCIAL_ALREADY_LINKED"),
+						"503", List.of("SOCIAL_LOGIN_NOT_CONFIGURED", "SOCIAL_PROVIDER_UNAVAILABLE")));
+		assertThat(errorCodes(web, "delete", "/api/v1/me/social-accounts/{provider}")).containsAllEntriesOf(Map.of(
+				"404", List.of("SOCIAL_ACCOUNT_NOT_LINKED"),
+				"409", List.of("SOCIAL_UNLINK_NOT_ALLOWED")));
+		assertThat(errorCodes(web, "patch", "/api/v1/me/password")).containsEntry("400",
+				List.of("INVALID_INPUT", "PASSWORD_NOT_SET", "CURRENT_PASSWORD_MISMATCH", "PASSWORD_NOT_CHANGED"));
+		// 적은 코드로 늘어난 응답도 상태코드 순서다.
+		assertThat(errorCodes(web, "post", "/api/v1/orders").keySet())
+				.containsExactly("400", "401", "403", "404", "409", "429");
+	}
+
+	/** 이미지 업로드는 multipart/form-data의 file 하나를 받는다. 요청 본문이 문서에 없으면 생성한 클라이언트가 파일을 보내지 못한다(#265). */
+	@Test
+	void 이미지_업로드_요청_본문은_multipart의_file_하나다() throws Exception {
+		mockMvc.perform(get("/v3/api-docs/admin"))
+				.andExpect(jsonPath("$.paths['/api/v1/uploads'].post.requestBody.content['multipart/form-data']"
+						+ ".schema.properties.file.format").value("binary"))
+				.andExpect(jsonPath("$.paths['/api/v1/uploads'].post.requestBody.content['multipart/form-data']"
+						+ ".schema.required", containsInAnyOrder("file")));
+	}
+
+	/** 장바구니 품목의 단가·금액은 금액 미표시 상품이면 null이다. 문서 타입도 null을 허용해야 생성한 타입이 실제 응답과 맞다(#265). */
+	@Test
+	@SuppressWarnings("unchecked")
+	void 장바구니_품목의_단가와_금액은_null을_허용한다() throws Exception {
+		String json = mockMvc.perform(get("/v3/api-docs/web")).andReturn().getResponse()
+				.getContentAsString(StandardCharsets.UTF_8);
+		Map<String, Map<String, Object>> item = JsonPath.read(json, "$.components.schemas.CartItemResponse.properties");
+		assertThat(allowsNull(item.get("price"))).isTrue();
+		assertThat(allowsNull(item.get("amount"))).isTrue();
+		assertThat(allowsNull(item.get("quantity"))).isFalse();
 	}
 
 	/** 새 API를 추가하면 컨트롤러에 @Tag(한국어 이름)와 클래스 Javadoc(태그 설명)을 달고 메서드에 Javadoc을 적는다. */
@@ -412,6 +559,31 @@ class OpenApiDocsTests {
 
 	private static boolean isNullType(Object type) {
 		return "null".equals(type) || (type instanceof List<?> types && types.contains("null"));
+	}
+
+	private Map<String, Object> docs(String group) throws Exception {
+		String json = mockMvc.perform(get("/v3/api-docs/{group}", group)).andReturn().getResponse()
+				.getContentAsString(StandardCharsets.UTF_8);
+		return JsonPath.read(json, "$");
+	}
+
+	/** API의 실패 응답별 오류 코드. 예시가 여럿이면 적힌 순서대로, 하나면 그 코드 하나 */
+	@SuppressWarnings("unchecked")
+	private static Map<String, List<String>> errorCodes(Map<String, Object> docs, String method, String path) {
+		Map<String, Object> operation = (Map<String, Object>) ((Map<String, Map<String, Object>>) docs.get("paths"))
+				.get(path).get(method);
+		Map<String, List<String>> codes = new LinkedHashMap<>();
+		((Map<String, Map<String, Object>>) operation.get("responses")).forEach((status, response) -> {
+			if (Integer.parseInt(status) < 400) {
+				return;
+			}
+			Map<String, Object> media = ((Map<String, Map<String, Object>>) response.get("content"))
+					.get("application/json");
+			codes.put(status, media.containsKey("examples")
+					? List.copyOf(((Map<String, Object>) media.get("examples")).keySet())
+					: List.of((String) ((Map<String, Object>) media.get("example")).get("code")));
+		});
+		return codes;
 	}
 
 	@SuppressWarnings("unchecked")
