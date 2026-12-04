@@ -16,19 +16,18 @@ import org.springframework.web.util.pattern.PathPatternParser;
  */
 public final class ApiPolicy {
 
-	public static final String ADMIN_LOGIN = "/api/v1/admin/auth/login";
 	public static final String ADMIN_REFRESH = "/api/v1/admin/auth/refresh";
 	public static final String ADMIN_LOGOUT = "/api/v1/admin/auth/logout";
 	public static final String ADMIN_MFA_SETUP = "/api/v1/admin/auth/mfa/setup";
 	public static final String ADMIN_MFA_VERIFY = "/api/v1/admin/auth/mfa/verify";
 
 	/**
-	 * 관리자 로그인(비밀번호·OTP 두 단계, #164)·재발급·로그아웃. 관리자 세션은 회원 세션과 쿠키·경로를 나눠
-	 * 고객 사이트에서 쓸 수 없게 한다(#163). /admin 아래에 있지만 로그인 없이 부른다.
+	 * 관리자 OTP(보류 중, #164·#252)·재발급·로그아웃. 관리자도 웹 로그인(/api/v1/auth/login)으로 들어오고(#252), 관리자 세션은
+	 * 회원 세션과 쿠키·경로를 나눠 고객 사이트에서 쓸 수 없게 한다(#163). /admin 아래에 있지만 로그인 없이 부른다.
 	 * 로그인 단계별 성공·실패는 AuthService가 감사 로그에 따로 남긴다.
 	 */
-	public static final List<String> ADMIN_AUTH = List.of(ADMIN_LOGIN, ADMIN_MFA_SETUP, ADMIN_MFA_VERIFY,
-			ADMIN_REFRESH, ADMIN_LOGOUT);
+	public static final List<String> ADMIN_AUTH = List.of(ADMIN_MFA_SETUP, ADMIN_MFA_VERIFY, ADMIN_REFRESH,
+			ADMIN_LOGOUT);
 
 	public static final String APP_LOGIN = "/api/v1/app/auth/login";
 	public static final String APP_REFRESH = "/api/v1/app/auth/refresh";
@@ -70,7 +69,6 @@ public final class ApiPolicy {
 			APP_LOGOUT,
 			APP_SOCIAL_LOGIN,
 			APP_SOCIAL_SIGNUP,
-			ADMIN_LOGIN,
 			ADMIN_MFA_SETUP,
 			ADMIN_MFA_VERIFY,
 			ADMIN_REFRESH,
@@ -118,11 +116,10 @@ public final class ApiPolicy {
 			"/api/v1/uploads/**");
 
 	/**
-	 * 관리자 API의 변경 요청 중 감사 로그에 남기지 않는 것. 관리자 로그인은 AuthService가 성공·실패를 따로 남기고(본문에 비밀번호가 있다),
+	 * 관리자 API의 변경 요청 중 감사 로그에 남기지 않는 것. 관리자 로그인·OTP는 AuthService가 성공·실패를 따로 남기고,
 	 * 재발급·로그아웃은 로그인 상태만 바꾼다. 직접 업로드 주소 발급은 아무것도 바꾸지 않는다(업로드 완료 요청을 남긴다).
 	 */
 	public static final List<String> AUDIT_EXCLUDED = List.of(
-			ADMIN_LOGIN,
 			ADMIN_MFA_SETUP,
 			ADMIN_MFA_VERIFY,
 			ADMIN_REFRESH,
@@ -173,10 +170,9 @@ public final class ApiPolicy {
 	 * - 주문·결제·취소: 호출마다 PG사 API나 재고 변경이 따라오므로 반복 호출로 PG 호출 한도를 소진시키지 못하게 한다.
 	 */
 	public static final List<RateLimit> RATE_LIMITS = List.of(
-			// 회원(웹·앱)·관리자 로그인은 한 묶음으로 세어 경로를 바꿔 한도를 피하지 못하게 한다.
+			// 웹(회원·관리자, #252)·앱 로그인은 한 묶음으로 세어 경로를 바꿔 한도를 피하지 못하게 한다.
 			new RateLimit(HttpMethod.POST, "/api/v1/auth/login", "POST /api/v1/login", Limit.DEFAULT),
 			new RateLimit(HttpMethod.POST, APP_LOGIN, "POST /api/v1/login", Limit.DEFAULT),
-			new RateLimit(HttpMethod.POST, ADMIN_LOGIN, "POST /api/v1/login", Limit.DEFAULT),
 			// 카카오·구글 로그인(#225)도 같은 묶음으로 센다. 가입은 이메일 가입과 같은 묶음이다.
 			new RateLimit(HttpMethod.POST, SOCIAL_LOGIN, "POST /api/v1/login", Limit.DEFAULT),
 			new RateLimit(HttpMethod.POST, APP_SOCIAL_LOGIN, "POST /api/v1/login", Limit.DEFAULT),

@@ -140,9 +140,9 @@ class EmailCollationMySqlTests {
 		return "á" + email.substring(1);
 	}
 
-	/** 관리자 계정은 관리자 로그인으로만 들어온다(#163). */
+	/** 관리자도 웹 로그인으로 들어온다(#252). */
 	private ResultActions login(String email, String password) throws Exception {
-		return mockMvc.perform(post("/api/v1/admin/auth/login").contentType(MediaType.APPLICATION_JSON)
+		return mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password)));
 	}
 }

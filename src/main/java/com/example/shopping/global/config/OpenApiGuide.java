@@ -154,7 +154,8 @@ final class OpenApiGuide {
 			### 화면별 API 목록 (관리자)
 			관리자 API는 모두 여기 있습니다. 메뉴에 맞는 API가 안 보이면 없다고 판단하기 전에 맨 아래 "서버에 없는 기능"을 확인합니다.
 
-			- **로그인·세션:** 로그인 `POST /api/v1/admin/auth/login`, OTP 등록 `POST /api/v1/admin/auth/mfa/setup`, \
+			- **로그인·세션:** 로그인은 웹 로그인 `POST /api/v1/auth/login`(웹 API 문서, #252). OTP(보류 중) 등록 \
+			`POST /api/v1/admin/auth/mfa/setup`, \
 			OTP 확인 `POST /api/v1/admin/auth/mfa/verify`, 재발급 `POST /api/v1/admin/auth/refresh`, \
 			로그아웃 `POST /api/v1/admin/auth/logout`, 새로 고침 뒤 관리자 정보 복원 `GET /api/v1/admin/me`
 			- **대시보드:** `GET /api/v1/admin/dashboard`
@@ -211,7 +212,7 @@ final class OpenApiGuide {
 
 			### 화면 연동 안내 (관리자)
 			#### 로그인
-			- 관리자는 위의 관리자 로그인만 씁니다. 고객 로그인(`/api/v1/auth/login`)과 카카오·구글 로그인은 관리자 계정을 받지 않습니다.
+			- 관리자도 웹 로그인(`POST /api/v1/auth/login`)을 씁니다. 앱 로그인과 카카오·구글 로그인은 관리자 계정을 받지 않습니다.
 			- 화면을 새로 고치면 `POST /api/v1/admin/auth/refresh`로 토큰을 받고 `GET /api/v1/admin/me`로 관리자 정보\
 			(`id`, `email`, `name`, `role`: `ADMIN`·`SUPER_ADMIN`, `status`)를 복원합니다.
 
@@ -283,6 +284,8 @@ final class OpenApiGuide {
 			3. Access 토큰이 만료되면 `POST /api/v1/auth/refresh`로 다시 받습니다. 쿠키는 브라우저가 실어 보내고 Refresh 토큰도 \
 			새것으로 바뀝니다. 재발급·로그아웃은 `CORS_ALLOWED_ORIGINS`에 있는 화면 주소에서 온 요청만 받습니다.
 			4. 로그아웃은 `POST /api/v1/auth/logout`(쿠키와 Authorization 헤더)입니다.
+			관리자 계정도 이 로그인을 씁니다(#252). 응답 `role`이 `ADMIN`·`SUPER_ADMIN`이면 관리자 화면으로 보냅니다. 관리자는 Refresh 토큰을 \
+			관리자 쿠키 `admin_refresh_token`으로 받고, 재발급·로그아웃은 `/api/v1/admin/auth/refresh`·`/api/v1/admin/auth/logout`입니다.
 			5. 카카오·구글 로그인: 카카오·구글 로그인 화면에서 돌아온 콜백(예: `/auth/callback/kakao`)에서 받은 `code`를 \
 			`redirectUri`와 함께 `POST /api/v1/auth/social/{provider}/login`에 보냅니다(`redirectUri`는 서버에 등록한 주소만). \
 			처음 온 사람은 `signupRequired: true`와 `signupToken`을 받고 `POST /api/v1/auth/social/signup`으로 가입을 끝냅니다.
@@ -313,8 +316,9 @@ final class OpenApiGuide {
 			관리자 화면(Vite)이 쓰는 API입니다. 오른쪽 위 목록에서 웹·앱·관리자 API를 고릅니다. 화면별로 쓰는 API는 아래 "화면별 API 목록"에 모두 있습니다.
 
 			### 로그인 (관리자)
-			1. `POST /api/v1/admin/auth/login`(비밀번호)으로 로그인합니다. OTP를 쓰면 `mfaToken`을 받고, \
-			`POST /api/v1/admin/auth/mfa/verify`(OTP를 처음 등록하면 `/mfa/setup`부터)로 토큰을 받습니다.
+			1. 관리자도 웹 로그인 `POST /api/v1/auth/login`(웹 API 문서)으로 들어옵니다(#252). 응답 `role`이 `ADMIN`·`SUPER_ADMIN`이면 \
+			관리자 화면으로 보냅니다. 관리자 OTP는 보류 중이라 비밀번호만으로 토큰을 받습니다. OTP를 켜면(`ADMIN_MFA_REQUIRED=true`) \
+			응답이 `mfaRequired: true`와 `mfaToken`이고 `POST /api/v1/admin/auth/mfa/verify`(처음이면 `/mfa/setup`부터)로 토큰을 받습니다.
 			2. `data.accessToken`을 **Authorize**에 넣습니다. Refresh 토큰은 HttpOnly 쿠키 `admin_refresh_token`\
 			(Path=/api/v1/admin/auth)이고, 재발급·로그아웃은 `CORS_ADMIN_ORIGINS`의 관리자 화면 주소에서 온 요청만 받습니다.
 			3. 관리자 세션은 30분 동안 쓰지 않거나 로그인한 지 8시간이 지나면 끝납니다.

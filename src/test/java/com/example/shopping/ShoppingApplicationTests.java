@@ -144,10 +144,11 @@ class ShoppingApplicationTests {
 	}
 
 	@Test
-	void 관리자_로그인은_로그인_없이_호출할_수_있다() throws Exception {
-		// 빈 요청이라 400이지만, 401이 아니라는 것은 로그인 없이 컨트롤러까지 도달했다는 뜻이다.
-		mockMvc.perform(post("/api/v1/admin/auth/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
-				.andExpect(status().isBadRequest());
+	void 관리자_재발급은_로그인_없이_호출할_수_있다() throws Exception {
+		// 쿠키가 없어 401이지만 403(관리자 권한 없음)이 아니라는 것은 로그인 없이 컨트롤러까지 도달했다는 뜻이다.
+		mockMvc.perform(post("/api/v1/admin/auth/refresh").contentType(MediaType.APPLICATION_JSON))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
 	}
 
 	@Test

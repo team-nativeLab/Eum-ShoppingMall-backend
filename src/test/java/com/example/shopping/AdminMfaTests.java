@@ -229,7 +229,7 @@ class AdminMfaTests {
 	}
 
 	private ResultActions adminLogin(String email) throws Exception {
-		return postJson("/api/v1/admin/auth/login", """
+		return postJson("/api/v1/auth/login", """
 				{"email":"%s","password":"%s"}
 				""".formatted(email, PASSWORD));
 	}
