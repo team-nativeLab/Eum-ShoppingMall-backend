@@ -23,12 +23,7 @@ MySQL 스키마는 Flyway로 관리합니다. 빈 데이터베이스는 Hibernat
 - **내 1:1 문의:** 고객은 `GET /api/v1/support/inquiries`(목록)와 `GET /api/v1/support/inquiries/{inquiryId}`(하나, #234)로 답변을 봅니다. 남의 문의나 비회원으로 접수한 문의는 404입니다.
 - **1:1 문의 수정:** 보낸 항목만 바꿉니다. `answer`를 보내면 답변완료로 바꾸고 고객에게 알리며, 빈 문자열이면 답변을 지우고 접수 상태로 되돌립니다(상품 문의와 같습니다).
 
-<<<<<<< HEAD
-Uploads use local disk by default (`UPLOAD_STORAGE=local`). To use S3, set `UPLOAD_STORAGE=s3`, `AWS_REGION`, `UPLOAD_S3_BUCKET`, and `UPLOAD_CDN_BASE_URL`; AWS SDK default credentials are used so deployments can provide task or instance roles. Uploaded S3 objects use `products/YYYY/MM/{UUID}.{extension}`, the detected image MIME type, and immutable one-year cache headers. The CDN URL is returned to clients. Product and banner `imageUrl` values must be URLs returned by the upload API. With S3, admins can also upload directly: `POST /api/v1/uploads/presigned-url` returns a presigned PUT URL with the headers to send, and `POST /api/v1/uploads/complete` re-checks the uploaded file (image signature, 5MB) before returning its CDN URL. A daily job (`UPLOAD_CLEANUP_CRON`, default 04:30) deletes uploaded images older than 24 hours that no product or banner references. The bucket, CloudFront OAC, task-role permissions, and versioning are defined in `infra/aws/uploads.tf`; `scripts/migrate-local-uploads-to-s3.sh` copies existing local files (see `docs/deployment-aws.md`).
-## Admin member role API
-=======
 ## 관리자 주문 취소 API
->>>>>>> 73929110e222ea8029ec766b3929bf4f87955201
 
 관리자는 `POST /api/v1/admin/orders/{orderId}/cancel`을 쓸 수 있습니다. JSON 본문에 200자 이하의 `reason`을 필수로 보냅니다.
 
