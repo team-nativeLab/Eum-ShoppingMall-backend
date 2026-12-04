@@ -93,6 +93,20 @@ public class OrderClaim extends BaseTimeEntity {
 	@OrderColumn(name = "attachment_order")
 	private List<ClaimAttachment> attachments = new ArrayList<>();
 
+	// 회수 송장. 직접 발송(DIRECT)이면 고객이, 방문 회수(PICKUP)면 관리자가 넣는다.
+	@Column(name = "return_courier", length = 50)
+	private String returnCourier;
+
+	@Column(name = "return_tracking_number", length = 50)
+	private String returnTrackingNumber;
+
+	// 교환 상품을 보낸 송장. 관리자가 넣는다.
+	@Column(name = "exchange_courier", length = 50)
+	private String exchangeCourier;
+
+	@Column(name = "exchange_tracking_number", length = 50)
+	private String exchangeTrackingNumber;
+
 	@ColumnDefault("''")
 	@Column(name = "admin_memo", nullable = false, length = 2000)
 	private String adminMemo = "";
@@ -168,9 +182,15 @@ public class OrderClaim extends BaseTimeEntity {
 		return claim;
 	}
 
-	public void addItem(OrderItem orderItem, Long productId, int quantity) {
+	/**
+	 * @param exchangeSkuId      교환으로 보낼 다른 옵션. 같은 옵션이거나 교환이 아니면 null
+	 * @param exchangeOptionName 그 옵션의 이름
+	 */
+	public void addItem(OrderItem orderItem, Long productId, int quantity, Long exchangeSkuId,
+			String exchangeOptionName) {
 		items.add(OrderClaimItem.create(this, orderItem.getId(), productId, orderItem.getSkuId(),
-				orderItem.getProductName(), orderItem.getOptionName(), orderItem.getOrderPrice(), quantity));
+				orderItem.getProductName(), orderItem.getOptionName(), orderItem.getOrderPrice(), quantity,
+				exchangeSkuId, exchangeOptionName));
 	}
 
 	public void addAttachment(String fileName, String mimeType, long sizeBytes) {
@@ -188,5 +208,25 @@ public class OrderClaim extends BaseTimeEntity {
 
 	public void changeAdminMemo(String adminMemo) {
 		this.adminMemo = adminMemo;
+	}
+
+	/** 회수 송장. null인 항목은 바꾸지 않는다. */
+	public void registerReturnInvoice(String courier, String trackingNumber) {
+		if (courier != null) {
+			this.returnCourier = courier;
+		}
+		if (trackingNumber != null) {
+			this.returnTrackingNumber = trackingNumber;
+		}
+	}
+
+	/** 교환 상품 발송 송장. null인 항목은 바꾸지 않는다. */
+	public void registerExchangeInvoice(String courier, String trackingNumber) {
+		if (courier != null) {
+			this.exchangeCourier = courier;
+		}
+		if (trackingNumber != null) {
+			this.exchangeTrackingNumber = trackingNumber;
+		}
 	}
 }

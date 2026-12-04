@@ -1,5 +1,6 @@
 -- 취소·반품·교환 신청(#258). 신청(order_claim)과 신청 품목(order_claim_item), 첨부 파일 정보(order_claim_attachment)를 둔다.
 -- 반품 환불은 결제 일부 취소로 하고, 주문 품목에는 반품을 완료한 수량을 남긴다.
+-- 교환은 다른 옵션(같은 상품·같은 가격)을 고를 수 있고, 회수 송장과 교환 상품 발송 송장을 남긴다.
 CREATE TABLE order_claim (
     id BIGINT NOT NULL AUTO_INCREMENT,
     order_id BIGINT NOT NULL,
@@ -15,6 +16,10 @@ CREATE TABLE order_claim (
     return_zip_code VARCHAR(10) NULL,
     return_address VARCHAR(200) NULL,
     return_address_detail VARCHAR(200) NULL,
+    return_courier VARCHAR(50) NULL,
+    return_tracking_number VARCHAR(50) NULL,
+    exchange_courier VARCHAR(50) NULL,
+    exchange_tracking_number VARCHAR(50) NULL,
     admin_memo VARCHAR(2000) NOT NULL DEFAULT '',
     shipping_fee BIGINT NOT NULL DEFAULT 0,
     refund_amount BIGINT NOT NULL DEFAULT 0,
@@ -56,6 +61,8 @@ CREATE TABLE order_claim_item (
     option_name VARCHAR(100) NOT NULL,
     order_price BIGINT NOT NULL,
     quantity INT NOT NULL,
+    exchange_sku_id BIGINT NULL,
+    exchange_option_name VARCHAR(100) NULL,
     CONSTRAINT pk_order_claim_item PRIMARY KEY (id),
     CONSTRAINT fk_order_claim_item_claim FOREIGN KEY (claim_id) REFERENCES order_claim (id),
     CONSTRAINT fk_order_claim_item_order_item FOREIGN KEY (order_item_id) REFERENCES order_item (id),

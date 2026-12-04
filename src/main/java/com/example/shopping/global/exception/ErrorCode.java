@@ -150,6 +150,11 @@ public enum ErrorCode {
 	CLAIM_REFUND_IN_PROGRESS(HttpStatus.CONFLICT, "환불을 처리하고 있는 신청입니다. 잠시 후 다시 확인해 주세요."),
 	CLAIM_REFUND_PENDING_CONFIRMATION(HttpStatus.ACCEPTED, "환불 결과를 확인 중입니다. 잠시 후 신청 상세에서 확인해 주세요."),
 	CLAIM_REFUND_FAILED(HttpStatus.BAD_GATEWAY, "환불에 실패했습니다. 잠시 후 다시 시도해 주세요."),
+	CLAIM_WITHDRAW_NOT_ALLOWED(HttpStatus.CONFLICT, "접수 상태의 신청만 철회할 수 있습니다. 처리 중인 신청은 고객센터로 문의해 주세요."),
+	CLAIM_INVOICE_NOT_ALLOWED(HttpStatus.CONFLICT, "이 신청에는 송장을 등록할 수 없습니다. 회수 송장은 반품·교환(고객은 직접 발송만), 교환 발송 송장은 교환에만 등록합니다."),
+	CLAIM_EXCHANGE_OPTION_INVALID(HttpStatus.BAD_REQUEST, "교환할 옵션을 확인해 주세요. 교환 신청에서 같은 상품의 판매 중인 옵션 중 가격이 같은 옵션만 고를 수 있습니다."),
+	CLAIM_EXCHANGE_OUT_OF_STOCK(HttpStatus.CONFLICT, "교환으로 보낼 옵션의 재고가 부족하거나 판매가 중지되었습니다."),
+	ORDER_CANCEL_CLAIM_PENDING(HttpStatus.CONFLICT, "취소 신청이 있는 주문입니다. 신청을 먼저 완료하거나 거절한 뒤 발송해 주세요."),
 
 	// 결제
 	PAYMENT_AMOUNT_MISMATCH(HttpStatus.BAD_REQUEST, "결제 금액이 일치하지 않습니다."),

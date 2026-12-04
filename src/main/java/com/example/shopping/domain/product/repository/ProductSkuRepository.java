@@ -38,6 +38,10 @@ public interface ProductSkuRepository extends JpaRepository<ProductSku, Long> {
 			""")
 	int adjustStock(@Param("id") Long id, @Param("delta") int delta, @Param("maxStock") int maxStock);
 
+	/** 판매 중인 옵션의 지금 재고(영속성 컨텍스트가 아니라 DB 값). 판매가 중지됐거나 없으면 비어 있다. */
+	@Query("select s.stock from ProductSku s where s.id = :id and s.active = true")
+	Optional<Integer> findActiveStock(@Param("id") Long id);
+
 	/** 주문 만료·취소로 재고를 되돌린다. */
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
 	@Query("update ProductSku s set s.stock = s.stock + :quantity, s.version = s.version + 1 where s.id = :id")

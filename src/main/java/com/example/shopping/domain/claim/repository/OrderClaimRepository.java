@@ -20,6 +20,8 @@ public interface OrderClaimRepository extends JpaRepository<OrderClaim, Long> {
 
 	boolean existsByOrderIdAndStatusIn(Long orderId, Collection<ClaimStatus> statuses);
 
+	boolean existsByOrderIdAndTypeAndStatusIn(Long orderId, ClaimType type, Collection<ClaimStatus> statuses);
+
 	Page<OrderClaim> findByMemberIdOrderByIdDesc(Long memberId, Pageable pageable);
 
 	Page<OrderClaim> findByMemberIdAndOrderNoOrderByIdDesc(Long memberId, String orderNo, Pageable pageable);
@@ -61,6 +63,17 @@ public interface OrderClaimRepository extends JpaRepository<OrderClaim, Long> {
 	int complete(@Param("id") Long id, @Param("from") Collection<ClaimStatus> from,
 			@Param("completed") ClaimStatus completed, @Param("shippingFee") long shippingFee,
 			@Param("now") LocalDateTime now);
+
+	/** 교환을 완료한다. shippingFee는 고객이 낼 교환 배송비, restock은 돌려받은 상품을 재고로 되돌렸는지. 바뀌지 않았으면 0 */
+	@Modifying(clearAutomatically = true, flushAutomatically = true)
+	@Query("""
+			update OrderClaim c set c.status = :completed, c.shippingFee = :shippingFee, c.restock = :restock,
+			    c.completedAt = :now, c.updatedAt = :now
+			where c.id = :id and c.status in :from and c.refundStatus is null
+			""")
+	int completeExchange(@Param("id") Long id, @Param("from") Collection<ClaimStatus> from,
+			@Param("completed") ClaimStatus completed, @Param("shippingFee") long shippingFee,
+			@Param("restock") boolean restock, @Param("now") LocalDateTime now);
 
 	/** 반품 환불을 시작한다. 이미 시작했거나 끝난 신청이면 0(같은 반품을 두 번 환불하지 않는다) */
 	@Modifying(clearAutomatically = true, flushAutomatically = true)
