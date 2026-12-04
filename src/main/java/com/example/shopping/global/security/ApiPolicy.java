@@ -178,6 +178,8 @@ public final class ApiPolicy {
 			new RateLimit(HttpMethod.POST, APP_SOCIAL_LOGIN, "POST /api/v1/login", Limit.DEFAULT),
 			new RateLimit(HttpMethod.POST, SOCIAL_SIGNUP, "POST /api/v1/auth/signup", Limit.DEFAULT),
 			new RateLimit(HttpMethod.POST, APP_SOCIAL_SIGNUP, "POST /api/v1/auth/signup", Limit.DEFAULT),
+			// 로그인한 회원의 카카오·구글 연결(#260)도 호출마다 카카오·구글에 확인한다.
+			post("/api/v1/me/social-accounts/*"),
 			// OTP 코드 대입도 로그인과 같은 묶음으로 센다.
 			new RateLimit(HttpMethod.POST, ADMIN_MFA_VERIFY, "POST /api/v1/login", Limit.DEFAULT),
 			post(ADMIN_MFA_SETUP),

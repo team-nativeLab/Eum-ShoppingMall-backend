@@ -17,6 +17,7 @@ import org.springframework.util.StringUtils;
 import com.example.shopping.domain.audit.service.AdminAuditLogService;
 import com.example.shopping.domain.consent.service.ConsentService;
 import com.example.shopping.domain.member.dto.AuthTokens;
+import com.example.shopping.domain.member.dto.request.SocialLinkRequest;
 import com.example.shopping.domain.member.dto.request.SocialSignupRequest;
 import com.example.shopping.domain.member.dto.response.SocialAccountResponse;
 import com.example.shopping.domain.member.entity.Member;
@@ -41,6 +42,7 @@ import com.example.shopping.global.validation.ContactFormats;
  * <li>연결된 카카오·구글 계정이면 그 회원으로 로그인한다.</li>
  * <li>연결이 없고 같은 이메일의 회원이 있으면, 제공자가 인증한 이메일일 때만 그 회원에 연결하고 로그인한다. 관리자 계정에는 연결하지 않는다.</li>
  * <li>처음 온 사람은 가입용 1회 토큰을 받고, 약관·개인정보 동의를 보내 가입을 끝낸다(가입하면 바로 로그인).</li>
+ * <li>로그인한 회원은 이메일이 다른 카카오·구글 계정도 직접 연결할 수 있다(#260).</li>
  * </ul>
  * 제공자 확인(외부 호출)은 트랜잭션 밖에서 하고, DB 반영만 짧은 트랜잭션으로 한다.
  */
@@ -49,6 +51,7 @@ public class SocialAuthService {
 
 	private static final Logger log = LoggerFactory.getLogger(SocialAuthService.class);
 	private static final String ADMIN_SOCIAL_LOGIN_REJECTED = "관리자 계정 소셜 로그인 시도(거절)";
+	private static final String ADMIN_SOCIAL_LINK_REJECTED = "관리자 계정 소셜 연결 시도(거절)";
 
 	private final GoogleIdentityClient googleClient;
 	private final KakaoIdentityClient kakaoClient;
@@ -81,10 +84,7 @@ public class SocialAuthService {
 	/** 웹: 프론트가 받은 인가 코드. redirectUri는 등록한 주소(app.social.redirect-uris) 중 하나여야 한다. */
 	public SocialLoginResult loginWithCode(SocialProvider provider, String code, String redirectUri,
 			String codeVerifier, String clientIp) {
-		if (!properties.isAllowedRedirectUri(redirectUri)) {
-			throw new BusinessException(ErrorCode.SOCIAL_REDIRECT_URI_NOT_ALLOWED);
-		}
-		SocialProfile profile = client(provider).verifyAuthorizationCode(code, redirectUri, codeVerifier);
+		SocialProfile profile = verifyCode(provider, code, redirectUri, codeVerifier);
 		return inTransaction(() -> login(profile), clientIp);
 	}
 
@@ -138,14 +138,42 @@ public class SocialAuthService {
 	}
 
 	/**
+	 * 로그인한 회원에 카카오·구글 계정을 연결한다(#260). 이메일이 달라도 되고, 연결한 뒤에는 그 계정으로 바로 로그인한다.
+	 * <ul>
+	 * <li>웹은 PKCE(codeVerifier)가 꼭 있어야 한다. 남이 받은 인가 코드를 내 화면에 끼워 넣어 남의 카카오·구글을 내 계정에
+	 * 연결시키는(그 사람이 내 계정으로 로그인하게 되는) 공격을 막는다.</li>
+	 * <li>다른 회원에 연결된 계정이면 409(SOCIAL_ACCOUNT_IN_USE), 같은 제공자의 다른 계정을 이미 연결했으면 409
+	 * (SOCIAL_ALREADY_LINKED). 같은 계정을 다시 연결하면 그대로 성공한다.</li>
+	 * <li>관리자 계정은 연결하지 않는다(403, 감사 로그). 카카오·구글에 묻기 전에 거절한다.</li>
+	 * <li>카카오·구글이 확인해 주지 않으면 400(SOCIAL_LINK_FAILED). 로그인한 상태라 401을 주면 프론트가 로그인이 풀린 것으로 본다.</li>
+	 * </ul>
+	 *
+	 * @return 연결한 뒤의 내 연결 목록
+	 */
+	public List<SocialAccountResponse> link(Long memberId, SocialProvider provider, SocialLinkRequest request,
+			String clientIp) {
+		boolean appToken = linkWithAppToken(request);
+		Member member = activeMember(memberId);
+		if (member.getRole().canAccessAdminApi()) {
+			recordAdminLinkAttempt(member, clientIp);
+			throw new BusinessException(ErrorCode.FORBIDDEN);
+		}
+		SocialProfile profile = verifyForLink(provider, request, appToken);
+		try {
+			return inTransaction(() -> linkTo(memberId, profile));
+		} catch (DataIntegrityViolationException e) {
+			// 같은 계정을 동시에 연결하면 유니크 제약이 막는다. 먼저 저장된 연결을 보고 다시 판단한다(같은 회원이면 성공, 아니면 409).
+			return inTransaction(() -> linkTo(memberId, profile));
+		}
+	}
+
+	/**
 	 * 연결을 끊는다. 비밀번호가 없는 계정의 마지막 연결이면 로그인할 방법이 없어지므로 막는다(409).
 	 * 카카오는 커밋한 뒤 카카오 쪽 연결도 끊는다.
 	 */
 	public void unlink(Long memberId, SocialProvider provider) {
 		MemberSocialAccount account = inTransaction(() -> {
-			Member member = memberRepository.findById(memberId)
-					.filter(m -> m.getStatus() == MemberStatus.ACTIVE)
-					.orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+			Member member = activeMember(memberId);
 			MemberSocialAccount linked = socialAccountRepository.findByMemberIdAndProvider(memberId, provider)
 					.orElseThrow(() -> new BusinessException(ErrorCode.SOCIAL_ACCOUNT_NOT_LINKED));
 			if (!member.hasPassword() && socialAccountRepository.countByMemberId(memberId) <= 1) {
@@ -223,6 +251,79 @@ public class SocialAuthService {
 		}
 		socialAccountRepository.saveAndFlush(MemberSocialAccount.link(member.getId(), profile.provider(),
 				profile.providerUserId(), email));
+	}
+
+	/** 로그인한 회원에 연결한다(#260). 이메일은 제공자가 알려 준 값을 그대로 남긴다(알려 주지 않았으면 비움). */
+	private List<SocialAccountResponse> linkTo(Long memberId, SocialProfile profile) {
+		Member member = activeMember(memberId);
+		if (member.getRole().canAccessAdminApi()) {
+			throw new BusinessException(ErrorCode.FORBIDDEN);
+		}
+		Optional<Member> linked = linkedMember(profile);
+		if (linked.isPresent()) {
+			if (!linked.get().getId().equals(memberId)) {
+				throw new BusinessException(ErrorCode.SOCIAL_ACCOUNT_IN_USE);
+			}
+			return accounts(memberId);
+		}
+		if (socialAccountRepository.findByMemberIdAndProvider(memberId, profile.provider()).isPresent()) {
+			throw new BusinessException(ErrorCode.SOCIAL_ALREADY_LINKED);
+		}
+		String email = StringUtils.hasText(profile.email()) ? ContactFormats.loginEmail(profile.email()) : null;
+		socialAccountRepository.saveAndFlush(MemberSocialAccount.link(memberId, profile.provider(),
+				profile.providerUserId(), email));
+		return accounts(memberId);
+	}
+
+	/** 앱 토큰으로 연결하면 true, 웹 인가 코드면 false. 웹·앱 값을 섞거나 웹 값(코드·돌아올 주소·code_verifier)이 빠지면 400 */
+	private static boolean linkWithAppToken(SocialLinkRequest request) {
+		boolean token = StringUtils.hasText(request.token());
+		boolean anyWebValue = StringUtils.hasText(request.code()) || StringUtils.hasText(request.redirectUri())
+				|| StringUtils.hasText(request.codeVerifier());
+		if (token && !anyWebValue) {
+			return true;
+		}
+		if (!token && StringUtils.hasText(request.code()) && StringUtils.hasText(request.redirectUri())
+				&& StringUtils.hasText(request.codeVerifier())) {
+			return false;
+		}
+		throw new BusinessException(ErrorCode.SOCIAL_LINK_REQUEST_INVALID);
+	}
+
+	private SocialProfile verifyForLink(SocialProvider provider, SocialLinkRequest request, boolean appToken) {
+		try {
+			return appToken ? client(provider).verifyAppToken(request.token())
+					: verifyCode(provider, request.code(), request.redirectUri(), request.codeVerifier());
+		} catch (BusinessException e) {
+			if (e.getErrorCode() == ErrorCode.SOCIAL_LOGIN_FAILED) {
+				throw new BusinessException(ErrorCode.SOCIAL_LINK_FAILED);
+			}
+			throw e;
+		}
+	}
+
+	/** 등록한 돌아올 주소인지 먼저 보고 인가 코드를 교환한다. */
+	private SocialProfile verifyCode(SocialProvider provider, String code, String redirectUri, String codeVerifier) {
+		if (!properties.isAllowedRedirectUri(redirectUri)) {
+			throw new BusinessException(ErrorCode.SOCIAL_REDIRECT_URI_NOT_ALLOWED);
+		}
+		return client(provider).verifyAuthorizationCode(code, redirectUri, codeVerifier);
+	}
+
+	/** 이용 중인 회원. 탈퇴·정지했으면 401 */
+	private Member activeMember(Long memberId) {
+		return memberRepository.findById(memberId)
+				.filter(m -> m.getStatus() == MemberStatus.ACTIVE)
+				.orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+	}
+
+	private void recordAdminLinkAttempt(Member member, String clientIp) {
+		try {
+			auditLogService.recordAdminLogin(member.getId(), clientIp, member.getEmail(), 403,
+					ADMIN_SOCIAL_LINK_REJECTED);
+		} catch (RuntimeException auditFailure) {
+			log.error("관리자 소셜 연결 감사 로그 저장 실패: memberId={}", member.getId(), auditFailure);
+		}
 	}
 
 	private AuthTokens tokensFor(Member member, String email) {
