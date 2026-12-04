@@ -69,6 +69,14 @@ public class Member extends BaseTimeEntity {
 	@Column(name = "access_token_version", nullable = false)
 	private long accessTokenVersion;
 
+	/**
+	 * 지금 쓸 수 있는 적립금(#256). 증감 내역은 point_history에 남기고, 값은 조건부 UPDATE
+	 * (PointHistoryRepository.changeBalance)로만 바꾼다(동시에 써도 음수가 되지 않게).
+	 */
+	@ColumnDefault("0")
+	@Column(name = "point_balance", nullable = false)
+	private long pointBalance;
+
 	/** 비밀번호 없이 가입한 계정의 비밀번호 칸. BCrypt 형식이 아니라 어떤 비밀번호와도 맞지 않는다(#225). */
 	private static final String NO_PASSWORD = "!no-password!";
 
