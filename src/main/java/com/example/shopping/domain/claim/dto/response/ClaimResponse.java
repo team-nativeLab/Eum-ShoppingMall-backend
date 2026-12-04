@@ -19,12 +19,16 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param id            신청 ID
  * @param orderNo       주문번호
  * @param type          CANCEL(취소), RETURN(반품), EXCHANGE(교환)
- * @param status        REQUESTED(접수), PROCESSING(처리 중), COMPLETED(완료), REJECTED(거절)
+ * @param status        REQUESTED(접수), PROCESSING(처리 중), COMPLETED(완료), REJECTED(거절), WITHDRAWN(철회)
  * @param reason        신청 사유
  * @param description   상세 설명
  * @param items         신청한 품목
  * @param returnMethod  PICKUP(방문 회수), DIRECT(직접 발송). 취소면 null
  * @param returnAddress 회수지. 취소면 null
+ * @param returnCourier          회수 택배사. 넣기 전이면 null
+ * @param returnTrackingNumber   회수 송장번호. 넣기 전이면 null
+ * @param exchangeCourier        교환 상품을 보낸 택배사(교환만). 보내기 전이면 null
+ * @param exchangeTrackingNumber 교환 상품 송장번호(교환만). 보내기 전이면 null
  * @param attachments   첨부 파일 정보(파일은 서버에 없다)
  * @param shippingFee   반품이면 환불에서 뺀 반품 배송비, 교환이면 고객이 낼 교환 배송비(원). 완료 전이거나 고객이 내지 않으면 0
  * @param refundAmount  반품으로 결제 수단에 돌려준 금액(원). 완료 전이면 0
@@ -34,14 +38,17 @@ import io.swagger.v3.oas.annotations.media.Schema;
  */
 public record ClaimResponse(Long id, String orderNo, ClaimType type, ClaimStatus status, String reason,
 		String description, List<ItemResponse> items, ClaimReturnMethod returnMethod,
-		ReturnAddressResponse returnAddress, List<AttachmentResponse> attachments, long shippingFee,
+		ReturnAddressResponse returnAddress, String returnCourier, String returnTrackingNumber,
+		String exchangeCourier, String exchangeTrackingNumber, List<AttachmentResponse> attachments, long shippingFee,
 		long refundAmount, long refundPoints, LocalDateTime requestedAt, LocalDateTime completedAt) {
 
 	public static ClaimResponse from(OrderClaim claim) {
 		boolean completed = claim.getStatus() == ClaimStatus.COMPLETED;
 		return new ClaimResponse(claim.getId(), claim.getOrderNo(), claim.getType(), claim.getStatus(),
 				claim.getReason(), claim.getDescription(), items(claim), claim.getReturnMethod(),
-				ReturnAddressResponse.from(claim.getReturnAddress()), attachments(claim),
+				ReturnAddressResponse.from(claim.getReturnAddress()), claim.getReturnCourier(),
+				claim.getReturnTrackingNumber(), claim.getExchangeCourier(), claim.getExchangeTrackingNumber(),
+				attachments(claim),
 				completed ? claim.getShippingFee() : 0, completed ? claim.getRefundAmount() : 0,
 				completed ? claim.getRefundPoints() : 0, claim.getCreatedAt(), claim.getCompletedAt());
 	}
@@ -64,14 +71,17 @@ public record ClaimResponse(Long id, String orderNo, ClaimType type, ClaimStatus
 	 * @param optionName  옵션 이름
 	 * @param orderPrice  단가(원)
 	 * @param quantity    신청 수량
+	 * @param exchangeSkuId      교환으로 받을 다른 옵션(SKU) ID. 같은 옵션으로 교환하거나 교환이 아니면 null
+	 * @param exchangeOptionName 교환으로 받을 다른 옵션의 이름. 같은 옵션으로 교환하거나 교환이 아니면 null
 	 */
 	@Schema(name = "ClaimItemResponse")
 	public record ItemResponse(Long orderItemId, Long productId, Long skuId, String productName, String optionName,
-			long orderPrice, int quantity) {
+			long orderPrice, int quantity, Long exchangeSkuId, String exchangeOptionName) {
 
 		static ItemResponse from(OrderClaimItem item) {
 			return new ItemResponse(item.getOrderItemId(), item.getProductId(), item.getSkuId(),
-					item.getProductName(), item.getOptionName(), item.getOrderPrice(), item.getQuantity());
+					item.getProductName(), item.getOptionName(), item.getOrderPrice(), item.getQuantity(),
+					item.getExchangeSkuId(), item.getExchangeOptionName());
 		}
 	}
 

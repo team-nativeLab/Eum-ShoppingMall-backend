@@ -32,6 +32,7 @@ import jakarta.validation.constraints.Size;
  * @param description   상세 설명(1,000자 이하)
  * @param items         신청할 주문 품목과 수량(50개 이하). 주문 상세 items의 id를 orderItemId로 보낸다. 같은 품목을 두 번 보내면
  *                      수량을 더한다. 반품·교환은 주문 수량에서 이미 반품한 수량(returnedQuantity)을 뺀 만큼까지다.
+ *                      교환은 품목마다 받을 옵션(exchangeSkuId)을 고를 수 있다.
  * @param returnMethod  반품·교환 상품을 보내는 방법. PICKUP(방문 회수), DIRECT(직접 발송). 반품·교환에 필수, 취소는 보내지 않는다.
  * @param returnAddress 회수지(방문 회수할 곳, 직접 발송이면 보내는 사람). 반품·교환에 필수, 취소는 보내지 않는다.
  * @param attachments   첨부 파일 정보(5개 이하, 파일 하나 6,000,000바이트 이하). 파일은 올리지 않고 이름·형식·크기만 저장한다.
@@ -67,8 +68,11 @@ public record ClaimCreateRequest(
 	/**
 	 * 신청할 주문 품목
 	 *
-	 * @param orderItemId 주문 품목 ID(주문 상세 items의 id)
-	 * @param quantity    수량(1 이상)
+	 * @param orderItemId   주문 품목 ID(주문 상세 items의 id)
+	 * @param quantity      수량(1 이상)
+	 * @param exchangeSkuId 교환으로 받을 옵션(SKU) ID. 교환만 보내고, 보내지 않으면 같은 옵션으로 교환한다. 같은 상품의 판매 중인
+	 *                      옵션 중 가격이 같은 옵션만 고를 수 있다(아니면 400 CLAIM_EXCHANGE_OPTION_INVALID, 재고가 모자라면
+	 *                      409 CLAIM_EXCHANGE_OUT_OF_STOCK). 옵션 목록은 상품 상세 skus에 있다.
 	 */
 	@Schema(name = "ClaimItemRequest")
 	public record Item(
@@ -78,7 +82,9 @@ public record ClaimCreateRequest(
 			@NotNull(message = "수량을 입력해 주세요.")
 			@Positive(message = "수량은 1개 이상이어야 합니다.")
 			@Max(value = ProductSku.MAX_STOCK, message = "신청 수량이 주문 수량보다 많습니다.")
-			Integer quantity) {
+			Integer quantity,
+
+			Long exchangeSkuId) {
 	}
 
 	/**

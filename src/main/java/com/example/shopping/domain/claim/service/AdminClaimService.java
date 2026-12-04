@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.shopping.domain.claim.dto.request.AdminClaimCompleteRequest;
 import com.example.shopping.domain.claim.dto.request.AdminClaimUpdateRequest;
 import com.example.shopping.domain.claim.dto.response.AdminClaimResponse;
+import com.example.shopping.domain.claim.dto.response.ClaimRefundPreviewResponse;
 import com.example.shopping.domain.claim.entity.ClaimStatus;
 import com.example.shopping.domain.claim.entity.ClaimType;
 import com.example.shopping.domain.claim.entity.OrderClaim;
@@ -31,7 +32,8 @@ import lombok.RequiredArgsConstructor;
  * <ul>
  * <li>취소: 관리자 주문 취소(OrderCancelService.cancelByAdmin)로 주문 전체를 취소한다. 취소가 끝나면 신청도 완료된다.</li>
  * <li>반품: 환불 금액을 계산해 PG에 부분 환불을 요청하고, 확인되면 재고·적립금·쿠폰을 반영해 완료한다.</li>
- * <li>교환: 재고·결제는 그대로 두고 완료한다. 고객 사유면 고객이 낼 교환 배송비를 남긴다.</li>
+ * <li>교환: 보낼 옵션의 재고를 빼고(돌려받은 상품은 restock이면 되돌린다) 완료한다. 결제는 그대로 두고, 고객 사유면 고객이 낼
+ * 교환 배송비를 남긴다.</li>
  * </ul>
  */
 @Service
@@ -66,6 +68,11 @@ public class AdminClaimService {
 		return claimTxService.adminDetail(claimId);
 	}
 
+	/** 반품 환불 예정 금액(저장하지 않는다) */
+	public ClaimRefundPreviewResponse refundPreview(Long claimId, boolean buyerPays) {
+		return claimTxService.refundPreview(claimId, buyerPays);
+	}
+
 	/** 신청을 완료한다. 완료·거절된 신청이면 409(CLAIM_STATUS_CHANGE_NOT_ALLOWED), 환불을 처리하고 있으면 409(CLAIM_REFUND_IN_PROGRESS) */
 	public AdminClaimResponse complete(Long claimId, Long adminId, AdminClaimCompleteRequest request) {
 		OrderClaim claim = orderClaimRepository.findById(claimId)
@@ -79,7 +86,7 @@ public class AdminClaimService {
 		switch (claim.getType()) {
 			case CANCEL -> completeCancel(claim, adminId, request);
 			case RETURN -> completeReturn(claim, request);
-			case EXCHANGE -> claimTxService.completeExchange(claimId, request.buyerPays());
+			case EXCHANGE -> claimTxService.completeExchange(claimId, request.buyerPays(), request.restockReturned());
 		}
 		return claimTxService.adminDetail(claimId);
 	}

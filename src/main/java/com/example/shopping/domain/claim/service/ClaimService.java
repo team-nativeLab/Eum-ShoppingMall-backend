@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.shopping.domain.claim.dto.request.ClaimCreateRequest;
+import com.example.shopping.domain.claim.dto.request.ClaimReturnInvoiceRequest;
 import com.example.shopping.domain.claim.dto.response.ClaimResponse;
 import com.example.shopping.domain.claim.entity.ClaimStatus;
 import com.example.shopping.domain.claim.entity.ClaimType;
@@ -63,6 +64,16 @@ public class ClaimService {
 				.filter(p -> p.getStatus() == PaymentStatus.DONE)
 				.map(payment -> orderCancelService.checkRefundAccount(payment, requested))
 				.orElse(null);
+	}
+
+	/** 접수 상태의 내 신청을 철회한다(ClaimTxService.withdraw). */
+	public ClaimResponse withdraw(Long memberId, Long claimId) {
+		return claimTxService.withdraw(memberId, claimId);
+	}
+
+	/** 직접 발송한 반품·교환 상품의 송장을 넣는다(ClaimTxService.registerReturnInvoice). */
+	public ClaimResponse registerReturnInvoice(Long memberId, Long claimId, ClaimReturnInvoiceRequest request) {
+		return claimTxService.registerReturnInvoice(memberId, claimId, request);
 	}
 
 	/** 내 신청 목록. 최근 신청부터 */

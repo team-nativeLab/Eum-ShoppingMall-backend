@@ -2,10 +2,12 @@ package com.example.shopping.domain.claim.service;
 
 import java.time.LocalDateTime;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -14,9 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.shopping.domain.benefit.service.OrderBenefitService;
 import com.example.shopping.domain.claim.dto.request.AdminClaimUpdateRequest;
 import com.example.shopping.domain.claim.dto.request.ClaimCreateRequest;
+import com.example.shopping.domain.claim.dto.request.ClaimReturnInvoiceRequest;
 import com.example.shopping.domain.claim.dto.response.AdminClaimResponse;
+import com.example.shopping.domain.claim.dto.response.ClaimRefundPreviewResponse;
 import com.example.shopping.domain.claim.dto.response.ClaimResponse;
 import com.example.shopping.domain.claim.entity.ClaimRefundStatus;
+import com.example.shopping.domain.claim.entity.ClaimReturnMethod;
 import com.example.shopping.domain.claim.entity.ClaimStatus;
 import com.example.shopping.domain.claim.entity.ClaimType;
 import com.example.shopping.domain.claim.entity.OrderClaim;
@@ -36,6 +41,7 @@ import com.example.shopping.domain.payment.entity.Payment;
 import com.example.shopping.domain.payment.entity.PaymentStatus;
 import com.example.shopping.domain.payment.gateway.RefundAccount;
 import com.example.shopping.domain.payment.repository.PaymentRepository;
+import com.example.shopping.domain.product.entity.ProductSku;
 import com.example.shopping.domain.product.repository.ProductRepository;
 import com.example.shopping.domain.product.repository.ProductSkuRepository;
 import com.example.shopping.global.exception.BusinessException;
@@ -103,9 +109,14 @@ public class ClaimTxService {
 		OrderClaim claim = OrderClaim.create(order, type, request.reason().strip(), request.description().strip(),
 				cancel ? null : request.returnMethod(), cancel ? null : request.returnAddress().toAddress());
 		Map<OrderItem, Integer> lines = cancel ? cancelLines(order, request.items()) : returnLines(order, request.items());
+		Map<Long, Long> exchangeSkuIds = exchangeSkuIds(order, type, request.items());
 		// 품목의 옵션 연관(읽기 전용)은 같은 트랜잭션에서 막 만든 주문이면 비어 있으므로 옵션 ID로 상품을 찾는다.
-		lines.forEach((item, quantity) -> claim.addItem(item,
-				productSkuRepository.getReferenceById(item.getSkuId()).getProduct().getId(), quantity));
+		lines.forEach((item, quantity) -> {
+			ProductSku sku = productSkuRepository.getReferenceById(item.getSkuId());
+			ProductSku exchangeSku = exchangeSku(sku, exchangeSkuIds.get(item.getId()), quantity);
+			claim.addItem(item, sku.getProduct().getId(), quantity, exchangeSku == null ? null : exchangeSku.getId(),
+					exchangeSku == null ? null : exchangeSku.getOptionName());
+		});
 		if (request.attachments() != null) {
 			request.attachments().forEach(a -> claim.addAttachment(a.fileName().strip(), a.mimeType().strip(),
 					a.sizeBytes()));
@@ -143,6 +154,50 @@ public class ClaimTxService {
 		return lines;
 	}
 
+	/**
+	 * 품목마다 교환으로 받을 다른 옵션(주문 품목 ID → 옵션 ID). 같은 옵션이면 넣지 않는다.
+	 * 교환이 아닌데 옵션을 보내거나, 같은 품목을 나눠 보내며 다른 옵션을 섞으면 400(CLAIM_EXCHANGE_OPTION_INVALID)
+	 */
+	private static Map<Long, Long> exchangeSkuIds(Order order, ClaimType type, List<ClaimCreateRequest.Item> requested) {
+		Map<Long, Long> targets = new HashMap<>();
+		if (requested == null) {
+			return targets;
+		}
+		Map<Long, Long> skuOfItem = new HashMap<>();
+		order.getItems().forEach(item -> skuOfItem.put(item.getId(), item.getSkuId()));
+		for (ClaimCreateRequest.Item line : requested) {
+			if (line.exchangeSkuId() != null && type != ClaimType.EXCHANGE) {
+				throw new BusinessException(ErrorCode.CLAIM_EXCHANGE_OPTION_INVALID);
+			}
+			Long target = line.exchangeSkuId() != null ? line.exchangeSkuId() : skuOfItem.get(line.orderItemId());
+			Long previous = targets.putIfAbsent(line.orderItemId(), target);
+			if (previous != null && !previous.equals(target)) {
+				throw new BusinessException(ErrorCode.CLAIM_EXCHANGE_OPTION_INVALID);
+			}
+		}
+		targets.entrySet().removeIf(e -> e.getValue().equals(skuOfItem.get(e.getKey())));
+		return targets;
+	}
+
+	/**
+	 * 교환으로 보낼 다른 옵션. 같은 상품의 판매 중인 옵션이고 지금 가격이 주문한 옵션과 같아야 한다(차액을 주고받지 않는다).
+	 * 재고는 완료할 때 빼지만, 지금 모자라면 미리 409(CLAIM_EXCHANGE_OUT_OF_STOCK)로 알린다.
+	 */
+	private ProductSku exchangeSku(ProductSku ordered, Long exchangeSkuId, int quantity) {
+		if (exchangeSkuId == null) {
+			return null;
+		}
+		ProductSku target = productSkuRepository.findById(exchangeSkuId)
+				.filter(ProductSku::isActive)
+				.filter(sku -> sku.getProduct().getId().equals(ordered.getProduct().getId()))
+				.filter(sku -> sku.getPrice() == ordered.getPrice())
+				.orElseThrow(() -> new BusinessException(ErrorCode.CLAIM_EXCHANGE_OPTION_INVALID));
+		if (target.getStock() < quantity) {
+			throw new BusinessException(ErrorCode.CLAIM_EXCHANGE_OUT_OF_STOCK);
+		}
+		return target;
+	}
+
 	/** 같은 품목은 수량을 더한다. 이 주문의 품목이 아니면 400(CLAIM_ITEM_INVALID) */
 	private Map<OrderItem, Integer> merge(Order order, List<ClaimCreateRequest.Item> requested) {
 		Map<Long, OrderItem> byId = new LinkedHashMap<>();
@@ -166,7 +221,8 @@ public class ClaimTxService {
 	}
 
 	/**
-	 * 관리자 상태·메모 변경. 메모를 먼저 바꾸고(상태 쿼리가 영속성 컨텍스트를 비우기 전에 반영되도록) 상태를 바꾼다.
+	 * 관리자 상태·메모·송장 변경. 메모·송장을 먼저 바꾸고(상태 쿼리가 영속성 컨텍스트를 비우기 전에 반영되도록) 상태를 바꾼다.
+	 * 회수 송장은 반품·교환, 교환 발송 송장은 교환에만 넣는다(409 CLAIM_INVOICE_NOT_ALLOWED). 송장은 끝난 신청에도 넣을 수 있다.
 	 * 처리 중(PROCESSING)은 접수에서만, 거절(REJECTED)은 접수·처리 중에서만 된다. 완료는 completeXxx로만 한다.
 	 */
 	@Transactional
@@ -174,6 +230,18 @@ public class ClaimTxService {
 		OrderClaim claim = find(claimId);
 		if (request.adminMemo() != null) {
 			claim.changeAdminMemo(request.adminMemo().strip());
+		}
+		if (request.returnCourier() != null || request.returnTrackingNumber() != null) {
+			if (claim.getType() == ClaimType.CANCEL) {
+				throw new BusinessException(ErrorCode.CLAIM_INVOICE_NOT_ALLOWED);
+			}
+			claim.registerReturnInvoice(strip(request.returnCourier()), strip(request.returnTrackingNumber()));
+		}
+		if (request.exchangeCourier() != null || request.exchangeTrackingNumber() != null) {
+			if (claim.getType() != ClaimType.EXCHANGE) {
+				throw new BusinessException(ErrorCode.CLAIM_INVOICE_NOT_ALLOWED);
+			}
+			claim.registerExchangeInvoice(strip(request.exchangeCourier()), strip(request.exchangeTrackingNumber()));
 		}
 		ClaimStatus target = request.status();
 		if (target == null || target == claim.getStatus()) {
@@ -208,6 +276,47 @@ public class ClaimTxService {
 		statusHistoryService.record(StatusHistoryTarget.CLAIM, claimId, target, "관리자 상태 변경");
 	}
 
+	/**
+	 * 고객이 접수 상태의 신청을 철회한다. 처리 중·끝난 신청이면 409(CLAIM_WITHDRAW_NOT_ALLOWED), 환불을 시작한 반품이면
+	 * 409(CLAIM_REFUND_IN_PROGRESS)다. PG 취소 결과를 확인하고 있는 주문의 취소 신청은 철회할 수 없다(취소가 끝나면 완료된다).
+	 */
+	@Transactional
+	public ClaimResponse withdraw(Long memberId, Long claimId) {
+		OrderClaim claim = owned(memberId, claimId);
+		if (claim.getRefundStatus() != null) {
+			throw new BusinessException(ErrorCode.CLAIM_REFUND_IN_PROGRESS);
+		}
+		Long orderId = claim.getOrderId();
+		if (claim.getStatus() != ClaimStatus.REQUESTED || (claim.getType() == ClaimType.CANCEL
+				&& orderRepository.findById(orderId).map(Order::getStatus).orElse(null) == OrderStatus.CANCEL_REQUESTED)) {
+			throw new BusinessException(ErrorCode.CLAIM_WITHDRAW_NOT_ALLOWED);
+		}
+		if (orderClaimRepository.changeStatus(claimId, Set.of(ClaimStatus.REQUESTED), ClaimStatus.WITHDRAWN,
+				LocalDateTime.now()) != 1) {
+			throw new BusinessException(ErrorCode.CLAIM_WITHDRAW_NOT_ALLOWED);
+		}
+		refundAccountStore.delete(orderId);
+		statusHistoryService.record(StatusHistoryTarget.CLAIM, claimId, ClaimStatus.WITHDRAWN, "구매자 철회");
+		return ClaimResponse.from(find(claimId));
+	}
+
+	/**
+	 * 고객이 직접 발송(DIRECT)한 반품·교환 상품의 송장을 넣는다(다시 보내면 바꾼다). 처리가 끝난 신청이면
+	 * 409(CLAIM_STATUS_CHANGE_NOT_ALLOWED), 취소이거나 방문 회수면 409(CLAIM_INVOICE_NOT_ALLOWED)다.
+	 */
+	@Transactional
+	public ClaimResponse registerReturnInvoice(Long memberId, Long claimId, ClaimReturnInvoiceRequest request) {
+		OrderClaim claim = owned(memberId, claimId);
+		if (claim.getType() == ClaimType.CANCEL || claim.getReturnMethod() != ClaimReturnMethod.DIRECT) {
+			throw new BusinessException(ErrorCode.CLAIM_INVOICE_NOT_ALLOWED);
+		}
+		if (!claim.getStatus().isActive()) {
+			throw new BusinessException(ErrorCode.CLAIM_STATUS_CHANGE_NOT_ALLOWED);
+		}
+		claim.registerReturnInvoice(request.courier().strip(), request.trackingNumber().strip());
+		return ClaimResponse.from(claim);
+	}
+
 	/** 관리자 화면에 보여 줄 신청과 상태 이력 */
 	@Transactional(readOnly = true)
 	public AdminClaimResponse adminDetail(Long claimId) {
@@ -233,18 +342,50 @@ public class ClaimTxService {
 	}
 
 	/**
-	 * 교환 완료. 재고와 결제는 바꾸지 않고(교환 상품 발송은 운영자가 한다), 고객 사유면 고객이 낼 교환 배송비를 남긴다.
-	 * 반품 배송비 묶음(combineReturnShipping)을 끄면 품목마다 받는다.
+	 * 교환 완료. 교환으로 보낼 옵션(고른 옵션, 없으면 같은 옵션)의 재고를 빼고, restock이면 돌려받은 상품을 재고로 되돌린다.
+	 * 결제는 바꾸지 않고, 고객 사유면 고객이 낼 교환 배송비를 남긴다. 반품 배송비 묶음(combineReturnShipping)을 끄면 품목마다 받는다.
+	 * 보낼 재고가 모자라거나 판매가 중지됐으면 409(CLAIM_EXCHANGE_OUT_OF_STOCK)이고 아무것도 바꾸지 않는다.
 	 */
 	@Transactional
-	public void completeExchange(Long claimId, boolean buyerPays) {
+	public void completeExchange(Long claimId, boolean buyerPays, boolean restock) {
 		OrderClaim claim = find(claimId);
+		if (!claim.getStatus().isActive()) {
+			throw stateError(claimId);
+		}
 		ShippingPolicy policy = shippingPolicyService.current();
 		long fee = buyerPays ? perClaimFee(policy.getExchangeShippingFee(), policy, claim) : 0;
-		if (orderClaimRepository.complete(claimId, ACTIVE, ClaimStatus.COMPLETED, fee, LocalDateTime.now()) != 1) {
+		// 보낼 재고를 먼저 확인해 모자라면 아무것도 바꾸지 않는다. 바꿀 때도 조건부 UPDATE로 다시 확인하고, 옵션 ID 순서로 잠근다.
+		Map<Long, Integer> stockChanges = exchangeStockChanges(claim.getItems(), restock);
+		stockChanges.forEach((skuId, change) -> {
+			if (change < 0 && productSkuRepository.findActiveStock(skuId).orElse(0) < -change) {
+				throw new BusinessException(ErrorCode.CLAIM_EXCHANGE_OUT_OF_STOCK);
+			}
+		});
+		stockChanges.forEach((skuId, change) -> {
+			if (change < 0 && productSkuRepository.decreaseStock(skuId, -change) != 1) {
+				throw new BusinessException(ErrorCode.CLAIM_EXCHANGE_OUT_OF_STOCK);
+			}
+			if (change > 0) {
+				productSkuRepository.increaseStock(skuId, change);
+			}
+		});
+		if (orderClaimRepository.completeExchange(claimId, ACTIVE, ClaimStatus.COMPLETED, fee, restock,
+				LocalDateTime.now()) != 1) {
 			throw stateError(claimId);
 		}
 		statusHistoryService.record(StatusHistoryTarget.CLAIM, claimId, ClaimStatus.COMPLETED, "교환 완료");
+	}
+
+	/** 옵션별 재고 변화(옵션 ID 순서). 교환으로 보낼 옵션은 빼고(-), restock이면 돌려받은 옵션은 더한다(+). 같은 옵션이면 상쇄된다. */
+	private static Map<Long, Integer> exchangeStockChanges(List<OrderClaimItem> items, boolean restock) {
+		Map<Long, Integer> changes = new TreeMap<>();
+		for (OrderClaimItem item : items) {
+			changes.merge(item.exchangeTargetSkuId(), -item.getQuantity(), Integer::sum);
+			if (restock) {
+				changes.merge(item.getSkuId(), item.getQuantity(), Integer::sum);
+			}
+		}
+		return changes;
 	}
 
 	/**
@@ -256,42 +397,11 @@ public class ClaimTxService {
 	 */
 	@Transactional
 	public RefundPlan startRefund(Long claimId, boolean buyerPays, boolean restock, RefundAccount overrideAccount) {
-		OrderClaim claim = find(claimId);
-		if (claim.getType() != ClaimType.RETURN || !claim.getStatus().isActive()) {
-			throw new BusinessException(ErrorCode.CLAIM_STATUS_CHANGE_NOT_ALLOWED);
-		}
-		if (claim.getRefundStatus() != null) {
-			throw new BusinessException(ErrorCode.CLAIM_REFUND_IN_PROGRESS);
-		}
+		OrderClaim claim = refundableReturn(claimId);
 		Order order = orderRepository.findById(claim.getOrderId())
 				.orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
 		Payment payment = donePayment(order.getId());
-
-		Map<Long, Integer> claimed = new LinkedHashMap<>();
-		claim.getItems().forEach(item -> claimed.merge(item.getOrderItemId(), item.getQuantity(), Integer::sum));
-		boolean allReturned = true;
-		for (OrderItem item : order.getItems()) {
-			int quantity = claimed.getOrDefault(item.getId(), 0);
-			if (quantity > item.returnableQuantity()) {
-				throw new BusinessException(ErrorCode.CLAIM_QUANTITY_EXCEEDED);
-			}
-			allReturned &= item.getReturnedQuantity() + quantity == item.getQuantity();
-		}
-
-		long returnedBefore = 0;
-		long benefitBefore = 0;
-		long pointsBefore = 0;
-		for (OrderClaim previous : orderClaimRepository.findByOrderIdAndTypeAndStatus(order.getId(), ClaimType.RETURN,
-				ClaimStatus.COMPLETED)) {
-			returnedBefore = Math.addExact(returnedBefore, previous.itemAmount());
-			benefitBefore = Math.addExact(benefitBefore, previous.getPointsShare() + previous.getCouponDiscountShare());
-			pointsBefore = Math.addExact(pointsBefore, previous.getPointsShare());
-		}
-		ShippingPolicy policy = shippingPolicyService.current();
-		ReturnRefundCalculator.Result result = ReturnRefundCalculator.calculate(new ReturnRefundCalculator.Input(
-				order.getItemAmount(), order.getDiscountAmount(), order.getPointsUsed(), order.getShippingFee(),
-				returnedBefore, benefitBefore, pointsBefore, claim.itemAmount(), allReturned,
-				perClaimFee(policy.getReturnShippingFee(), policy, claim), !buyerPays));
+		ReturnRefundCalculator.Result result = calculateRefund(claim, order, buyerPays).result();
 		long balanceBefore = payment.getBalanceAmount();
 		if (result.refundAmount() > balanceBefore) {
 			throw new IllegalStateException("반품 환불 금액이 남은 결제 금액보다 큽니다: claim=" + claimId + ", refund="
@@ -317,6 +427,64 @@ public class ClaimTxService {
 		}
 		return new RefundPlan(claimId, order.getOrderNo(), order.getTotalAmount(), payment.getPaymentKey(),
 				result.refundAmount(), balanceBefore, idempotencyKey, accountRequired, account, now);
+	}
+
+	/** 반품 환불 예정 금액. 완료할 때(startRefund)와 같은 계산이고 아무것도 바꾸지 않는다. */
+	@Transactional(readOnly = true)
+	public ClaimRefundPreviewResponse refundPreview(Long claimId, boolean buyerPays) {
+		OrderClaim claim = refundableReturn(claimId);
+		Order order = orderRepository.findById(claim.getOrderId())
+				.orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
+		Payment payment = donePayment(order.getId());
+		RefundCalculation calculation = calculateRefund(claim, order, buyerPays);
+		boolean accountRequired = payment.isVirtualAccount() && calculation.result().refundAmount() > 0;
+		return ClaimRefundPreviewResponse.of(calculation.result(), calculation.allReturned(), accountRequired,
+				accountRequired && refundAccountStore.find(order.getId()).isPresent());
+	}
+
+	/** 환불할 수 있는 반품(처리 중이고 환불을 시작하지 않은). 아니면 409 */
+	private OrderClaim refundableReturn(Long claimId) {
+		OrderClaim claim = find(claimId);
+		if (claim.getType() != ClaimType.RETURN || !claim.getStatus().isActive()) {
+			throw new BusinessException(ErrorCode.CLAIM_STATUS_CHANGE_NOT_ALLOWED);
+		}
+		if (claim.getRefundStatus() != null) {
+			throw new BusinessException(ErrorCode.CLAIM_REFUND_IN_PROGRESS);
+		}
+		return claim;
+	}
+
+	private record RefundCalculation(ReturnRefundCalculator.Result result, boolean allReturned) {
+	}
+
+	/** 앞서 완료한 반품의 몫을 빼고 이번 반품의 환불 금액을 계산한다. 남은 수량보다 많이 반품하면 409 */
+	private RefundCalculation calculateRefund(OrderClaim claim, Order order, boolean buyerPays) {
+		Map<Long, Integer> claimed = new LinkedHashMap<>();
+		claim.getItems().forEach(item -> claimed.merge(item.getOrderItemId(), item.getQuantity(), Integer::sum));
+		boolean allReturned = true;
+		for (OrderItem item : order.getItems()) {
+			int quantity = claimed.getOrDefault(item.getId(), 0);
+			if (quantity > item.returnableQuantity()) {
+				throw new BusinessException(ErrorCode.CLAIM_QUANTITY_EXCEEDED);
+			}
+			allReturned &= item.getReturnedQuantity() + quantity == item.getQuantity();
+		}
+
+		long returnedBefore = 0;
+		long benefitBefore = 0;
+		long pointsBefore = 0;
+		for (OrderClaim previous : orderClaimRepository.findByOrderIdAndTypeAndStatus(order.getId(), ClaimType.RETURN,
+				ClaimStatus.COMPLETED)) {
+			returnedBefore = Math.addExact(returnedBefore, previous.itemAmount());
+			benefitBefore = Math.addExact(benefitBefore, previous.getPointsShare() + previous.getCouponDiscountShare());
+			pointsBefore = Math.addExact(pointsBefore, previous.getPointsShare());
+		}
+		ShippingPolicy policy = shippingPolicyService.current();
+		ReturnRefundCalculator.Result result = ReturnRefundCalculator.calculate(new ReturnRefundCalculator.Input(
+				order.getItemAmount(), order.getDiscountAmount(), order.getPointsUsed(), order.getShippingFee(),
+				returnedBefore, benefitBefore, pointsBefore, claim.itemAmount(), allReturned,
+				perClaimFee(policy.getReturnShippingFee(), policy, claim), !buyerPays));
+		return new RefundCalculation(result, allReturned);
 	}
 
 	/**
@@ -412,6 +580,17 @@ public class ClaimTxService {
 		return paymentRepository.findFirstByOrderIdOrderByIdDesc(orderId)
 				.filter(p -> p.getStatus() == PaymentStatus.DONE)
 				.orElseThrow(() -> new BusinessException(ErrorCode.CLAIM_NOT_ALLOWED));
+	}
+
+	/** 이 회원의 신청. 다른 회원의 신청이면 없는 것처럼 404 */
+	private OrderClaim owned(Long memberId, Long claimId) {
+		return orderClaimRepository.findById(claimId)
+				.filter(claim -> claim.getMemberId().equals(memberId))
+				.orElseThrow(() -> new BusinessException(ErrorCode.CLAIM_NOT_FOUND));
+	}
+
+	private static String strip(String value) {
+		return value == null ? null : value.strip();
 	}
 
 	private OrderClaim find(Long claimId) {
