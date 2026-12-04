@@ -301,7 +301,7 @@ Access 토큰은 웹·앱 모두 응답 본문으로 받아 `Authorization: Bear
 
 ## 카카오·구글 로그인
 
-회원(웹·앱)이 카카오·구글 계정으로 가입하고 로그인합니다(#225). 관리자 계정은 쓸 수 없습니다(관리자 로그인과 OTP만).
+회원(웹·앱)이 카카오·구글 계정으로 가입하고 로그인합니다(#225). 로그인한 회원은 이메일이 다른 카카오·구글 계정도 연결할 수 있습니다(#260). 관리자 계정은 쓸 수 없습니다(관리자는 이메일 로그인만).
 
 | | 웹 (`/api/v1/auth/social`) | 앱 (`/api/v1/app/auth/social`) |
 |---|---|---|
@@ -309,13 +309,19 @@ Access 토큰은 웹·앱 모두 응답 본문으로 받아 `Authorization: Bear
 | 처음 온 사람 | `signupRequired: true`와 `signupToken`(10분, 1회), `email`, `name` | 같음 |
 | 가입 | `POST /signup`에 `{"signupToken", "name", "phone", "termsAgreed", "privacyAgreed", "marketingAgreed"}` | 같음 |
 | 토큰 | 이메일 로그인과 같음(Access는 본문, Refresh는 쿠키) | 앱 로그인과 같음(모두 본문) |
+| 연결(로그인한 회원) | `POST /api/v1/me/social-accounts/{provider}`에 `{"code", "redirectUri", "codeVerifier"}`(셋 다 필요) | 같은 주소에 `{"token"}` |
 
 - **흐름:** 웹은 프론트가 카카오·구글 로그인 화면으로 보내고(인가 요청의 `state`·PKCE는 프론트가 관리), 돌아올 주소로 받은 `code`를 서버로 보냅니다. 서버가 코드를 교환해 사용자를 확인합니다. `redirectUri`는 `SOCIAL_REDIRECT_URIS`에 등록한 주소만 받습니다(400 `SOCIAL_REDIRECT_URI_NOT_ALLOWED`). 앱은 SDK가 받은 토큰을 보내고, 서버가 구글 ID 토큰의 서명·발급자·대상(`GOOGLE_CLIENT_ID`·`GOOGLE_APP_CLIENT_IDS`)과 카카오 토큰의 앱(`KAKAO_APP_ID`)을 확인합니다.
 - **같은 이메일의 회원:** 연결이 없고 같은 이메일로 가입한 회원이 있으면, 카카오·구글이 인증한 이메일일 때만 그 회원에 자동으로 연결하고 로그인합니다. 인증되지 않은 이메일이면 409(`SOCIAL_EMAIL_NOT_VERIFIED`)로 이메일 로그인을 안내합니다. 이메일 제공에 동의하지 않은 카카오 계정은 가입할 수 없습니다(400 `SOCIAL_EMAIL_REQUIRED`, 카카오 콘솔에서 이메일을 필수 동의로 둡니다).
 - **비밀번호 없는 회원:** 카카오·구글로 가입한 회원은 비밀번호가 없어(`GET /api/v1/me`의 `hasPassword: false`) 이메일 로그인을 할 수 없고, 비밀번호 찾기로 비밀번호를 정하면 쓸 수 있습니다. 비밀번호 변경은 400(`PASSWORD_NOT_SET`), 탈퇴는 비밀번호 없이 합니다.
-- **연결 관리:** `GET /api/v1/me/social-accounts`(연결 목록), `DELETE /api/v1/me/social-accounts/{provider}`(연결 끊기). 비밀번호가 없는 계정의 마지막 연결은 끊을 수 없습니다(409 `SOCIAL_UNLINK_NOT_ALLOWED`). 탈퇴하면 연결을 지우고, `KAKAO_ADMIN_KEY`가 있으면 카카오 연결 끊기도 부릅니다(카카오 정책).
+- **연결 관리:** `GET /api/v1/me/social-accounts`(연결 목록), `POST /api/v1/me/social-accounts/{provider}`(연결하기), `DELETE /api/v1/me/social-accounts/{provider}`(연결 끊기). 비밀번호가 없는 계정의 마지막 연결은 끊을 수 없습니다(409 `SOCIAL_UNLINK_NOT_ALLOWED`). 탈퇴하면 연결을 지우고, `KAKAO_ADMIN_KEY`가 있으면 카카오 연결 끊기도 부릅니다(카카오 정책).
+- **연결하기(#260):** 로그인한 회원이 내 정보에서 연결합니다. 이메일이 달라도(인증 여부와 상관없이) 연결하고, 그다음부터 그 계정으로 로그인합니다. 응답은 연결한 뒤의 연결 목록입니다.
+  - 웹은 PKCE가 꼭 필요합니다(`codeVerifier`가 없거나 웹·앱 값을 섞으면 400 `SOCIAL_LINK_REQUEST_INVALID`). 남이 받은 인가 코드를 회원 화면에 끼워 넣어 그 사람의 카카오·구글을 내 계정에 연결시키는(그 사람이 내 계정으로 로그인하게 되는) 공격을 막습니다. 프론트는 인가 요청의 `state`도 돌아온 값과 비교합니다.
+  - 다른 회원에 연결된 계정은 409 `SOCIAL_ACCOUNT_IN_USE`, 같은 제공자의 다른 계정을 이미 연결했으면 409 `SOCIAL_ALREADY_LINKED`(먼저 끊기)이고, 같은 계정을 다시 연결하면 그대로 성공합니다.
+  - 카카오·구글이 확인해 주지 않으면 400 `SOCIAL_LINK_FAILED`입니다(로그인한 상태라 401을 쓰지 않음). 관리자 계정은 카카오·구글에 묻기 전에 403으로 거절하고 감사 로그에 남깁니다.
+  - 연결용 콜백 주소를 따로 두면 그 주소도 `SOCIAL_REDIRECT_URIS`와 카카오·구글 콘솔에 등록합니다.
 - **설정:** `SOCIAL_REDIRECT_URIS`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_APP_CLIENT_IDS`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET`, `KAKAO_APP_ID`, `KAKAO_ADMIN_KEY`. 비밀 값은 서버 환경변수·시크릿으로만 넣습니다. 키가 없는 제공자는 503(`SOCIAL_LOGIN_NOT_CONFIGURED`)입니다.
-- **같은 규칙:** IP별 요청 제한(로그인은 이메일 로그인과, 가입은 이메일 가입과 한 묶음), 앱 API의 브라우저 요청 거절(403)은 이메일 로그인과 같습니다. 가입 대기에는 토큰 해시만 저장하고, 지난 가입 대기는 매시간 지웁니다.
+- **같은 규칙:** IP별 요청 제한(로그인은 이메일 로그인과, 가입은 이메일 가입과 한 묶음, 연결하기는 따로), 앱 API의 브라우저 요청 거절(403)은 이메일 로그인과 같습니다. 가입 대기에는 토큰 해시만 저장하고, 지난 가입 대기는 매시간 지웁니다.
 
 ## 로그인 시도 제한
 
