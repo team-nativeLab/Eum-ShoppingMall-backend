@@ -93,7 +93,7 @@ class RedisOutageIntegrationTests {
 		insertMember(MEMBER_EMAIL, "USER");
 		insertMember(ADMIN_EMAIL, "ADMIN");
 		String memberToken = login("/api/v1/auth/login", MEMBER_EMAIL);
-		String adminToken = login("/api/v1/admin/auth/login", ADMIN_EMAIL);
+		String adminToken = login("/api/v1/auth/login", ADMIN_EMAIL);
 		mockMvc.perform(withToken(get("/api/v1/admin/orders"), adminToken)).andExpect(status().isOk());
 
 		REDIS.getDockerClient().pauseContainerCmd(REDIS.getContainerId()).exec();
