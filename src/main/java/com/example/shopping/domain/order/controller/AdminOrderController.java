@@ -65,7 +65,8 @@ public class AdminOrderController {
 
 	/**
 	 * ADM-011 주문 상태 변경·송장 등록. 상태는 PAID → PREPARING → SHIPPED → DELIVERED 순서로 한 단계씩만 바꾸고,
-	 * SHIPPED는 택배사·송장번호가 있어야 한다(요청 본문 설명 참고).
+	 * SHIPPED는 택배사·송장번호가 있어야 한다(요청 본문 설명 참고). 고객이 취소를 신청(처리 중)한 주문은 SHIPPED로 바꿀 수 없다
+	 * (409 ORDER_CANCEL_CLAIM_PENDING). 신청을 먼저 완료하거나 거절한다.
 	 *
 	 * @param orderId 주문 ID(주문번호가 아니다)
 	 */

@@ -22,4 +22,14 @@ public interface PaymentGateway {
 	 * PG가 거절한다(PgRejectedException의 code: INVALID_REFUND_ACCOUNT_INFO 등).
 	 */
 	PgPayment cancel(String paymentKey, String reason, String idempotencyKey, RefundAccount refundAccount);
+
+	/**
+	 * 결제 일부를 취소(환불)한다(반품, #258). 같은 idempotencyKey로 다시 보내도 한 번만 취소된다.
+	 * 응답의 balanceAmount가 남은 결제 금액이다(전부 취소되면 status CANCELED).
+	 *
+	 * @param cancelAmount  취소할 금액(원, 1 이상)
+	 * @param refundAccount 입금까지 끝난 가상계좌 결제면 환불받을 계좌. 다른 결제 수단이면 null
+	 */
+	PgPayment cancelPartial(String paymentKey, String reason, String idempotencyKey, long cancelAmount,
+			RefundAccount refundAccount);
 }

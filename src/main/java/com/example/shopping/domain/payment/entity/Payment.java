@@ -117,6 +117,15 @@ public class Payment extends BaseTimeEntity {
 		maskVirtualAccount();
 	}
 
+	/** 결제 일부를 취소한(반품 환불, #258) 뒤 PG가 알려 준 남은 결제 금액을 반영한다. */
+	public void recordPartialCancel(long balanceAfter) {
+		if (status != PaymentStatus.DONE || balanceAfter < 0 || balanceAfter > balanceAmount) {
+			throw new IllegalStateException("부분 취소를 반영할 수 없는 결제입니다: status=" + status + ", balance="
+					+ balanceAmount + " -> " + balanceAfter);
+		}
+		balanceAmount = balanceAfter;
+	}
+
 	public void expireVirtualAccount() {
 		if (status != PaymentStatus.WAITING_DEPOSIT) {
 			throw new IllegalStateException("가상계좌 입금 대기 결제가 아닙니다.");

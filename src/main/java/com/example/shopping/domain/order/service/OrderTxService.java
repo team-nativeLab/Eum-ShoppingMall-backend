@@ -10,6 +10,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.example.shopping.domain.benefit.service.OrderBenefitService;
 import com.example.shopping.domain.cart.repository.CartItemRepository;
+import com.example.shopping.domain.claim.entity.ClaimStatus;
+import com.example.shopping.domain.claim.entity.ClaimType;
+import com.example.shopping.domain.claim.repository.OrderClaimRepository;
 import com.example.shopping.domain.history.entity.StatusHistoryTarget;
 import com.example.shopping.domain.history.service.StatusHistoryService;
 import com.example.shopping.domain.order.entity.Order;
@@ -44,6 +47,7 @@ public class OrderTxService {
 	private final PaymentWebhookSecrets webhookSecrets;
 	private final StatusHistoryService statusHistoryService;
 	private final OrderBenefitService orderBenefitService;
+	private final OrderClaimRepository orderClaimRepository;
 
 	/** 결제 승인을 시작한다. 이미 진행 중이거나 끝났거나 기한이 지났으면 false */
 	@Transactional
@@ -220,6 +224,7 @@ public class OrderTxService {
 
 	/**
 	 * 주문이 결제 전에 끝나거나 전액 취소되어 잡아 둔 것을 돌려준다: 재고, 쓴 쿠폰·적립금(#256).
+	 * 처리 중인 취소 신청(#258)은 주문이 끝났으므로 완료로 바꾼다(관리자 처리, 고객 바로 취소, 만료 어느 경로든).
 	 * 부르는 곳은 모두 끝 상태(만료·취소)로 바꾸는 데 성공했을 때만 부르므로 주문마다 한 번만 실행된다.
 	 */
 	private void releaseHolds(Long orderId) {
@@ -229,6 +234,17 @@ public class OrderTxService {
 		// 재고 쿼리가 영속성 컨텍스트를 비우므로 값을 먼저 꺼내 둔다.
 		orderedQuantities(orderId).forEach(q -> productSkuRepository.increaseStock(q[0], (int) q[1]));
 		orderBenefitService.restore(orderId, memberId, pointsUsed);
+		completeCancelClaims(orderId);
+	}
+
+	private void completeCancelClaims(Long orderId) {
+		LocalDateTime now = LocalDateTime.now();
+		for (Long claimId : orderClaimRepository.findIds(orderId, ClaimType.CANCEL, ClaimStatus.ACTIVE)) {
+			if (orderClaimRepository.complete(claimId, ClaimStatus.ACTIVE, ClaimStatus.COMPLETED, 0, now) == 1) {
+				statusHistoryService.record(StatusHistoryTarget.CLAIM, claimId, ClaimStatus.COMPLETED,
+						"주문 취소·만료로 완료");
+			}
+		}
 	}
 
 	/** 주문한 수량만큼 상품의 누적 판매 수량(인기순 정렬 기준)을 더하거나(sign = 1, 결제 완료) 뺀다(sign = -1, 취소). */

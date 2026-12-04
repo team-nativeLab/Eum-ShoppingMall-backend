@@ -84,14 +84,15 @@ public record AdminOrderDetailResponse(Long id, String orderNo, Long memberId, O
 	 * @param optionName  주문할 때의 옵션 이름
 	 * @param orderPrice  주문할 때의 단가(원)
 	 * @param quantity    수량
-	 * @param status      품목 상태. ORDERED(주문), CANCELED(취소), RETURNED(반품)
+	 * @param status      품목 상태. ORDERED(주문), CANCELED(취소), RETURNED(모두 반품)
+	 * @param returnedQuantity 반품을 완료한 수량(#258). 반품·교환을 신청할 때 이 품목 ID(id)와 남은 수량(quantity - returnedQuantity)을 쓴다.
 	 */
 	public record ItemResponse(Long id, Long skuId, String productName, String optionName, long orderPrice,
-			int quantity, OrderItemStatus status) {
+			int quantity, OrderItemStatus status, int returnedQuantity) {
 
 		static ItemResponse from(OrderItem item) {
 			return new ItemResponse(item.getId(), item.getSkuId(), item.getProductName(), item.getOptionName(),
-					item.getOrderPrice(), item.getQuantity(), item.getStatus());
+					item.getOrderPrice(), item.getQuantity(), item.getStatus(), item.getReturnedQuantity());
 		}
 	}
 
