@@ -59,7 +59,7 @@ class RateLimitIntegrationTests {
 	}
 
 	@Test
-	void 회원과_관리자_로그인_한도를_우회하려_경로를_바꿔도_같은_IP는_429를_받는다() throws Exception {
+	void 웹과_앱_로그인_한도를_우회하려_경로를_바꿔도_같은_IP는_429를_받는다() throws Exception {
 		avoidMinuteBoundary();
 		String body = """
 				{"email":"nobody@example.com","password":"wrong-pass-1234"}
@@ -71,7 +71,7 @@ class RateLimitIntegrationTests {
 			return request;
 		}).contentType(MediaType.APPLICATION_JSON).content(body))
 				.andExpect(status().isUnauthorized());
-		mockMvc.perform(post("/api/v1/admin/auth/login").with(request -> {
+		mockMvc.perform(post("/api/v1/app/auth/login").with(request -> {
 			request.setRemoteAddr(remoteAddress);
 			return request;
 		}).contentType(MediaType.APPLICATION_JSON).content(body))

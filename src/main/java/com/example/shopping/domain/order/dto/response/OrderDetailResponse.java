@@ -20,9 +20,11 @@ import com.example.shopping.domain.payment.entity.PaymentStatus;
  *                        EXPIRED(결제 기한 만료)
  * @param orderName       주문명(예: 안전모 외 2건)
  * @param itemAmount      상품 금액 합계(원)
- * @param discountAmount  할인 금액(원). 할인 기능이 없어 지금은 0
+ * @param discountAmount  쿠폰 할인 금액(원, #256). 쿠폰을 쓰지 않았으면 0
+ * @param pointsUsed      쓴 적립금(원, #256). 쓰지 않았으면 0
  * @param shippingFee     배송비(원)
- * @param totalAmount     결제 금액(원) = itemAmount - discountAmount + shippingFee
+ * @param remoteAreaFee   shippingFee에 들어 있는 제주·도서산간 추가 배송비(원, #254). 없으면 0
+ * @param totalAmount     결제 금액(원) = itemAmount - discountAmount - pointsUsed + shippingFee
  * @param shippingAddress 배송지
  * @param courier         택배사. 발송 전이면 null
  * @param trackingNumber  송장번호. 발송 전이면 null
@@ -40,7 +42,9 @@ public record OrderDetailResponse(
 		String orderName,
 		long itemAmount,
 		long discountAmount,
+		long pointsUsed,
 		long shippingFee,
+		long remoteAreaFee,
 		long totalAmount,
 		AddressResponse shippingAddress,
 		String courier,
@@ -55,7 +59,9 @@ public record OrderDetailResponse(
 
 	public static OrderDetailResponse of(Order order, Payment payment) {
 		return new OrderDetailResponse(order.getOrderNo(), order.getStatus(), order.getOrderName(),
-				order.getItemAmount(), order.getDiscountAmount(), order.getShippingFee(), order.getTotalAmount(),
+				order.getItemAmount(), order.getDiscountAmount(), order.getPointsUsed(), order.getShippingFee(),
+				order.getRemoteAreaFee(),
+				order.getTotalAmount(),
 				AddressResponse.from(order.getShippingAddress()), order.getCourier(), order.getTrackingNumber(),
 				order.getItems().stream().map(ItemResponse::from).toList(), PaymentResponse.from(payment),
 				order.getCreatedAt(), order.getPaidAt(), order.getExpiresAt(),

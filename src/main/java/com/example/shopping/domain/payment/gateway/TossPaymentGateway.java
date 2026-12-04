@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
@@ -77,6 +78,21 @@ public class TossPaymentGateway implements PaymentGateway {
 						"accountNumber", refundAccount.accountNumber(),
 						"holderName", refundAccount.holderName())),
 				paymentKey);
+	}
+
+	@Override
+	public PgPayment cancelPartial(String paymentKey, String reason, String idempotencyKey, long cancelAmount,
+			RefundAccount refundAccount) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("cancelReason", reason);
+		body.put("cancelAmount", cancelAmount);
+		if (refundAccount != null) {
+			body.put("refundReceiveAccount", Map.of(
+					"bank", refundAccount.bankCode(),
+					"accountNumber", refundAccount.accountNumber(),
+					"holderName", refundAccount.holderName()));
+		}
+		return call(HttpMethod.POST, "/v1/payments/{paymentKey}/cancel", idempotencyKey, body, paymentKey);
 	}
 
 	/** 호출 결과를 pg.requests{outcome} 지표로 센다. 카드 거절 같은 업무 거절(rejected)은 PG 장애(unavailable)가 아니다. */

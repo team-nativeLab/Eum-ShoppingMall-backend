@@ -86,10 +86,10 @@ class LoginLockTests {
 	void 관리자_로그인도_막고_막힌_시도를_감사_로그에_남긴다() throws Exception {
 		insertMember("lock-admin@example.com", "ADMIN");
 		for (int i = 0; i < 3; i++) {
-			postJson("/api/v1/admin/auth/login", credentials("lock-admin@example.com", WRONG))
+			postJson("/api/v1/auth/login", credentials("lock-admin@example.com", WRONG))
 					.andExpect(status().isUnauthorized());
 		}
-		postJson("/api/v1/admin/auth/login", credentials("lock-admin@example.com", PASSWORD))
+		postJson("/api/v1/auth/login", credentials("lock-admin@example.com", PASSWORD))
 				.andExpect(status().isTooManyRequests())
 				.andExpect(jsonPath("$.code").value("LOGIN_LOCKED"));
 
@@ -99,25 +99,17 @@ class LoginLockTests {
 	}
 
 	@Test
-	void 다른_쪽_로그인_API에_맞는_비밀번호를_넣으면_실패로_세어_비밀번호가_맞았는지_드러나지_않는다() throws Exception {
-		// 맞았을 때 횟수를 지우면 잠금이 풀리는 것으로 비밀번호가 맞았는지 알 수 있다(#163).
+	void 앱_로그인에_관리자_계정의_맞는_비밀번호를_넣어도_실패로_세어_비밀번호가_맞았는지_드러나지_않는다() throws Exception {
+		// 관리자는 웹 로그인만 쓴다(#252). 앱 로그인에서 맞았을 때 횟수를 지우면 잠금이 풀리는 것으로 비밀번호가 맞았는지 알 수 있다(#163).
 		insertMember("cross-admin@example.com", "ADMIN");
-		login("cross-admin@example.com", WRONG, "203.0.113.20").andExpect(status().isUnauthorized());
-		login("cross-admin@example.com", WRONG, "203.0.113.20").andExpect(status().isUnauthorized());
-		login("cross-admin@example.com", PASSWORD, "203.0.113.20")
+		postJson("/api/v1/app/auth/login", credentials("cross-admin@example.com", WRONG))
+				.andExpect(status().isUnauthorized());
+		postJson("/api/v1/app/auth/login", credentials("cross-admin@example.com", WRONG))
+				.andExpect(status().isUnauthorized());
+		postJson("/api/v1/app/auth/login", credentials("cross-admin@example.com", PASSWORD))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("LOGIN_FAILED"));
-		postJson("/api/v1/admin/auth/login", credentials("cross-admin@example.com", PASSWORD))
-				.andExpect(status().isTooManyRequests());
-
-		insertMember("cross-member@example.com", "USER");
-		for (int i = 0; i < 2; i++) {
-			postJson("/api/v1/admin/auth/login", credentials("cross-member@example.com", WRONG))
-					.andExpect(status().isUnauthorized());
-		}
-		postJson("/api/v1/admin/auth/login", credentials("cross-member@example.com", PASSWORD))
-				.andExpect(status().isUnauthorized());
-		login("cross-member@example.com", PASSWORD, "203.0.113.21").andExpect(status().isTooManyRequests());
+		login("cross-admin@example.com", PASSWORD, "203.0.113.20").andExpect(status().isTooManyRequests());
 	}
 
 	@Test

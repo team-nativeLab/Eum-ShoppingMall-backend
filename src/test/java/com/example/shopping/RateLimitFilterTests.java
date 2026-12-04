@@ -89,11 +89,11 @@ class RateLimitFilterTests {
 	}
 
 	@Test
-	void 회원과_관리자_로그인은_같은_IP_한도를_공유한다() throws Exception {
+	void 웹과_앱_로그인은_같은_IP_한도를_공유한다() throws Exception {
 		assertThat(call("POST", "/api/v1/auth/login", "10.0.0.1")).isEqualTo(200);
-		assertThat(call("POST", "/api/v1/admin/auth/login", "10.0.0.1")).isEqualTo(200);
+		assertThat(call("POST", "/api/v1/app/auth/login", "10.0.0.1")).isEqualTo(200);
 		assertThat(call("POST", "/api/v1/auth/login", "10.0.0.1")).isEqualTo(200);
-		assertThat(call("POST", "/api/v1/admin/auth/login", "10.0.0.1")).isEqualTo(429);
+		assertThat(call("POST", "/api/v1/app/auth/login", "10.0.0.1")).isEqualTo(429);
 
 		// 다른 IP의 사용자는 같은 이메일이라도 독립적으로 시도할 수 있다.
 		assertThat(call("POST", "/api/v1/auth/login", "10.0.0.2")).isEqualTo(200);

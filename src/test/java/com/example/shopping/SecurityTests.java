@@ -97,11 +97,11 @@ class SecurityTests {
 		insertMember(EMAIL, "ADMIN");
 
 		for (int i = 0; i < 5; i++) {
-			loginFrom("/api/v1/admin/auth/login", EMAIL, "wrong-pass-" + i, "198.51.100.20")
+			loginFrom("/api/v1/auth/login", EMAIL, "wrong-pass-" + i, "198.51.100.20")
 					.andExpect(status().isUnauthorized())
 					.andExpect(jsonPath("$.code").value("LOGIN_FAILED"));
 		}
-		loginFrom("/api/v1/admin/auth/login", EMAIL, PASSWORD, "198.51.100.21")
+		loginFrom("/api/v1/auth/login", EMAIL, PASSWORD, "198.51.100.21")
 				.andExpect(status().isOk());
 	}
 
@@ -123,7 +123,7 @@ class SecurityTests {
 	void 관리자는_관리자_전용_쿠키로_재발급받고_회원_재발급으로는_관리자_토큰을_받을_수_없다() throws Exception {
 		insertMember(EMAIL, "ADMIN");
 
-		MockHttpServletResponse loginResponse = mockMvc.perform(post("/api/v1/admin/auth/login")
+		MockHttpServletResponse loginResponse = mockMvc.perform(post("/api/v1/auth/login")
 						.contentType(MediaType.APPLICATION_JSON).content(credentials(EMAIL, PASSWORD)))
 				.andExpect(status().isOk())
 				.andReturn().getResponse();
@@ -192,20 +192,22 @@ class SecurityTests {
 	}
 
 	@Test
-	void OTP를_요구하지_않는_설정에서도_OTP를_등록한_관리자에게는_요구한다() throws Exception {
+	void OTP를_보류하면_OTP를_등록한_관리자도_비밀번호만으로_관리자_세션을_받는다() throws Exception {
 		long adminId = insertMember(EMAIL, "ADMIN");
 		jdbcTemplate.update("""
 				insert into admin_mfa (member_id, secret_ciphertext, enabled_at, last_used_step, created_at, updated_at)
 				values (?, 'v1:test', now(), 0, now(), now())
 				""", adminId);
 
-		mockMvc.perform(post("/api/v1/admin/auth/login")
+		// ADMIN_MFA_REQUIRED 기본값(false)은 OTP 보류다(#252). 등록한 관리자에게도 OTP를 묻지 않는다.
+		mockMvc.perform(post("/api/v1/auth/login")
 						.contentType(MediaType.APPLICATION_JSON).content(credentials(EMAIL, PASSWORD)))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.data.mfaRequired").value(true))
-				.andExpect(jsonPath("$.data.mfaSetupRequired").value(false))
-				.andExpect(jsonPath("$.data.accessToken").doesNotExist())
-				.andExpect(result -> assertThat(result.getResponse().getHeader(HttpHeaders.SET_COOKIE)).isNull());
+				.andExpect(jsonPath("$.data.role").value("ADMIN"))
+				.andExpect(jsonPath("$.data.mfaRequired").value(false))
+				.andExpect(jsonPath("$.data.accessToken").exists())
+				.andExpect(result -> assertThat(result.getResponse().getHeader(HttpHeaders.SET_COOKIE))
+						.startsWith(ADMIN_REFRESH_COOKIE + "="));
 	}
 
 	@Test
@@ -215,7 +217,7 @@ class SecurityTests {
 		adminRefresh(new Cookie(ADMIN_REFRESH_COOKIE, memberCookie.getValue())).andExpect(status().isUnauthorized());
 
 		insertMember("admin@example.com", "ADMIN");
-		Cookie adminCookie = mockMvc.perform(post("/api/v1/admin/auth/login")
+		Cookie adminCookie = mockMvc.perform(post("/api/v1/auth/login")
 						.contentType(MediaType.APPLICATION_JSON).content(credentials("admin@example.com", PASSWORD)))
 				.andReturn().getResponse().getCookie(ADMIN_REFRESH_COOKIE);
 		MockHttpServletResponse logout = mockMvc.perform(post("/api/v1/admin/auth/logout")
@@ -578,7 +580,7 @@ class SecurityTests {
 	}
 
 	private MockHttpServletResponse adminLoginResponse(String email) throws Exception {
-		return mockMvc.perform(post("/api/v1/admin/auth/login")
+		return mockMvc.perform(post("/api/v1/auth/login")
 						.contentType(MediaType.APPLICATION_JSON).content(credentials(email, PASSWORD)))
 				.andExpect(status().isOk())
 				.andReturn().getResponse();

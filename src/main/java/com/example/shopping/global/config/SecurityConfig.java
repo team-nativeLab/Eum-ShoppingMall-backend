@@ -120,7 +120,7 @@ public class SecurityConfig {
 						BearerTokenAuthenticationFilter.class);
 		warnIfAdminOriginsMisconfigured(allowedOrigins, adminOrigins);
 		if (!adminSecurity.mfaRequired()) {
-			log.warn("ADMIN_MFA_REQUIRED=false: OTP를 등록하지 않은 관리자는 비밀번호만으로 로그인합니다. 운영에서는 켜 두어야 합니다.");
+			log.warn("ADMIN_MFA_REQUIRED=false: 관리자 OTP를 보류 중이라 관리자는 비밀번호만으로 로그인합니다(#252).");
 		}
 		return http.build();
 	}

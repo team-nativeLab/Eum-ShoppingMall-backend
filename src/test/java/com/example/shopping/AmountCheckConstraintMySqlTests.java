@@ -101,6 +101,19 @@ class AmountCheckConstraintMySqlTests {
 				"ck_order_item_order_price", "ck_order_item_quantity",
 				"ck_payment_approved_amount", "ck_payment_balance_amount",
 				"ck_shipping_policy_shipping_fee", "ck_shipping_policy_free_shipping_threshold",
+				// 제주·도서산간 추가 배송비와 반품·교환 배송비(V45, #254)
+				"ck_shipping_policy_jeju_extra_fee", "ck_shipping_policy_island_extra_fee",
+				"ck_shipping_policy_return_shipping_fee", "ck_shipping_policy_exchange_shipping_fee",
+				"ck_orders_remote_area_fee",
+				// 쿠폰·적립금(V46, #256)
+				"ck_coupon_benefit_value", "ck_coupon_max_discount_amount", "ck_coupon_minimum_order_amount",
+				"ck_coupon_issue_limit", "ck_coupon_validity_days", "ck_coupon_issued_count",
+				"ck_member_point_balance", "ck_orders_points_used",
+				// 취소·반품·교환 신청(V47, #258)
+				"ck_order_claim_shipping_fee", "ck_order_claim_refund_amount", "ck_order_claim_refund_points",
+				"ck_order_claim_points_share", "ck_order_claim_coupon_discount_share",
+				"ck_order_claim_shipping_fee_refund", "ck_order_claim_item_quantity",
+				"ck_order_claim_attachment_size_bytes", "ck_order_item_returned_quantity",
 				// 리뷰 별점(1~5)과 상품의 리뷰 수·별점 합계(V28)
 				"ck_product_review_rating", "ck_product_review_count");
 	}

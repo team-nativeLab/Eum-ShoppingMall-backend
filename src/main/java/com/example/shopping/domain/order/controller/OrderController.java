@@ -21,9 +21,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.example.shopping.domain.order.dto.request.OrderCancelRequest;
 import com.example.shopping.domain.order.dto.request.OrderCreateRequest;
+import com.example.shopping.domain.order.dto.request.OrderPreviewRequest;
 import com.example.shopping.domain.order.dto.request.RefundAccountRequest;
 import com.example.shopping.domain.order.dto.response.OrderCreateResponse;
 import com.example.shopping.domain.order.dto.response.OrderDetailResponse;
+import com.example.shopping.domain.order.dto.response.OrderPreviewResponse;
 import com.example.shopping.domain.order.dto.response.OrderSummaryResponse;
 import com.example.shopping.domain.order.dto.response.RefundAccountVerifyResponse;
 import com.example.shopping.domain.order.dto.response.RefundBankResponse;
@@ -54,7 +56,9 @@ public class OrderController {
 	private final OrderCancelService orderCancelService;
 
 	/**
-	 * WEB-015, 016 주문 생성. 주문할 옵션·수량과 배송지를 함께 보낸다 (금액은 서버가 계산한다).
+	 * WEB-015, 016 주문 생성. 주문할 옵션·수량과 배송지, 쓸 쿠폰·적립금을 함께 보낸다 (금액은 서버가 계산한다).
+	 * 쿠폰을 쓸 수 없으면 409(COUPON_NOT_APPLICABLE·COUPON_MINIMUM_ORDER_NOT_MET), 남의·없는 쿠폰은 404(COUPON_NOT_FOUND),
+	 * 적립금이 모자라면 409(POINTS_INSUFFICIENT)다.
 	 * 주문 버튼을 여러 번 눌러도 주문이 하나만 생기도록 Idempotency-Key 헤더에 주문 시도마다 새 UUID를 넣어 보낸다.
 	 *
 	 * @param idempotencyKey 주문 시도마다 새로 만든 UUID. 같은 키로 다시 보내도 주문은 하나만 생긴다.
@@ -69,6 +73,18 @@ public class OrderController {
 		}
 		String key = StringUtils.hasText(idempotencyKey) ? idempotencyKey.trim() : null;
 		return ApiResponse.ok(orderService.createOrder(CurrentMember.id(jwt), key, request));
+	}
+
+	/**
+	 * 주문서 금액 미리 계산(#256). 쿠폰·적립금·배송지를 바꿀 때마다 불러 상품 금액·할인·배송비·결제 금액을 보여 준다.
+	 * 주문과 같은 확인을 하므로 쓸 수 없는 쿠폰(COUPON_NOT_APPLICABLE, COUPON_MINIMUM_ORDER_NOT_MET), 모자란 적립금
+	 * (POINTS_INSUFFICIENT, POINTS_EXCEED_ORDER), 100원 미만 결제(ORDER_PAYMENT_AMOUNT_TOO_SMALL)는 주문과 같은 오류다.
+	 * 주문을 만들지 않고 재고·쿠폰·적립금도 잡지 않는다.
+	 */
+	@PostMapping("/orders/preview")
+	public ApiResponse<OrderPreviewResponse> previewOrder(@AuthenticationPrincipal Jwt jwt,
+			@Valid @RequestBody OrderPreviewRequest request) {
+		return ApiResponse.ok(orderService.preview(CurrentMember.id(jwt), request));
 	}
 
 	/** WEB-020 내 주문 목록 */
