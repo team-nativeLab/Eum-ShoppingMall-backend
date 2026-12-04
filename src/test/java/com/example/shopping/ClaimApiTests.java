@@ -452,6 +452,181 @@ class ClaimApiTests {
 
 	// ───────── 도우미 ─────────
 
+	@Test
+	void 고객은_접수_상태의_신청만_철회하고_철회하면_다시_신청할_수_있다() throws Exception {
+		long sku = insertProductWithSku("철회 상품", 10000, 10);
+		String orderNo = orderAndPay(buyer, items(sku, 2), null, 0);
+		deliver(orderNo);
+		long itemId = orderItemIds(orderNo).get(0);
+
+		long first = claimId(claim(buyer, orderNo, returnClaim(itemId, 1)));
+		withdraw(other, first).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CLAIM_NOT_FOUND"));
+		withdraw(buyer, first)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.status").value("WITHDRAWN"));
+		mockMvc.perform(get("/api/v1/admin/claims/{claimId}", first).with(admin()))
+				.andExpect(jsonPath("$.data.status").value("WITHDRAWN"))
+				.andExpect(jsonPath("$.data.statusHistory[1].note").value("구매자 철회"));
+		withdraw(buyer, first).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("CLAIM_WITHDRAW_NOT_ALLOWED"));
+		complete(first, null).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("CLAIM_STATUS_CHANGE_NOT_ALLOWED"));
+
+		// 철회한 뒤에는 다시 신청할 수 있고, 처리 중으로 바뀐 신청은 철회할 수 없다.
+		long second = claimId(claim(buyer, orderNo, returnClaim(itemId, 1)));
+		updateClaim(second, "{\"status\":\"PROCESSING\"}").andExpect(status().isOk());
+		withdraw(buyer, second).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("CLAIM_WITHDRAW_NOT_ALLOWED"));
+		claimStatusIs(second, "PROCESSING");
+	}
+
+	@Test
+	void 직접_발송은_고객이_회수_송장을_넣고_관리자는_회수_송장과_교환_상품_송장을_넣는다() throws Exception {
+		long sku = insertProductWithSku("송장 상품", 10000, 10);
+		String orderNo = orderAndPay(buyer, items(sku, 2), null, 0);
+		deliver(orderNo);
+		long itemId = orderItemIds(orderNo).get(0);
+
+		// 방문 회수 송장은 관리자가 넣는다. 반품에는 교환 상품 송장이 없다.
+		long pickup = claimId(claim(buyer, orderNo, returnClaim(itemId, 1)));
+		returnInvoice(buyer, pickup).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("CLAIM_INVOICE_NOT_ALLOWED"));
+		updateClaim(pickup, "{\"exchangeCourier\":\"CJ대한통운\"}").andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("CLAIM_INVOICE_NOT_ALLOWED"));
+		updateClaim(pickup, """
+				{"returnCourier":" CJ대한통운 ","returnTrackingNumber":"111"}
+				""")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.status").value("REQUESTED"))
+				.andExpect(jsonPath("$.data.returnCourier").value("CJ대한통운"))
+				.andExpect(jsonPath("$.data.returnTrackingNumber").value("111"));
+		updateClaim(pickup, "{\"status\":\"REJECTED\"}").andExpect(status().isOk());
+
+		// 직접 발송 교환: 고객이 회수 송장을, 관리자가 교환 상품 송장을 넣고 고객 신청 내역에 보인다.
+		long direct = claimId(claim(buyer, orderNo, """
+				{"type":"EXCHANGE","reason":"상품 불량","description":"다시 보내 주세요",%s,
+				 "items":[{"orderItemId":%d,"quantity":1}]}
+				""".formatted(RETURN_INFO.replace("PICKUP", "DIRECT"), itemId)));
+		returnInvoice(other, direct).andExpect(status().isNotFound());
+		returnInvoice(buyer, direct)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.returnCourier").value("우체국택배"))
+				.andExpect(jsonPath("$.data.returnTrackingNumber").value("6000000000"));
+		updateClaim(direct, """
+				{"exchangeCourier":"CJ대한통운","exchangeTrackingNumber":"222"}
+				""").andExpect(status().isOk());
+		mockMvc.perform(get("/api/v1/me/claims").with(member(buyer)))
+				.andExpect(jsonPath("$.data.content[0].id").value(direct))
+				.andExpect(jsonPath("$.data.content[0].returnTrackingNumber").value("6000000000"))
+				.andExpect(jsonPath("$.data.content[0].exchangeCourier").value("CJ대한통운"))
+				.andExpect(jsonPath("$.data.content[0].exchangeTrackingNumber").value("222"));
+
+		// 끝난 신청의 송장은 고객이 바꿀 수 없다.
+		complete(direct, "{\"buyerPaysShipping\":false}").andExpect(status().isOk());
+		returnInvoice(buyer, direct).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("CLAIM_STATUS_CHANGE_NOT_ALLOWED"));
+	}
+
+	@Test
+	void 교환은_같은_가격의_다른_옵션을_고를_수_있고_완료하면_보낼_옵션의_재고를_빼고_돌려받은_상품을_되돌린다() throws Exception {
+		long small = insertProductWithSku("옵션 교환 상품", 10000, 10);
+		long large = insertSku(small, "L", 10000, 1);
+		long pricier = insertSku(small, "XL", 12000, 5);
+		long otherProduct = insertProductWithSku("다른 상품", 10000, 5);
+		String orderNo = orderAndPay(buyer, items(small, 2), null, 0);
+		deliver(orderNo);
+		long itemId = orderItemIds(orderNo).get(0);
+
+		claimExpecting(orderNo, exchangeClaim(itemId, 1, pricier), 400, "CLAIM_EXCHANGE_OPTION_INVALID");
+		claimExpecting(orderNo, exchangeClaim(itemId, 1, otherProduct), 400, "CLAIM_EXCHANGE_OPTION_INVALID");
+		claimExpecting(orderNo, exchangeClaim(itemId, 2, large), 409, "CLAIM_EXCHANGE_OUT_OF_STOCK");
+		claimExpecting(orderNo, exchangeClaim(itemId, 1, large).replace("EXCHANGE", "RETURN"), 400,
+				"CLAIM_EXCHANGE_OPTION_INVALID");
+
+		long exchange = claimId(claim(buyer, orderNo, exchangeClaim(itemId, 1, large)));
+		mockMvc.perform(get("/api/v1/me/claims").with(member(buyer)))
+				.andExpect(jsonPath("$.data.content[0].items[0].skuId").value(small))
+				.andExpect(jsonPath("$.data.content[0].items[0].exchangeSkuId").value(large))
+				.andExpect(jsonPath("$.data.content[0].items[0].exchangeOptionName").value("L"));
+
+		// 그사이 L이 다 팔리면 완료할 수 없고 아무것도 바뀌지 않는다.
+		jdbcTemplate.update("update product_sku set stock = 0 where id = ?", large);
+		complete(exchange, null).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("CLAIM_EXCHANGE_OUT_OF_STOCK"));
+		claimStatusIs(exchange, "REQUESTED");
+		assertThat(stockOf(small)).isEqualTo(8);
+
+		jdbcTemplate.update("update product_sku set stock = 1 where id = ?", large);
+		complete(exchange, "{\"buyerPaysShipping\":false}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.status").value("COMPLETED"))
+				.andExpect(jsonPath("$.data.shippingFee").value(0))
+				.andExpect(jsonPath("$.data.restock").value(true));
+		assertThat(stockOf(large)).isZero();
+		assertThat(stockOf(small)).isEqualTo(9);
+
+		// 불량 교환(같은 옵션)에서 돌려받은 상품을 재고로 되돌리지 않으면 보낼 상품만 빠진다.
+		long defective = claimId(claim(buyer, orderNo, exchangeClaim(itemId, 1, null)));
+		complete(defective, "{\"buyerPaysShipping\":false,\"restock\":false}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.restock").value(false));
+		assertThat(stockOf(small)).isEqualTo(8);
+	}
+
+	@Test
+	void 관리자는_반품_환불_예정_금액을_미리_보고_완료하면_같은_금액을_돌려준다() throws Exception {
+		long sku = insertProductWithSku("미리 보기 상품", 10000, 10);
+		// 상품 30,000원 + 배송비 3,000원 = 33,000원
+		String orderNo = orderAndPay(buyer, items(sku, 3), null, 0);
+		deliver(orderNo);
+		long itemId = orderItemIds(orderNo).get(0);
+		long returned = claimId(claim(buyer, orderNo, returnClaim(itemId, 1)));
+
+		refundPreview(returned, null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.refundAmount").value(7000))
+				.andExpect(jsonPath("$.data.refundPoints").value(0))
+				.andExpect(jsonPath("$.data.returnShippingFee").value(3000))
+				.andExpect(jsonPath("$.data.shippingFeeRefund").value(0))
+				.andExpect(jsonPath("$.data.couponRestored").value(false))
+				.andExpect(jsonPath("$.data.refundAccountRequired").value(false));
+		refundPreview(returned, "false")
+				.andExpect(jsonPath("$.data.refundAmount").value(10000))
+				.andExpect(jsonPath("$.data.returnShippingFee").value(0));
+		claimStatusIs(returned, "REQUESTED");
+
+		when(paymentGateway.cancelPartial(eq(PAYMENT_KEY), eq(REFUND_REASON), anyString(), eq(7000L), isNull()))
+				.thenReturn(pg(orderNo, PgStatus.OTHER, 33000, 26000));
+		complete(returned, null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.refundAmount").value(7000))
+				.andExpect(jsonPath("$.data.shippingFee").value(3000));
+
+		// 끝난 반품은 미리 볼 수 없다.
+		refundPreview(returned, null).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("CLAIM_STATUS_CHANGE_NOT_ALLOWED"));
+	}
+
+	@Test
+	void 취소_신청이_처리_중인_주문은_배송중으로_바꿀_수_없다() throws Exception {
+		long sku = insertProductWithSku("발송 상품", 10000, 10);
+		String orderNo = orderAndPay(buyer, items(sku, 1), null, 0);
+		long cancel = claimId(claim(buyer, orderNo, cancelClaim("")));
+		long orderId = orderId(orderNo);
+		String ship = """
+				{"status":"SHIPPED","courier":"CJ대한통운","trackingNumber":"1234567890"}
+				""";
+
+		patchOrder(orderId, "{\"status\":\"PREPARING\"}").andExpect(status().isOk());
+		patchOrder(orderId, ship).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("ORDER_CANCEL_CLAIM_PENDING"));
+		assertThat(statusOf(orderNo)).isEqualTo("PREPARING");
+
+		updateClaim(cancel, "{\"status\":\"REJECTED\",\"adminMemo\":\"이미 출고 준비 완료\"}").andExpect(status().isOk());
+		patchOrder(orderId, ship).andExpect(status().isOk());
+		assertThat(statusOf(orderNo)).isEqualTo("SHIPPED");
+	}
+
 	private static String items(long... skuAndQuantity) {
 		StringBuilder json = new StringBuilder();
 		for (int i = 0; i < skuAndQuantity.length; i += 2) {
@@ -550,6 +725,49 @@ class ClaimApiTests {
 			request.contentType(MediaType.APPLICATION_JSON).content(json);
 		}
 		return mockMvc.perform(request);
+	}
+
+	private ResultActions withdraw(long memberId, long claimId) throws Exception {
+		return mockMvc.perform(post("/api/v1/me/claims/{claimId}/withdraw", claimId).with(member(memberId)));
+	}
+
+	private ResultActions returnInvoice(long memberId, long claimId) throws Exception {
+		return mockMvc.perform(put("/api/v1/me/claims/{claimId}/return-invoice", claimId).with(member(memberId))
+				.contentType(MediaType.APPLICATION_JSON).content("""
+						{"courier":"우체국택배","trackingNumber":" 6000000000 "}
+						"""));
+	}
+
+	private ResultActions refundPreview(long claimId, String buyerPaysShipping) throws Exception {
+		MockHttpServletRequestBuilder request = get("/api/v1/admin/claims/{claimId}/refund-preview", claimId)
+				.with(admin());
+		if (buyerPaysShipping != null) {
+			request.param("buyerPaysShipping", buyerPaysShipping);
+		}
+		return mockMvc.perform(request);
+	}
+
+	private ResultActions patchOrder(long orderId, String json) throws Exception {
+		return mockMvc.perform(patch("/api/v1/admin/orders/{orderId}", orderId).with(admin())
+				.contentType(MediaType.APPLICATION_JSON).content(json));
+	}
+
+	private static String exchangeClaim(long orderItemId, int quantity, Long exchangeSkuId) {
+		return """
+				{"type":"EXCHANGE","reason":"사이즈 교환","description":"다른 옵션으로 바꿔 주세요",%s,
+				 "items":[{"orderItemId":%d,"quantity":%d,"exchangeSkuId":%s}]}
+				""".formatted(RETURN_INFO, orderItemId, quantity, exchangeSkuId);
+	}
+
+	/** 같은 상품에 옵션을 더한다. */
+	private long insertSku(long sameProductSkuId, String optionName, long price, int stock) {
+		Long productId = jdbcTemplate.queryForObject("select product_id from product_sku where id = ?", Long.class,
+				sameProductSkuId);
+		jdbcTemplate.update("""
+				insert into product_sku (product_id, option_name, price, stock, version) values (?, ?, ?, ?, 0)
+				""", productId, optionName, price, stock);
+		return jdbcTemplate.queryForObject("select max(id) from product_sku where product_id = ?", Long.class,
+				productId);
 	}
 
 	private void claimStatusIs(long claimId, String status) throws Exception {
