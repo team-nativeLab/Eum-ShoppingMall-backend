@@ -3,6 +3,8 @@ package com.example.shopping;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasKey;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -12,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 import org.junit.jupiter.api.Test;
@@ -21,8 +24,10 @@ import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.jayway.jsonpath.JsonPath;
 
@@ -39,6 +44,9 @@ class OpenApiDocsTests {
 
 	@Autowired
 	private MockMvc mockMvc;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 
 	@Test
 	void 로그인이_필요한_API는_Bearer_토큰을_요구하고_공개_API는_ApiPolicy대로_표시한다() throws Exception {
@@ -99,6 +107,14 @@ class OpenApiDocsTests {
 						.value("#/components/schemas/ErrorResponse"))
 				.andExpect(jsonPath("$.paths['/api/v1/me'].get.responses['401'].content['application/json'].example.code")
 						.value("UNAUTHORIZED"))
+				// 예시도 실제 실패 응답처럼 data가 없고, errors는 입력값 오류(400)에만 있다(#263).
+				.andExpect(jsonPath("$.paths['/api/v1/me'].get.responses['401'].content['application/json'].example",
+						not(hasKey("data"))))
+				.andExpect(jsonPath("$.paths['/api/v1/me'].get.responses['401'].content['application/json'].example",
+						not(hasKey("errors"))))
+				.andExpect(jsonPath(
+						"$.paths['/api/v1/auth/login'].post.responses['400'].content['application/json'].example.errors[0].field")
+						.value("email"))
 				// 토큰을 읽지 않는 로그인은 401 대신 입력 오류(400)와 요청 제한(429, Retry-After)
 				.andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['401']").doesNotExist())
 				.andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.responses['400']").exists())
@@ -310,6 +326,79 @@ class OpenApiDocsTests {
 				"ProductReviewResponse.adminRepliedAt", "OrderDetailResponse.payment"))
 				.allSatisfy(field -> assertThat(all).hasEntrySatisfying(field,
 						definition -> assertThat(allowsNull(definition)).as(field).isTrue()));
+	}
+
+	/**
+	 * 성공 응답은 값이 없어도 data가 null로 온다(#263). API 설명에 "data가 null"이 적힌 API는 200 응답 스키마의 data가
+	 * null을 허용하고 꼭 있는 필드(required)다. 같은 응답 스키마를 쓰는 다른 API(예: 브랜드 상세)는 그대로다.
+	 */
+	@Test
+	@SuppressWarnings("unchecked")
+	void 설명에_data가_null이라고_적힌_API는_200_응답의_data가_null을_허용한다() throws Exception {
+		List<String> checked = new ArrayList<>();
+		List<String> missing = new ArrayList<>();
+		for (String group : GROUPS) {
+			String json = mockMvc.perform(get("/v3/api-docs/{group}", group)).andReturn().getResponse()
+					.getContentAsString(StandardCharsets.UTF_8);
+			Map<String, Map<String, Object>> schemas = JsonPath.read(json, "$.components.schemas");
+			Map<String, Map<String, Map<String, Object>>> paths = JsonPath.read(json, "$.paths");
+			paths.forEach((path, item) -> item.forEach((method, operation) -> {
+				Object description = operation.get("description");
+				if (!METHODS.contains(method) || description == null || !description.toString().contains("data가 null")) {
+					return;
+				}
+				String api = group + " " + method.toUpperCase() + " " + path;
+				checked.add(api);
+				String ref = JsonPath.read(operation, "$.responses['200'].content['application/json'].schema['$ref']");
+				Map<String, Object> schema = schemas.get(ref.substring(ref.lastIndexOf('/') + 1));
+				Map<String, Map<String, Object>> properties = (Map<String, Map<String, Object>>) schema.get("properties");
+				List<String> required = (List<String>) schema.get("required");
+				if (!allowsNull(properties.get("data")) || required == null || !required.contains("data")) {
+					missing.add(api);
+				}
+			}));
+			// 돌려줄 값이 없는 API(삭제 등)도 data가 null로 온다.
+			Map<String, Object> voidData = JsonPath.read(json, "$.components.schemas.ApiResponseVoid.properties.data");
+			assertThat(allowsNull(voidData)).as("%s ApiResponseVoid.data", group).isTrue();
+		}
+		assertThat(checked).contains("web GET /api/v1/brands/featured", "app GET /api/v1/brands/featured",
+				"admin GET /api/v1/admin/company");
+		assertThat(missing).isEmpty();
+	}
+
+	/** 대표 브랜드는 있음·없음 응답 예시가 있고, 예시와 실제 응답의 data가 Detail 스키마와 같은 필드다(#263). */
+	@Test
+	@Transactional
+	@SuppressWarnings("unchecked")
+	void 대표_브랜드_200_응답에_있음_없음_예시가_있고_예시와_실제_응답이_Detail_스키마와_맞다() throws Exception {
+		String json = mockMvc.perform(get("/v3/api-docs/web")).andReturn().getResponse()
+				.getContentAsString(StandardCharsets.UTF_8);
+		String featured = "$.paths['/api/v1/brands/featured'].get";
+		String ok = featured + ".responses['200'].content['application/json']";
+		Set<String> detailFields = ((Map<String, Object>) JsonPath.read(json, "$.components.schemas.Detail.properties"))
+				.keySet();
+
+		Map<String, Object> absent = JsonPath.read(json, ok + ".examples['대표 브랜드 없음'].value");
+		assertThat(absent).containsEntry("success", true).containsEntry("code", "SUCCESS").containsEntry("data", null);
+		Map<String, Object> present = JsonPath.read(json, ok + ".examples['대표 브랜드 있음'].value.data");
+		assertThat(present.keySet()).containsExactlyInAnyOrderElementsOf(detailFields);
+
+		// 같은 Detail을 돌려주는 브랜드 상세는 data가 늘 있다(없으면 404).
+		assertThat((String) JsonPath.read(json,
+				"$.paths['/api/v1/brands/{brandId}'].get.responses['200'].content['application/json'].schema['$ref']"))
+				.isEqualTo("#/components/schemas/ApiResponseDetail");
+		assertThat(allowsNull(JsonPath.read(json, "$.components.schemas.ApiResponseDetail.properties.data"))).isFalse();
+		// 로그인 없이 부를 수 있다(토큰 없음 또는 accessToken).
+		assertThat((List<Object>) JsonPath.read(json, featured + ".security")).hasSize(2);
+
+		jdbcTemplate.update("""
+				insert into brand (name, visible, featured, sort_order, created_at, updated_at)
+				values ('하이세이프', true, true, 0, now(), now())
+				""");
+		String body = mockMvc.perform(get("/api/v1/brands/featured")).andExpect(status().isOk()).andReturn()
+				.getResponse().getContentAsString(StandardCharsets.UTF_8);
+		assertThat(((Map<String, Object>) JsonPath.read(body, "$.data")).keySet())
+				.containsExactlyInAnyOrderElementsOf(detailFields);
 	}
 
 	/** type: ["string", "null"] 이거나 anyOf에 {type: "null"}이 있으면 null을 허용한다. */
