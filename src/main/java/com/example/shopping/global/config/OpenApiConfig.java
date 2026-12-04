@@ -60,6 +60,14 @@ public class OpenApiConfig {
 	/** 실패 응답 스키마 이름 */
 	static final String ERROR_RESPONSE = "ErrorResponse";
 
+	/** 성공 응답 스키마 이름의 앞부분. springdoc은 ApiResponse<Detail>을 ApiResponseDetail로 적는다. */
+	static final String SUCCESS_RESPONSE = "ApiResponse";
+
+	/** API 설명(Javadoc)에 이 말이 있으면 200 응답의 data가 null일 수 있다(예: 대표 브랜드가 없을 때). */
+	static final String NULLABLE_DATA_NOTE = "data가 null";
+
+	private static final String SCHEMA_REF = "#/components/schemas/";
+
 	static final String NO_TOKEN_NOTE = "로그인 없이 부른다. Access 토큰을 읽지 않는다.";
 	static final String OPTIONAL_TOKEN_NOTE = "로그인 없이 부를 수 있다. 토큰을 붙이면 로그인한 회원으로 처리한다.";
 
@@ -173,6 +181,7 @@ public class OpenApiConfig {
 			}
 			openApi.getComponents().addSchemas(ERROR_RESPONSE, errorResponseSchema());
 			markNullable(openApi.getComponents().getSchemas());
+			markNullableData(openApi);
 		};
 	}
 
@@ -220,6 +229,70 @@ public class OpenApiConfig {
 			property.setTypes(types);
 		}
 		return property;
+	}
+
+	/**
+	 * 성공 응답은 값이 없어도 data를 null로 보낸다(ApiResponseJacksonModule, #263). 돌려줄 값이 없는 API(ApiResponseVoid)의
+	 * data는 늘 null이고, 설명에 "data가 null"이 적힌 API(예: 대표 브랜드)는 200 응답의 data가 null일 수 있다.
+	 * 응답 스키마(예: ApiResponseDetail)는 값이 늘 있는 API(브랜드 상세)와 함께 쓰므로 고치지 않고, data만 null을 허용하는
+	 * 스키마(ApiResponseNullableDetail)를 따로 만들어 가리킨다.
+	 */
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	static void markNullableData(OpenAPI openApi) {
+		Map<String, Schema> schemas = openApi.getComponents().getSchemas();
+		if (schemas == null) {
+			return;
+		}
+		Schema voidResponse = schemas.get(SUCCESS_RESPONSE + "Void");
+		if (voidResponse != null && voidResponse.getProperties() != null) {
+			Schema alwaysNull = new Schema<>();
+			alwaysNull.addType("null");
+			alwaysNull.setDescription("돌려줄 값이 없어 늘 null이다.");
+			voidResponse.getProperties().put("data", alwaysNull);
+		}
+		openApi.getPaths().values().forEach(item -> item.readOperations().forEach(operation -> {
+			MediaType ok = okJson(operation);
+			if (operation.getDescription() == null || !operation.getDescription().contains(NULLABLE_DATA_NOTE)
+					|| ok == null || ok.getSchema() == null || ok.getSchema().get$ref() == null) {
+				return;
+			}
+			String name = ok.getSchema().get$ref().substring(SCHEMA_REF.length());
+			Schema response = schemas.get(name);
+			// 이미 바꾼 응답(같은 문서를 다시 만들 때)이거나 성공 응답 스키마가 아니면 그대로 둔다.
+			if (response == null || response.getProperties() == null || !response.getProperties().containsKey("data")
+					|| !name.startsWith(SUCCESS_RESPONSE) || name.startsWith(SUCCESS_RESPONSE + "Nullable")) {
+				return;
+			}
+			String nullableName = SUCCESS_RESPONSE + "Nullable" + name.substring(SUCCESS_RESPONSE.length());
+			schemas.computeIfAbsent(nullableName, key -> nullableData(response));
+			ok.setSchema(new Schema<>().$ref(SCHEMA_REF + nullableName));
+		}));
+	}
+
+	/** 성공 응답 스키마를 본뜨되 data는 null을 허용하고, 성공 응답에 늘 있는 필드를 required로 적는다. */
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	private static Schema nullableData(Schema response) {
+		Schema original = (Schema) response.getProperties().get("data");
+		Schema data = new Schema<>();
+		data.set$ref(original.get$ref());
+		if (original.getTypes() != null) {
+			data.setTypes(new LinkedHashSet<>(original.getTypes()));
+		}
+		data.setItems(original.getItems());
+		data.setDescription("응답 값. 값이 없으면 null이다(키는 빠지지 않는다).");
+		Map<String, Schema> properties = new LinkedHashMap<>(response.getProperties());
+		properties.put("data", nullableIfDescribed(data));
+		Schema nullable = new ObjectSchema();
+		nullable.setDescription(response.getDescription() + " 이 API는 값이 없으면 data가 null이다.");
+		nullable.setProperties(properties);
+		nullable.setRequired(List.of("success", "code", "message", "data", "timestamp"));
+		return nullable;
+	}
+
+	private static MediaType okJson(Operation operation) {
+		ApiResponse ok = operation.getResponses() == null ? null : operation.getResponses().get("200");
+		return ok == null || ok.getContent() == null ? null
+				: ok.getContent().get(org.springframework.http.MediaType.APPLICATION_JSON_VALUE);
 	}
 
 	/**
@@ -282,8 +355,10 @@ public class OpenApiConfig {
 		example.put("success", false);
 		example.put("code", code.name());
 		example.put("message", code.getMessage());
-		example.put("data", null);
-		example.put("errors", errors);
+		// 실제 실패 응답처럼 data는 없고, errors는 입력값 오류일 때만 있다(#263).
+		if (errors != null) {
+			example.put("errors", errors);
+		}
 		example.put("timestamp", "2026-11-14T12:00:00+09:00");
 		return new ApiResponse().description(description).content(new Content().addMediaType(
 				org.springframework.http.MediaType.APPLICATION_JSON_VALUE, new MediaType()

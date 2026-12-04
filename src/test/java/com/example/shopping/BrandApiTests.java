@@ -1,6 +1,10 @@
 package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasKey;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -100,6 +104,37 @@ class BrandApiTests {
 		mockMvc.perform(post("/api/v1/admin/brands").contentType(MediaType.APPLICATION_JSON)
 						.content(brand("무단", true, false, 0)))
 				.andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	@WithAnonymousUser
+	void 대표_브랜드가_없으면_로그인_없이_불러도_data를_빼지_않고_null로_보낸다() throws Exception {
+		// 대표로 지정했지만 숨긴 브랜드와, 보이지만 대표가 아닌 브랜드만 있다(#263).
+		insertBrand("숨긴 대표 브랜드", false, true);
+		insertBrand("워크핏", true, false);
+
+		mockMvc.perform(get("/api/v1/brands/featured"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.success").value(true))
+				.andExpect(jsonPath("$.code").value("SUCCESS"))
+				.andExpect(jsonPath("$", hasKey("data")))
+				.andExpect(jsonPath("$.data").value(nullValue()));
+	}
+
+	@Test
+	void 돌려줄_값이_없는_API도_성공하면_data가_null이고_실패_응답에는_data가_없다() throws Exception {
+		long id = idOf(create(brand("숨긴 브랜드", false, false, 0)));
+
+		mockMvc.perform(get("/api/v1/brands/{id}", id).with(anonymous()))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.success").value(false))
+				.andExpect(jsonPath("$", not(hasKey("data"))));
+		// ApiResponseVoid(삭제 등)
+		mockMvc.perform(delete("/api/v1/admin/brands/{id}", id))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.success").value(true))
+				.andExpect(jsonPath("$", hasKey("data")))
+				.andExpect(jsonPath("$.data").value(nullValue()));
 	}
 
 	@Test
@@ -206,6 +241,13 @@ class BrandApiTests {
 	private static long idOf(ResultActions result) throws Exception {
 		return ((Number) JsonPath.read(result.andReturn().getResponse().getContentAsString(), "$.data.id"))
 				.longValue();
+	}
+
+	private void insertBrand(String name, boolean visible, boolean featured) {
+		jdbcTemplate.update("""
+				insert into brand (name, visible, featured, sort_order, created_at, updated_at)
+				values (?, ?, ?, 0, now(), now())
+				""", name, visible, featured);
 	}
 
 	private long insertProduct(String name, String brand, String status) {
