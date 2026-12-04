@@ -48,7 +48,9 @@ final class OpenApiGuide {
 			- **주문 내역·상세·취소:** 목록 `GET /api/v1/orders`, 주문 완료·상세(가상계좌 입금 정보 포함) `GET /api/v1/orders/{orderNo}`, \
 			취소 `POST /api/v1/orders/{orderNo}/cancel`, 환불 계좌 은행 `GET /api/v1/refund-banks`, \
 			환불 계좌 확인 `POST /api/v1/orders/{orderNo}/refund-account/verify`
-			- **취소·반품·교환 신청:** 신청 `POST /api/v1/orders/{orderNo}/claims`, 			내 신청 내역(주문별은 `orderNo`) `GET /api/v1/me/claims`
+			- **취소·반품·교환 신청:** 신청 `POST /api/v1/orders/{orderNo}/claims`, \
+			내 신청 내역(주문별은 `orderNo`) `GET /api/v1/me/claims`, 철회 `POST /api/v1/me/claims/{claimId}/withdraw`, \
+			직접 발송 송장 `PUT /api/v1/me/claims/{claimId}/return-invoice`
 			- **회원가입:** 이메일 인증번호 보내기 `POST /api/v1/auth/email-verifications` → \
 			확인 `POST /api/v1/auth/email-verifications/confirm` → 가입 `POST /api/v1/auth/signup`. \
 			약관 본문은 `GET /api/v1/legal-documents/{type}`(`terms`·`privacy`)입니다.
@@ -139,12 +141,24 @@ final class OpenApiGuide {
 			계좌가 틀리면 400 `REFUND_ACCOUNT_HOLDER_MISMATCH`·`REFUND_ACCOUNT_INVALID`이고 주문은 그대로이니 다시 입력받습니다.
 
 			#### 취소·반품·교환 신청 (#258)
-			- `POST /api/v1/orders/{orderNo}/claims`에 `type`(`CANCEL` 취소, `RETURN` 반품, `EXCHANGE` 교환)·`reason`·`description`과 			품목(`items[].orderItemId`는 주문 상세 `items[].id`, 수량은 `quantity - returnedQuantity`까지)을 보냅니다. 			주문마다 처리 중인 신청은 하나입니다(409 `CLAIM_IN_PROGRESS`).
+			- `POST /api/v1/orders/{orderNo}/claims`에 `type`(`CANCEL` 취소, `RETURN` 반품, `EXCHANGE` 교환)·`reason`·`description`과 \
+			품목(`items[].orderItemId`는 주문 상세 `items[].id`, 수량은 `quantity - returnedQuantity`까지)을 보냅니다. \
+			주문마다 처리 중인 신청은 하나입니다(409 `CLAIM_IN_PROGRESS`).
 			- 취소 신청은 배송 전 주문 전체이고 `items`를 빼도 됩니다. 결제 뒤(`cancellable`이 true)에는 신청 없이 바로 취소할 수도 있습니다.
 			- 반품·교환은 배송중·배송완료 주문에서 `returnMethod`(`PICKUP` 방문 회수, `DIRECT` 직접 발송)와 `returnAddress`를 함께 보냅니다.
+			- 교환은 품목마다 `exchangeSkuId`로 받을 옵션을 고를 수 있습니다(상품 상세 `skus` 중 가격이 같은 판매 중 옵션, 없으면 같은 옵션). \
+			맞지 않으면 400(`CLAIM_EXCHANGE_OPTION_INVALID`), 그 옵션의 재고가 모자라면 409(`CLAIM_EXCHANGE_OUT_OF_STOCK`)입니다.
 			- `refundAccountRequired`가 true인 주문의 반품과 결제 뒤 취소는 `refundAccount`를 함께 보냅니다(형식은 위 취소와 같음).
 			- 사진은 파일을 올리지 않고 `attachments`에 파일 이름·형식·크기만 보냅니다(5개, 하나 6MB까지).
-			- 진행은 `GET /api/v1/me/claims?orderNo=`의 `status`(`REQUESTED` 접수, `PROCESSING` 처리 중, `COMPLETED` 완료, 			`REJECTED` 거절)로 봅니다. 반품 환불은 관리자가 완료할 때 정해집니다: 반품 상품 금액에서 쿠폰 할인·적립금 몫을 뺀 금액을 			결제 수단으로(`refundAmount`), 적립금 몫은 적립금으로(`refundPoints`) 돌려주고, 고객 사유면 반품 배송비(`shippingFee`)를 뺍니다. 			이 금액들은 완료 전에는 0입니다. 반품한 수량은 주문 상세 `items[].returnedQuantity`에 나옵니다.
+			- 직접 발송이면 보낸 뒤 `PUT /api/v1/me/claims/{claimId}/return-invoice`로 택배사·송장번호를 넣습니다. \
+			방문 회수 송장(`returnCourier`·`returnTrackingNumber`)과 교환 상품 송장(`exchangeCourier`·`exchangeTrackingNumber`)은 \
+			관리자가 넣고 신청 내역에 보입니다.
+			- 접수(`REQUESTED`) 상태면 `POST /api/v1/me/claims/{claimId}/withdraw`로 철회합니다(`WITHDRAWN`, 다시 신청할 수 있음). \
+			처리 중이면 409(`CLAIM_WITHDRAW_NOT_ALLOWED`)이니 고객센터 안내를 보여 줍니다.
+			- 진행은 `GET /api/v1/me/claims?orderNo=`의 `status`(`REQUESTED` 접수, `PROCESSING` 처리 중, `COMPLETED` 완료, \
+			`REJECTED` 거절, `WITHDRAWN` 철회)로 봅니다. 반품 환불은 관리자가 완료할 때 정해집니다: 반품 상품 금액에서 쿠폰 할인·적립금 몫을 \
+			뺀 금액을 결제 수단으로(`refundAmount`), 적립금 몫은 적립금으로(`refundPoints`) 돌려주고, 고객 사유면 반품 배송비(`shippingFee`)를 \
+			뺍니다. 이 금액들은 완료 전에는 0입니다. 반품한 수량은 주문 상세 `items[].returnedQuantity`에 나옵니다.
 
 			#### 쿠폰·적립금 (#256)
 			- 쿠폰은 모든 상품에 쓰고 주문 한 건에 한 장입니다. 할인은 상품 금액에 적용합니다(정률은 상품 금액 × %, 원 단위 버림, \
@@ -170,7 +184,8 @@ final class OpenApiGuide {
 			상품 문의는 답변 전에만 지울 수 있습니다. 1:1 문의는 목록과 하나씩 보기(`GET /api/v1/support/inquiries/{inquiryId}`)가 있습니다.
 
 			#### 서버에 없는 기능 (real 모드에서는 숨깁니다)
-			일부 상품만 취소(받은 뒤 반품으로 신청), 반품·교환 사진 파일 업로드(파일 정보만 저장)와 신청 철회, 			사업자·첫 구매 할인 같은 쇼핑몰 공통 할인, \
+			일부 상품만 취소(받은 뒤 반품으로 신청), 반품·교환 사진 파일 업로드(파일 정보만 저장), \
+			사업자·첫 구매 할인 같은 쇼핑몰 공통 할인, \
 			상품·카테고리 지정 쿠폰과 쿠폰 여러 장 함께 쓰기, 구매 적립·적립금 자동 소멸, 전액을 쿠폰·적립금으로 내는 0원 결제, \
 			옵션 그룹(다중 옵션), 상품별 배송비·구매 안내(공통 안내는 위 배송 문서), 평점순 정렬, 사진 리뷰, 내가 쓴 리뷰·상품 문의만 모아 보기, 문자 인증번호·휴대폰 본인인증으로 계정 찾기. 찜·최근 본 상품은 서버에 저장하지 않으므로 \
 			화면 저장소에 둡니다. 없는 값을 만들어 보여 주지 않습니다.
@@ -204,7 +219,10 @@ final class OpenApiGuide {
 			- **주문:** 목록 `GET /api/v1/admin/orders`, 상세 `GET /api/v1/admin/orders/{orderId}`, \
 			상태 변경·송장 등록 `PATCH /api/v1/admin/orders/{orderId}`, 취소 `POST /api/v1/admin/orders/{orderId}/cancel` \
 			(환불 계좌 은행 목록은 고객 API `GET /api/v1/refund-banks`)
-			- **취소·반품·교환:** 목록 `GET /api/v1/admin/claims`, 상세 `GET /api/v1/admin/claims/{claimId}`, 			처리 중·거절·메모 `PATCH /api/v1/admin/claims/{claimId}`, 완료(취소·반품 환불·교환) `POST /api/v1/admin/claims/{claimId}/complete`
+			- **취소·반품·교환:** 목록 `GET /api/v1/admin/claims`, 상세 `GET /api/v1/admin/claims/{claimId}`, \
+			처리 중·거절·메모·송장 `PATCH /api/v1/admin/claims/{claimId}`, \
+			반품 환불 예정 금액 `GET /api/v1/admin/claims/{claimId}/refund-preview`, \
+			완료(취소·반품 환불·교환) `POST /api/v1/admin/claims/{claimId}/complete`
 			- **회원:** 목록 `GET /api/v1/admin/users`, 상세 `GET /api/v1/admin/users/{userId}`, \
 			정지·해제 `PATCH /api/v1/admin/users/{userId}/status`, 역할 변경 `PATCH /api/v1/admin/users/{userId}/role`, \
 			관리자 OTP 초기화 `DELETE /api/v1/admin/users/{userId}/mfa`
@@ -279,13 +297,26 @@ final class OpenApiGuide {
 			- 품목의 `returnedQuantity`는 반품을 끝낸 수량이고, 모두 반품한 품목은 `status`가 `RETURNED`입니다. 주문 상태는 그대로입니다.
 
 			#### 취소·반품·교환 신청 (#258)
-			- 고객 신청은 `REQUESTED`(접수)로 들어옵니다. 회수·검수 중이면 `PATCH`로 `PROCESSING`, 받아 주지 않으면 `REJECTED`로 바꾸고 			`adminMemo`(고객에게 안 보임)를 남깁니다. 완료는 `POST /api/v1/admin/claims/{claimId}/complete`로만 합니다.
-			- 취소 신청 완료는 관리자 주문 취소와 같습니다(주문 전체 환불, 쿠폰·적립금 반환). 고객이 바로 취소하거나 주문이 만료돼도 			신청이 완료됩니다. 배송이 시작된 주문이면 409(`CANCEL_NOT_ALLOWED`)이니 거절합니다.
-			- 반품 완료는 결제 수단으로 부분 환불합니다. 쿠폰 할인·적립금은 상품 금액 비율로 반품 상품에 나눠 붙이고(여러 번 반품하면 			마지막 반품이 나머지), 적립금 몫은 적립금으로, 쿠폰 할인 몫은 돌려주지 않습니다. 모두 반품하면 쓴 쿠폰을 되돌립니다.
-			- 완료 요청의 `buyerPaysShipping`(기본 true, 단순 변심)이면 반품 배송비를 결제 수단 환불에서, 모자라면 적립금 환불에서 뺍니다. 			false(상품 불량·오배송)면 빼지 않고, 남은 상품을 모두 반품할 때 처음 배송비도 돌려줍니다. `restock`(기본 true)이면 재고를 되돌립니다.
-			- 결과는 상세의 `refundStatus`(`REQUESTED` PG 확인 중, `DONE` 끝남)와 `refundAmount`·`refundPoints`·`shippingFee`·			`couponDiscountShare`·`shippingFeeRefund`입니다. 202(`CLAIM_REFUND_PENDING_CONFIRMATION`)면 서버가 5분마다 PG를 확인해 마무리하고, 			PG가 거절하면 502(`CLAIM_REFUND_FAILED`)이니 다시 완료합니다.
+			- 고객 신청은 `REQUESTED`(접수)로 들어옵니다. 회수·검수 중이면 `PATCH`로 `PROCESSING`, 받아 주지 않으면 `REJECTED`로 바꾸고 \
+			`adminMemo`(고객에게 안 보임)를 남깁니다. 완료는 `POST /api/v1/admin/claims/{claimId}/complete`로만 합니다. \
+			고객이 접수 상태에서 철회하면 `WITHDRAWN`입니다. 한 주문의 신청은 `GET /api/v1/admin/claims?orderNo=`로 봅니다.
+			- 취소 신청 완료는 관리자 주문 취소와 같습니다(주문 전체 환불, 쿠폰·적립금 반환). 고객이 바로 취소하거나 주문이 만료돼도 \
+			신청이 완료됩니다. 배송이 시작된 주문이면 409(`CANCEL_NOT_ALLOWED`)이니 거절합니다. 취소 신청이 처리 중인 주문은 \
+			배송중(`SHIPPED`)으로 바꿀 수 없습니다(409 `ORDER_CANCEL_CLAIM_PENDING`).
+			- 반품 완료는 결제 수단으로 부분 환불합니다. 쿠폰 할인·적립금은 상품 금액 비율로 반품 상품에 나눠 붙이고(여러 번 반품하면 \
+			마지막 반품이 나머지), 적립금 몫은 적립금으로, 쿠폰 할인 몫은 돌려주지 않습니다. 모두 반품하면 쓴 쿠폰을 되돌립니다. \
+			완료 전에 `GET /api/v1/admin/claims/{claimId}/refund-preview?buyerPaysShipping=`로 금액을 미리 봅니다(저장하지 않음).
+			- 완료 요청의 `buyerPaysShipping`(기본 true, 단순 변심)이면 반품 배송비를 결제 수단 환불에서, 모자라면 적립금 환불에서 뺍니다. \
+			false(상품 불량·오배송)면 빼지 않고, 남은 상품을 모두 반품할 때 처음 배송비도 돌려줍니다. `restock`(기본 true)이면 재고를 되돌립니다.
+			- 결과는 상세의 `refundStatus`(`REQUESTED` PG 확인 중, `DONE` 끝남)와 `refundAmount`·`refundPoints`·`shippingFee`·\
+			`couponDiscountShare`·`shippingFeeRefund`입니다. 202(`CLAIM_REFUND_PENDING_CONFIRMATION`)면 서버가 5분마다 PG를 확인해 \
+			마무리하고, PG가 거절하면 502(`CLAIM_REFUND_FAILED`)이니 다시 완료합니다.
 			- 가상계좌 결제는 고객이 신청할 때 보낸 환불 계좌로 돌려줍니다. 다른 계좌로 보내려면 완료 요청에 `refundAccount`를 넣습니다.
-			- 교환 완료는 신청 상태만 바꾸고 재고·결제는 그대로입니다. 교환 상품은 따로 보내고, 고객 사유면 `shippingFee`(교환 배송비)를 받습니다.
+			- 교환 완료는 교환으로 보낼 옵션(고객이 고른 `items[].exchangeSkuId`, 없으면 같은 옵션)의 재고를 빼고, `restock`(기본 true, \
+			불량이면 false)이면 돌려받은 상품을 재고로 되돌립니다. 보낼 재고가 모자라면 409(`CLAIM_EXCHANGE_OUT_OF_STOCK`)입니다. \
+			결제는 그대로이고 고객 사유면 `shippingFee`(교환 배송비)를 받습니다.
+			- 송장은 `PATCH`의 `returnCourier`·`returnTrackingNumber`(회수, 반품·교환)와 `exchangeCourier`·`exchangeTrackingNumber` \
+			(교환 상품 발송, 교환만)로 넣습니다. 직접 발송 신청은 고객이 회수 송장을 넣습니다. 고객 신청 내역에도 보입니다.
 
 			#### 이벤트
 			- 진행 상태(`ONGOING`·`UPCOMING`·`ENDED`)는 직접 입력하지 않습니다. 서버가 기간(`startAt`·`endAt`)으로 계산하고, \
@@ -321,7 +352,8 @@ final class OpenApiGuide {
 			비우면 "관리자 지급"·"관리자 차감"입니다. 잔액보다 많이 빼면 409(`POINTS_INSUFFICIENT`)입니다.
 
 			#### 서버에 없는 기능 (real 모드에서는 메뉴를 숨깁니다)
-			발주(주문을 발주처로 보내기·발주 기록), 일부 상품 취소, 교환 상품 재고 차감·발송 기록, 회수 택배 접수, 			부분 반품으로 무료배송 기준 아래가 된 주문의 처음 배송비 다시 받기, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인 설정, \
+			발주(주문을 발주처로 보내기·발주 기록), 일부 상품 취소, 회수 택배 자동 접수(송장은 직접 입력), \
+			부분 반품으로 무료배송 기준 아래가 된 주문의 처음 배송비 다시 받기, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인 설정, \
 			상품·카테고리·회원 유형 지정 쿠폰과 쿠폰 함께 쓰기, 구매 적립·적립금 자동 소멸, \
 			옵션 그룹, 상품별 구매 안내, \
 			상품별 배송비·배송 방식·배송 안내. \
