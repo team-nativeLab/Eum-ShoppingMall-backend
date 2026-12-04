@@ -207,6 +207,8 @@ public final class ApiPolicy {
 			post("/api/v1/products/*/questions"),
 			post("/api/v1/orders"),
 			post("/api/v1/orders/*/cancel"),
+			// 쿠폰 코드 등록(#256)은 코드를 바꿔 가며 넣어 보지 못하게 막는다.
+			post("/api/v1/me/coupons/redeem"),
 			// 환불 계좌 확인(#241)은 호출마다 계좌인증 비용이 든다.
 			post("/api/v1/orders/*/refund-account/verify"),
 			post("/api/v1/payments/confirm"),
