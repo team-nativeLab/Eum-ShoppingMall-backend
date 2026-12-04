@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,7 +46,7 @@ import com.jayway.jsonpath.JsonPath;
 
 import jakarta.persistence.EntityManager;
 
-/** 카카오·구글 로그인(#225). 카카오·구글 확인은 대역으로 바꾸고, 그 뒤의 가입·연결·로그인을 실제로 확인한다. */
+/** 카카오·구글 로그인(#225)·연결하기(#260). 카카오·구글 확인은 대역으로 바꾸고, 그 뒤의 가입·연결·로그인을 실제로 확인한다. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -283,6 +284,100 @@ class SocialLoginApiTests {
 				.andExpect(jsonPath("$.code").value("CURRENT_PASSWORD_MISMATCH"));
 	}
 
+	@Test
+	void 로그인한_회원은_이메일이_다른_카카오_계정을_연결하고_그_계정으로_로그인한다() throws Exception {
+		long memberId = insertMember("buyer@example.com", "USER");
+		given(kakaoClient.verifyAuthorizationCode("link-code", REDIRECT_URI, "verifier"))
+				.willReturn(new SocialProfile(SocialProvider.KAKAO, "7007", " Other@Kakao.com ", false, "구매자"));
+
+		link(memberId, "kakao", webLinkBody("link-code"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.length()").value(1))
+				.andExpect(jsonPath("$.data[0].provider").value("KAKAO"))
+				.andExpect(jsonPath("$.data[0].email").value("other@kakao.com"));
+		// 같은 계정을 다시 연결하면 그대로 성공한다.
+		given(kakaoClient.verifyAuthorizationCode("link-code-2", REDIRECT_URI, "verifier"))
+				.willReturn(new SocialProfile(SocialProvider.KAKAO, "7007", "other@kakao.com", false, "구매자"));
+		link(memberId, "kakao", webLinkBody("link-code-2"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.length()").value(1));
+
+		// 이메일이 달라도(인증되지 않았어도) 연결한 카카오 계정으로 그 회원에 로그인한다.
+		given(kakaoClient.verifyAuthorizationCode("login-code", REDIRECT_URI, null))
+				.willReturn(new SocialProfile(SocialProvider.KAKAO, "7007", "other@kakao.com", false, "구매자"));
+		String accessToken = JsonPath.read(webLogin("kakao", "login-code")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.signupRequired").value(false))
+				.andReturn().getResponse().getContentAsString(), "$.data.accessToken");
+		mockMvc.perform(get("/api/v1/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.email").value("buyer@example.com"));
+
+		// 앱은 SDK 토큰만 보낸다. 이메일 제공에 동의하지 않은 계정도 연결한다.
+		given(googleClient.verifyAppToken("google-id-token"))
+				.willReturn(new SocialProfile(SocialProvider.GOOGLE, "google-sub", null, false, "구매자"));
+		link(memberId, "google", "{\"token\":\"google-id-token\"}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.length()").value(2))
+				.andExpect(jsonPath("$.data[1].provider").value("GOOGLE"))
+				.andExpect(jsonPath("$.data[1].email").doesNotExist());
+	}
+
+	@Test
+	void 다른_회원의_계정이나_같은_제공자의_다른_계정은_연결하지_않고_잘못된_요청은_카카오에_묻지_않는다() throws Exception {
+		long owner = insertMember("owner@example.com", "USER");
+		long other = insertMember("other@example.com", "USER");
+		given(kakaoClient.verifyAppToken("owner-token"))
+				.willReturn(new SocialProfile(SocialProvider.KAKAO, "8008", "owner@kakao.com", true, "주인"));
+		given(kakaoClient.verifyAppToken("second-token"))
+				.willReturn(new SocialProfile(SocialProvider.KAKAO, "9009", "second@kakao.com", true, "주인"));
+		link(owner, "kakao", "{\"token\":\"owner-token\"}").andExpect(status().isOk());
+
+		link(other, "kakao", "{\"token\":\"owner-token\"}")
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("SOCIAL_ACCOUNT_IN_USE"));
+		link(owner, "kakao", "{\"token\":\"second-token\"}")
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("SOCIAL_ALREADY_LINKED"));
+		assertThat(jdbcTemplate.queryForObject("select count(*) from member_social_account", Integer.class))
+				.isEqualTo(1);
+
+		// 카카오가 확인해 주지 않으면 401이 아니라 400이다(프론트가 로그인이 풀린 것으로 보지 않게).
+		given(kakaoClient.verifyAppToken("bad-token")).willThrow(new BusinessException(ErrorCode.SOCIAL_LOGIN_FAILED));
+		link(other, "kakao", "{\"token\":\"bad-token\"}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("SOCIAL_LINK_FAILED"));
+
+		// 웹은 PKCE(codeVerifier)가 꼭 필요하다. 웹·앱 값을 섞거나 아무것도 보내지 않아도 400
+		for (String body : List.of("{\"code\":\"code\",\"redirectUri\":\"" + REDIRECT_URI + "\"}",
+				"{\"code\":\"code\",\"redirectUri\":\"" + REDIRECT_URI + "\",\"codeVerifier\":\"v\",\"token\":\"t\"}",
+				"{}")) {
+			link(other, "kakao", body)
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("SOCIAL_LINK_REQUEST_INVALID"));
+		}
+		link(other, "kakao", """
+				{"code":"code","redirectUri":"https://evil.example/callback","codeVerifier":"verifier"}
+				""")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("SOCIAL_REDIRECT_URI_NOT_ALLOWED"));
+		verify(kakaoClient, never()).verifyAuthorizationCode(any(), any(), any());
+	}
+
+	@Test
+	void 관리자_계정은_카카오에_묻지_않고_연결을_거절하고_감사_로그에_남긴다() throws Exception {
+		long adminId = insertMember("admin@example.com", "ADMIN");
+
+		link(adminId, "kakao", "{\"token\":\"admin-token\"}")
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+		verify(kakaoClient, never()).verifyAppToken(any());
+		assertThat(jdbcTemplate.queryForObject("select count(*) from member_social_account", Integer.class)).isZero();
+		assertThat(jdbcTemplate.queryForObject(
+				"select count(*) from admin_audit_log where summary = '관리자 계정 소셜 연결 시도(거절)'", Integer.class))
+				.isEqualTo(1);
+	}
+
 	private String newSignupToken(String kakaoId, String email) throws Exception {
 		given(kakaoClient.verifyAuthorizationCode("code-" + kakaoId, REDIRECT_URI, null))
 				.willReturn(new SocialProfile(SocialProvider.KAKAO, kakaoId, email, true, "홍길동"));
@@ -295,6 +390,17 @@ class SocialLoginApiTests {
 		return postJson("/api/v1/auth/social/" + provider + "/login", """
 				{"code":"%s","redirectUri":"%s"}
 				""".formatted(code, REDIRECT_URI));
+	}
+
+	private ResultActions link(long memberId, String provider, String body) throws Exception {
+		return mockMvc.perform(post("/api/v1/me/social-accounts/" + provider).with(member(memberId))
+				.contentType(MediaType.APPLICATION_JSON).content(body));
+	}
+
+	private static String webLinkBody(String code) {
+		return """
+				{"code":"%s","redirectUri":"%s","codeVerifier":"verifier"}
+				""".formatted(code, REDIRECT_URI);
 	}
 
 	private ResultActions postJson(String path, String body) throws Exception {
