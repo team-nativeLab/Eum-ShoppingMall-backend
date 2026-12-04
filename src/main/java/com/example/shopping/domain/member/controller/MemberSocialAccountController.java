@@ -16,6 +16,8 @@ import com.example.shopping.domain.member.dto.request.SocialLinkRequest;
 import com.example.shopping.domain.member.dto.response.SocialAccountResponse;
 import com.example.shopping.domain.member.entity.SocialProvider;
 import com.example.shopping.domain.member.service.SocialAuthService;
+import com.example.shopping.global.exception.ApiErrorCodes;
+import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.ApiResponse;
 import com.example.shopping.global.security.CurrentMember;
 
@@ -50,6 +52,10 @@ public class MemberSocialAccountController {
 	 * @param provider 연결할 계정. kakao 또는 google(대소문자 무관)
 	 */
 	@PostMapping("/{provider}")
+	@ApiErrorCodes({ ErrorCode.SOCIAL_PROVIDER_NOT_SUPPORTED, ErrorCode.SOCIAL_LINK_REQUEST_INVALID,
+			ErrorCode.SOCIAL_REDIRECT_URI_NOT_ALLOWED, ErrorCode.SOCIAL_LINK_FAILED, ErrorCode.FORBIDDEN,
+			ErrorCode.SOCIAL_ACCOUNT_IN_USE, ErrorCode.SOCIAL_ALREADY_LINKED, ErrorCode.SOCIAL_LOGIN_NOT_CONFIGURED,
+			ErrorCode.SOCIAL_PROVIDER_UNAVAILABLE })
 	public ApiResponse<List<SocialAccountResponse>> link(@AuthenticationPrincipal Jwt jwt,
 			@PathVariable String provider, @Valid @RequestBody SocialLinkRequest request,
 			HttpServletRequest httpRequest) {
@@ -64,6 +70,8 @@ public class MemberSocialAccountController {
 	 * @param provider 연결을 끊을 계정. kakao 또는 google(대소문자 무관)
 	 */
 	@DeleteMapping("/{provider}")
+	@ApiErrorCodes({ ErrorCode.SOCIAL_PROVIDER_NOT_SUPPORTED, ErrorCode.SOCIAL_ACCOUNT_NOT_LINKED,
+			ErrorCode.SOCIAL_UNLINK_NOT_ALLOWED })
 	public ApiResponse<Void> unlink(@AuthenticationPrincipal Jwt jwt, @PathVariable String provider) {
 		socialAuthService.unlink(CurrentMember.id(jwt), SocialProvider.fromPath(provider));
 		return ApiResponse.ok(null);

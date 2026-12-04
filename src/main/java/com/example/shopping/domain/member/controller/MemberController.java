@@ -18,6 +18,8 @@ import com.example.shopping.domain.member.dto.request.PasswordChangeRequest;
 import com.example.shopping.domain.member.dto.request.ProfileUpdateRequest;
 import com.example.shopping.domain.member.dto.response.WithdrawalCheckResponse;
 import com.example.shopping.domain.member.service.MemberService;
+import com.example.shopping.global.exception.ApiErrorCodes;
+import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.ApiResponse;
 import com.example.shopping.global.security.CurrentMember;
 
@@ -60,6 +62,7 @@ public class MemberController {
 
 	/** WEB-020 비밀번호 변경. 현재 비밀번호를 확인한 뒤 바꾸고, 다른 기기의 로그인을 모두 끊는다. */
 	@PatchMapping("/password")
+	@ApiErrorCodes({ ErrorCode.PASSWORD_NOT_SET, ErrorCode.CURRENT_PASSWORD_MISMATCH, ErrorCode.PASSWORD_NOT_CHANGED })
 	public ApiResponse<Void> changePassword(@AuthenticationPrincipal Jwt jwt,
 			@Valid @RequestBody PasswordChangeRequest request) {
 		memberService.changePassword(CurrentMember.id(jwt), request);
