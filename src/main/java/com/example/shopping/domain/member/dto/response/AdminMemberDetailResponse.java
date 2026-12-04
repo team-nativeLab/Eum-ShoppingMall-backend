@@ -24,10 +24,11 @@ import com.example.shopping.domain.order.entity.OrderStatus;
  * @param recentOrders     최근 주문 20건. 최근 것부터
  * @param withdrawalReason       탈퇴 사유(#234). 탈퇴하지 않았거나 사유를 고르지 않았으면 null
  * @param withdrawalReasonDetail 탈퇴 사유 상세(#234). 없으면 null
+ * @param pointBalance     지금 쓸 수 있는 적립금(원, #256). 내역은 GET /api/v1/admin/points?memberId=
  */
 public record AdminMemberDetailResponse(Long id, String email, String name, String phone, MemberRole role,
 		MemberStatus status, LocalDateTime createdAt, LocalDateTime withdrawnAt, String suspensionReason,
-		List<OrderSummary> recentOrders, String withdrawalReason, String withdrawalReasonDetail) {
+		List<OrderSummary> recentOrders, String withdrawalReason, String withdrawalReasonDetail, long pointBalance) {
 
 	/**
 	 * 회원 상세의 주문 한 건
@@ -55,6 +56,6 @@ public record AdminMemberDetailResponse(Long id, String email, String name, Stri
 				member.getRole(), member.getStatus(), member.getCreatedAt(), member.getWithdrawnAt(),
 				member.getSuspensionReason(),
 				recentOrders.stream().map(OrderSummary::from).toList(), member.getWithdrawalReason(),
-				member.getWithdrawalReasonDetail());
+				member.getWithdrawalReasonDetail(), member.getPointBalance());
 	}
 }

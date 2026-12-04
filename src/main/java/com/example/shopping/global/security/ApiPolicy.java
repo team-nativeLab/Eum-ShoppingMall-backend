@@ -145,6 +145,7 @@ public final class ApiPolicy {
 			"/api/v1/admin/reviews",
 			"/api/v1/admin/suppliers",
 			"/api/v1/admin/quotes",
+			"/api/v1/admin/points",
 			"/api/v1/admin/audit-logs");
 
 	/** 로그인 없이 여는 운영 경로. API 문서는 켰을 때만 있다(API_DOCS_ENABLED). */
