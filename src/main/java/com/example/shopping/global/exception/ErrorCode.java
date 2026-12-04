@@ -118,6 +118,23 @@ public enum ErrorCode {
 	INVOICE_REQUIRED(HttpStatus.BAD_REQUEST, "배송중으로 바꾸려면 택배사와 송장번호를 입력해 주세요."),
 	ORDER_AMOUNT_INVALID(HttpStatus.CONFLICT, "결제할 금액이 없는 주문은 만들 수 없습니다."),
 	ORDER_AMOUNT_TOO_LARGE(HttpStatus.BAD_REQUEST, "한 번에 결제할 수 있는 금액을 넘었습니다. 나눠서 주문해 주세요."),
+	ORDER_PAYMENT_AMOUNT_TOO_SMALL(HttpStatus.BAD_REQUEST, "쿠폰·적립금을 뺀 결제 금액은 100원 이상이어야 합니다. 적립금 사용액을 줄여 주세요."),
+
+	// 쿠폰·적립금(#256)
+	COUPON_NOT_FOUND(HttpStatus.NOT_FOUND, "쿠폰을 찾을 수 없습니다."),
+	COUPON_CODE_NOT_FOUND(HttpStatus.NOT_FOUND, "등록할 수 있는 쿠폰 코드가 아닙니다."),
+	COUPON_CODE_DUPLICATED(HttpStatus.CONFLICT, "이미 다른 쿠폰이 쓰고 있는 코드입니다."),
+	COUPON_IN_USE(HttpStatus.CONFLICT, "회원에게 발급한 쿠폰은 삭제할 수 없습니다. 중지로 바꿔 주세요."),
+	COUPON_INVALID_PERIOD(HttpStatus.BAD_REQUEST, "쿠폰 종료일은 시작일보다 앞설 수 없습니다."),
+	COUPON_INVALID_RATE(HttpStatus.BAD_REQUEST, "정률 할인은 100% 이하로 입력해 주세요."),
+	COUPON_VALIDITY_DAYS_REQUIRED(HttpStatus.BAD_REQUEST, "발급일 기준 쿠폰은 유효기간(일)을 입력해 주세요."),
+	COUPON_ALREADY_ISSUED(HttpStatus.CONFLICT, "이미 받은 쿠폰입니다."),
+	COUPON_NOT_ISSUABLE(HttpStatus.CONFLICT, "지금 받을 수 없는 쿠폰입니다. 발급 기간이 아니거나 모두 발급되었습니다."),
+	COUPON_NOT_APPLICABLE(HttpStatus.CONFLICT, "이 주문에 쓸 수 없는 쿠폰입니다. 이미 썼거나 기간이 지났거나 중지된 쿠폰입니다."),
+	COUPON_MINIMUM_ORDER_NOT_MET(HttpStatus.CONFLICT, "상품 금액이 쿠폰의 최소 주문 금액보다 적습니다."),
+	POINTS_INSUFFICIENT(HttpStatus.CONFLICT, "보유 적립금이 부족합니다."),
+	POINTS_EXCEED_ORDER(HttpStatus.BAD_REQUEST, "쿠폰 할인 후 상품 금액보다 많은 적립금을 쓸 수 없습니다."),
+	POINTS_ZERO_AMOUNT(HttpStatus.BAD_REQUEST, "0원은 지급하거나 차감할 수 없습니다."),
 
 	// 결제
 	PAYMENT_AMOUNT_MISMATCH(HttpStatus.BAD_REQUEST, "결제 금액이 일치하지 않습니다."),

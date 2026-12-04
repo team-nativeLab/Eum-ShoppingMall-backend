@@ -391,7 +391,7 @@ DB·Redis에는 원래 값 대신 해시를 저장합니다(#136).
 
 ## 배송비 정책
 
-주문에 할인은 없고, 상품 합계에 더해지는 금액은 배송비뿐입니다. 관리자는 `GET`/`PUT /api/v1/admin/shipping-policy`(`{"shippingFee":3000,"freeShippingThreshold":50000}`)로 정합니다.
+상품 합계에 더해지는 금액은 배송비이고, 할인은 쿠폰·적립금(아래 "쿠폰과 적립금")뿐입니다. 관리자는 `GET`/`PUT /api/v1/admin/shipping-policy`(`{"shippingFee":3000,"freeShippingThreshold":50000}`)로 정합니다.
 
 - **제주·도서산간 추가 배송비(#254):**
   - `remoteAreaFeeEnabled`를 켜면 배송지 우편번호에 따라 배송비에 추가 배송비를 더합니다. 제주(63000~63644)는 `jejuExtraFee`, `islandZipRanges`에 든 우편번호는 `islandExtraFee`입니다.
@@ -406,7 +406,27 @@ DB·Redis에는 원래 값 대신 해시를 저장합니다(#136).
 - `shippingFee`가 0이면 무료배송입니다.
 - 관리자가 정책을 저장하기 전에는 100,000원 미만일 때 배송비가 5,000원입니다.
 
-장바구니 예상 금액과 새 주문은 현재 정책을 씁니다. 주문마다 만들 때의 배송비를 저장하므로 정책을 바꿔도 기존 주문은 달라지지 않습니다. `GET /api/v1/shipping-policy`는 쇼핑몰 안내용으로 로그인 없이 정책을 돌려줍니다. 주문서 화면은 `GET /api/v1/checkout/options`(로그인 없이)로 배송비·무료배송 기준과 함께 무료배송 적용 범위(`cart`: 한 주문의 상품 합계), 배송비 부담(`customer`), 배송 요청 문구, 배송 방법, 결제 수단(신용카드·계좌이체·가상계좌·휴대폰 결제)을 받습니다. 고른 배송 요청 문구는 주문의 `delivery.deliveryRequest`로 보냅니다. 장바구니 응답에는 이제 `discountAmount`가 없습니다. 주문 응답에는 변경 전에 만든 주문을 위해 남아 있고, 새 주문은 0으로 기록합니다.
+장바구니 예상 금액과 새 주문은 현재 정책을 씁니다. 주문마다 만들 때의 배송비를 저장하므로 정책을 바꿔도 기존 주문은 달라지지 않습니다. `GET /api/v1/shipping-policy`는 쇼핑몰 안내용으로 로그인 없이 정책을 돌려줍니다. 주문서 화면은 `GET /api/v1/checkout/options`(로그인 없이)로 배송비·무료배송 기준과 함께 무료배송 적용 범위(`all`: 쿠폰·적립금을 빼기 전 한 주문의 상품 합계, #256 전에는 같은 뜻으로 `cart`), 배송비 부담(`customer`), 배송 요청 문구, 배송 방법, 결제 수단(신용카드·계좌이체·가상계좌·휴대폰 결제)을 받습니다. 고른 배송 요청 문구는 주문의 `delivery.deliveryRequest`로 보냅니다. 장바구니 응답에는 `discountAmount`가 없고, 주문의 `discountAmount`는 쿠폰 할인입니다.
+
+## 쿠폰과 적립금
+
+쿠폰(#256)은 관리자가 만들고(`/api/v1/admin/coupons`) 회원이 받아(`coupon` → `member_coupon`) 주문에 한 장 씁니다.
+
+- **대상:** 모든 상품·모든 회원입니다. 상품·카테고리·회원 유형 지정과 쿠폰 함께 쓰기는 없습니다.
+- **받는 방법:** `AUTOMATIC`은 회원이 `GET /api/v1/me/coupons`·`/offers`를 열 때 아직 받지 않았으면 발급합니다. `DOWNLOAD`는 `POST /api/v1/me/coupons/{couponId}/download`, `CODE`는 `POST /api/v1/me/coupons/redeem`(대소문자 무시, 요청 제한)입니다.
+- **발급 수:** 한 회원은 같은 쿠폰을 한 장만 받습니다(회원 행 잠금 + `uk_member_coupon_member_coupon`). `issueLimit`은 조건부 UPDATE(`issued_count < issue_limit`)로 지킵니다.
+- **상태:** 관리자 쿠폰의 `status`는 저장하지 않고 `paused`와 기간으로 계산합니다. 중지하면 받은 쿠폰도 쓸 수 없고(`PAUSED`), 발급한 쿠폰은 지울 수 없습니다.
+- **할인:** 상품 금액에 적용합니다. 정률은 `상품 금액 × % ÷ 100`(원 단위 버림), `maxDiscountAmount`와 상품 금액을 넘지 않습니다. 상품 금액이 `minimumOrderAmount`보다 적으면 쓸 수 없습니다.
+
+적립금은 회원 잔액(`member.point_balance`)과 증감 내역(`point_history`)으로 남깁니다. 잔액은 조건부 UPDATE로만 바꿔 동시에 써도 음수가 되지 않습니다(`ck_member_point_balance`도 막음). 관리자 지급·차감은 `POST /api/v1/admin/points`이고, 구매 적립과 자동 소멸은 아직 없습니다.
+
+주문(`POST /api/v1/orders`)은 `memberCouponId`·`pointsToUse`를 받습니다.
+
+- 결제 금액 = 상품 금액 - 쿠폰 할인 - 적립금 + 배송비. 배송비(무료배송 기준 포함)는 할인 전 상품 금액으로 정합니다.
+- 적립금은 쿠폰 할인 후 상품 금액까지 씁니다. 쿠폰·적립금을 쓴 결제 금액은 토스페이먼츠 최소 금액인 100원 이상이어야 합니다(0원 결제 흐름은 없음).
+- 쿠폰·적립금은 주문을 저장한 뒤 조건부 UPDATE로 씁니다. 다른 주문이 먼저 썼으면 주문 전체(재고 차감 포함)를 되돌립니다.
+- 주문이 결제 전에 만료·취소되거나 결제 후 전액 취소되면 재고와 함께 쿠폰·적립금을 돌려줍니다(`OrderTxService`에서 재고를 되돌리는 모든 경로).
+- 주문서는 `POST /api/v1/orders/preview`로 같은 계산을 미리 봅니다(주문·재고·쿠폰·적립금을 잡지 않음).
 
 ## 상품 조회 캐시
 

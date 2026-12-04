@@ -41,6 +41,8 @@ final class OpenApiGuide {
 			빼기 `DELETE /api/v1/cart/items/{skuId}`
 			- **주문서·결제:** 배송비·배송 요청 문구·결제 수단 `GET /api/v1/checkout/options`, 저장한 배송지 `GET /api/v1/me/addresses`, \
 			배송지의 제주·도서산간 추가 배송비 `GET /api/v1/shipping-policy/remote-area`, \
+			쓸 수 있는 쿠폰 `GET /api/v1/me/coupons?status=AVAILABLE`, 보유 적립금 `GET /api/v1/me`(`pointBalance`), \
+			쿠폰·적립금·배송지를 바꿀 때 금액 다시 계산 `POST /api/v1/orders/preview`, \
 			주문 `POST /api/v1/orders`, 결제 승인 `POST /api/v1/payments/confirm`. \
 			`POST /api/v1/payments/webhook`은 토스페이먼츠가 부르는 API이고 화면에서 부르지 않습니다.
 			- **주문 내역·상세·취소:** 목록 `GET /api/v1/orders`, 주문 완료·상세(가상계좌 입금 정보 포함) `GET /api/v1/orders/{orderNo}`, \
@@ -57,6 +59,9 @@ final class OpenApiGuide {
 			비밀번호 변경 `PATCH /api/v1/me/password`, \
 			마케팅 수신 동의 `PUT /api/v1/me/marketing-consent`, 연결한 카카오·구글 `GET /api/v1/me/social-accounts`, \
 			연결 끊기 `DELETE /api/v1/me/social-accounts/{provider}`
+			- **쿠폰·적립금:** 내 쿠폰 `GET /api/v1/me/coupons`, 받을 수 있는 쿠폰 `GET /api/v1/me/coupons/offers`, \
+			받기 `POST /api/v1/me/coupons/{couponId}/download`, 코드 등록 `POST /api/v1/me/coupons/redeem`, \
+			내 적립금(잔액·내역) `GET /api/v1/me/points`
 			- **배송지 관리:** 목록 `GET /api/v1/me/addresses`, 등록 `POST /api/v1/me/addresses`, \
 			수정 `PUT /api/v1/me/addresses/{addressId}`, 삭제 `DELETE /api/v1/me/addresses/{addressId}`
 			- **회원 탈퇴:** 탈퇴할 수 있는지 확인 `GET /api/v1/me/withdrawal-check` → 탈퇴 `DELETE /api/v1/me`
@@ -115,15 +120,15 @@ final class OpenApiGuide {
 			#### 장바구니 → 주문 → 결제 → 취소
 			1. 장바구니는 서버에 저장합니다(로그인 필요): `GET /api/v1/cart`, `POST /api/v1/cart/items`(같은 옵션을 다시 담으면 \
 			수량을 더함), `PATCH`·`DELETE /api/v1/cart/items/{skuId}`. 응답은 바뀐 장바구니 전체입니다.
-			2. 주문: `POST /api/v1/orders`에 품목(`skuId`, `quantity`)과 배송지를 보냅니다. 주문 버튼을 누를 때마다 새 UUID를 \
-			`Idempotency-Key` 헤더에 넣습니다. 금액은 서버가 계산합니다.
+			2. 주문: `POST /api/v1/orders`에 품목(`skuId`, `quantity`)과 배송지, 쓸 쿠폰(`memberCouponId`)·적립금(`pointsToUse`)을 \
+			보냅니다. 주문 버튼을 누를 때마다 새 UUID를 `Idempotency-Key` 헤더에 넣습니다. 금액은 서버가 계산합니다.
 			3. 결제: 응답의 `orderNo`·`orderName`·`amount`를 토스페이먼츠 결제창의 `orderId`·`orderName`·`amount`에 그대로 넣습니다. \
-			결제 수단은 결제창에서 고르고 서버로 보내지 않습니다. 금액은 옵션 판매가 × 수량 합계 + 배송비이고 쿠폰·포인트 할인은 없습니다. \
+			결제 수단은 결제창에서 고르고 서버로 보내지 않습니다. 금액은 상품 금액(옵션 판매가 × 수량 합계) - 쿠폰 할인 - 적립금 + 배송비입니다. \
 			성공 주소로 돌아오면 `POST /api/v1/payments/confirm`에 `paymentKey`·`orderId`·`amount`를 보냅니다.
 			4. 결과는 `GET /api/v1/orders/{orderNo}`의 `status`로 봅니다(가상계좌는 입금 전까지 `WAITING_DEPOSIT`). \
 			결제가 끝나거나 가상계좌가 발급되면 주문한 옵션은 장바구니에서 빠집니다. 결제하지 않은 주문은 `expiresAt`이 지나면 만료됩니다.
 			5. 취소 버튼은 `cancellable`이 true일 때만 보여 주고, `POST /api/v1/orders/{orderNo}/cancel`로 전액 취소합니다. \
-			부분 취소는 없습니다.
+			부분 취소는 없습니다. 쓴 쿠폰과 적립금은 취소하거나 결제하지 않고 만료된 주문에서 돌려받습니다.
 			6. `refundAccountRequired`가 true(가상계좌로 입금까지 끝난 주문)면 환불받을 계좌를 입력받아 취소 본문에 \
 			`{"refundAccount":{"bankCode":"88","accountNumber":"110123456789","holderName":"홍길동"}}`로 보냅니다. \
 			은행 선택지는 `GET /api/v1/refund-banks`(로그인 없이)이고 고른 은행의 `code`를 `bankCode`로 보냅니다. \
@@ -132,8 +137,21 @@ final class OpenApiGuide {
 			`BANK_ACCOUNT_VERIFICATION_UNAVAILABLE`은 은행 점검 시간). \
 			계좌가 틀리면 400 `REFUND_ACCOUNT_HOLDER_MISMATCH`·`REFUND_ACCOUNT_INVALID`이고 주문은 그대로이니 다시 입력받습니다.
 
+			#### 쿠폰·적립금 (#256)
+			- 쿠폰은 모든 상품에 쓰고 주문 한 건에 한 장입니다. 할인은 상품 금액에 적용합니다(정률은 상품 금액 × %, 원 단위 버림, \
+			`maxDiscountAmount`까지). 상품 금액이 `minOrderAmount`보다 적으면 쓸 수 없습니다.
+			- 무료배송과 배송비는 쿠폰·적립금을 빼기 전 상품 금액으로 정합니다(`GET /api/v1/checkout/options`의 `freeShippingScope`가 `all`).
+			- 적립금은 쿠폰 할인 후 상품 금액까지 쓰고(배송비에는 못 씀), 쿠폰·적립금을 쓴 결제 금액은 100원 이상이어야 합니다 \
+			(`ORDER_PAYMENT_AMOUNT_TOO_SMALL`). "모두 사용"은 `POST /api/v1/orders/preview`의 `maxUsablePoints`를 씁니다.
+			- 주문서 쿠폰 선택지는 `GET /api/v1/me/coupons?status=AVAILABLE`의 `id`를 `memberCouponId`로 보냅니다. \
+			자동 발급 쿠폰은 내 쿠폰·받을 수 있는 쿠폰을 열 때 발급되고, 받기 쿠폰은 `GET /api/v1/me/coupons/offers`에서 \
+			`issueMethod`가 `DOWNLOAD`인 것을 `POST /api/v1/me/coupons/{couponId}/download`로 받습니다. 코드 쿠폰(`CODE`)은 \
+			코드를 입력받아 `POST /api/v1/me/coupons/redeem`으로 등록합니다.
+			- 적립금 잔액은 `GET /api/v1/me`의 `pointBalance`, 내역은 `GET /api/v1/me/points`입니다. 구매 적립과 자동 소멸은 아직 없습니다.
+
 			#### 회원
-			- 내 정보 `GET /api/v1/me`: `joinedAt`(가입 시각), `hasPassword`(false면 카카오·구글로만 가입), `marketingAgreed`. \
+			- 내 정보 `GET /api/v1/me`: `joinedAt`(가입 시각), `hasPassword`(false면 카카오·구글로만 가입), `marketingAgreed`, \
+			`pointBalance`(적립금). \
 			마케팅 수신 동의·철회는 `PUT /api/v1/me/marketing-consent`입니다.
 			- 이메일(아이디) 찾기 `POST /api/v1/auth/find-email`은 가입한 휴대폰으로 알림톡을 보내고, 응답은 계정 유무와 상관없이 같습니다. \
 			비밀번호 찾기는 이메일 인증번호(`POST /api/v1/auth/password-reset` → `/api/v1/auth/password-reset/confirm`)입니다.
@@ -143,7 +161,8 @@ final class OpenApiGuide {
 			상품 문의는 답변 전에만 지울 수 있습니다. 1:1 문의는 목록과 하나씩 보기(`GET /api/v1/support/inquiries/{inquiryId}`)가 있습니다.
 
 			#### 서버에 없는 기능 (real 모드에서는 숨깁니다)
-			포인트·적립금, 쿠폰, 교환·반품 신청(주문 취소만 있음), 부분 취소, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인, \
+			교환·반품 신청(주문 취소만 있음), 부분 취소, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인, \
+			상품·카테고리 지정 쿠폰과 쿠폰 여러 장 함께 쓰기, 구매 적립·적립금 자동 소멸, 전액을 쿠폰·적립금으로 내는 0원 결제, \
 			옵션 그룹(다중 옵션), 상품별 배송비·구매 안내(공통 안내는 위 배송 문서), 평점순 정렬, 사진 리뷰, 내가 쓴 리뷰·상품 문의만 모아 보기, 문자 인증번호·휴대폰 본인인증으로 계정 찾기. 찜·최근 본 상품은 서버에 저장하지 않으므로 \
 			화면 저장소에 둡니다. 없는 값을 만들어 보여 주지 않습니다.
 			""";
@@ -199,6 +218,10 @@ final class OpenApiGuide {
 			삭제 `DELETE /api/v1/admin/events/{eventId}`
 			- **추천 검색어:** `GET /api/v1/admin/search/recommended-keywords`, `PUT /api/v1/admin/search/recommended-keywords`
 			- **배송비 정책:** `GET /api/v1/admin/shipping-policy`, `PUT /api/v1/admin/shipping-policy`
+			- **쿠폰:** 목록 `GET /api/v1/admin/coupons`, 등록 `POST /api/v1/admin/coupons`, \
+			수정(중지·재개 포함) `PUT /api/v1/admin/coupons/{couponId}`, 삭제 `DELETE /api/v1/admin/coupons/{couponId}`
+			- **적립금:** 내역(회원별 `memberId`) `GET /api/v1/admin/points`, 지급·차감 `POST /api/v1/admin/points`. \
+			회원의 지금 잔액은 회원 상세의 `pointBalance`
 			- **사업자 정보(푸터):** `GET /api/v1/admin/company`, `PUT /api/v1/admin/company`
 			- **약관·정책 문서(이용약관·개인정보 처리방침·이용안내·배송 안내):** 종류별 최신 `GET /api/v1/admin/legal-documents`, \
 			버전 목록 `GET /api/v1/admin/legal-documents/{type}/versions`, 등록·수정 `PUT /api/v1/admin/legal-documents/{type}`
@@ -239,7 +262,8 @@ final class OpenApiGuide {
 			순서는 `PAID` → `PREPARING` → `SHIPPED` → `DELIVERED` 한 단계씩이고, 건너뛰거나 되돌리면 409(`INVALID_ORDER_STATUS`)입니다. \
 			`SHIPPED`로 바꿀 때 송장이 없으면 같은 요청에 `courier`·`trackingNumber`를 함께 보냅니다(없으면 400 `INVOICE_REQUIRED`).
 			- 취소는 `cancellable`이 true일 때 `POST /api/v1/admin/orders/{orderId}/cancel`(`reason` 필수)입니다. \
-			결제된 주문은 전액 환불하고, 부분 환불·교환·반품은 없습니다.
+			결제된 주문은 전액 환불하고(쓴 쿠폰·적립금은 회원에게 돌려줌), 부분 환불·교환·반품은 없습니다. \
+			주문 상세의 `discountAmount`는 쿠폰 할인, `pointsUsed`는 쓴 적립금, `memberCouponId`는 쓴 쿠폰입니다.
 			- 가상계좌로 입금까지 끝난 주문(`refundAccountRequired`가 true)은 고객에게 받은 환불 계좌를 `refundAccount`로 함께 \
 			보냅니다(은행 선택지는 `GET /api/v1/refund-banks`). 없으면 400 `REFUND_ACCOUNT_REQUIRED`입니다.
 			- 관리자 경로의 `orderId`는 주문 ID(숫자)이고 고객 화면의 `orderNo`(주문번호)와 다릅니다.
@@ -257,7 +281,7 @@ final class OpenApiGuide {
 			#### 배송
 			- 배송비는 모든 상품에 같은 쇼핑몰 공통 정책 하나입니다: `GET`·`PUT /api/v1/admin/shipping-policy`\
 			(`shippingFee` 기본 배송비, `freeShippingThreshold` 무료배송 기준 금액, 비우면 무료배송 없음). \
-			무료배송 기준은 주문 한 건의 상품 금액 합계이고 배송비는 고객이 냅니다.
+			무료배송 기준은 주문 한 건의 상품 금액 합계(쿠폰·적립금을 빼기 전)이고 배송비는 고객이 냅니다.
 			- 상품마다 입력하는 배송 정보는 배송 예정 안내(`shippingEstimate`)와 원산지(`countryOfOrigin`)뿐입니다. \
 			상품별 배송비와 배송 방식은 없습니다. 배송 방법은 `GET /api/v1/checkout/options`의 `shippingMethods`(지금은 일반 배송 하나)입니다.
 			- 배송·교환·반품 안내 본문은 상품마다가 아니라 쇼핑몰 공통 문서 하나입니다: \
@@ -267,8 +291,19 @@ final class OpenApiGuide {
 			배송비에 더합니다. 무료배송이어도 받습니다. 반품·교환 배송비는 `returnShippingFee`·`exchangeShippingFee`, 여러 상품 반품의 \
 			배송비를 한 번만 받으려면 `combineReturnShipping`입니다. 이 값들은 `PUT`에서 빼거나 null이면 그대로 둡니다.
 
+			#### 쿠폰·적립금 (#256)
+			- 쿠폰은 모든 상품·모든 회원 대상이고 주문 한 건에 한 장만 씁니다. `target`·`productScope`·`allowStacking`은 없으니 \
+			화면에서 "전체"로 고정합니다. 코드(`code`)는 모든 쿠폰에 필요하고 겹칠 수 없습니다(대문자로 저장).
+			- 받는 방법 `issueMethod`: `AUTOMATIC`(회원이 내 쿠폰을 열면 자동 발급), `DOWNLOAD`(받기 버튼), `CODE`(코드 입력). \
+			유효기간 `validityMode`: `PERIOD`(종료일까지), `ISSUE_DAYS`(받은 날부터 `validityDays`일).
+			- 상태 `status`(`ACTIVE`·`SCHEDULED`·`PAUSED`·`ENDED`)는 서버가 기간과 `paused`로 계산합니다. 중지·재개는 수정 요청의 \
+			`paused`입니다. 중지하면 이미 받은 쿠폰도 쓸 수 없습니다. 한 장이라도 발급한 쿠폰은 지울 수 없어(`COUPON_IN_USE`) 중지합니다.
+			- 적립금 지급은 양수, 차감은 음수 `amount`와 `reason`(관리자에게만 보임)을 보냅니다. 회원에게 보일 문구는 `description`이고 \
+			비우면 "관리자 지급"·"관리자 차감"입니다. 잔액보다 많이 빼면 409(`POINTS_INSUFFICIENT`)입니다.
+
 			#### 서버에 없는 기능 (real 모드에서는 메뉴를 숨깁니다)
-			발주(주문을 발주처로 보내기·발주 기록), 교환·반품 클레임, 쿠폰, 포인트, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인 설정, \
+			발주(주문을 발주처로 보내기·발주 기록), 교환·반품 클레임, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인 설정, \
+			상품·카테고리·회원 유형 지정 쿠폰과 쿠폰 함께 쓰기, 구매 적립·적립금 자동 소멸, \
 			옵션 그룹, 상품별 구매 안내, \
 			상품별 배송비·배송 방식·배송 안내. \
 			저장되지 않는 화면을 남기지 않습니다.

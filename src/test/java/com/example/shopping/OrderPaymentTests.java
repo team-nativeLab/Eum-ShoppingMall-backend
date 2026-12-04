@@ -270,7 +270,7 @@ class OrderPaymentTests {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.shippingFee").value(3000))
 				.andExpect(jsonPath("$.data.freeShippingThreshold").value(50000))
-				.andExpect(jsonPath("$.data.freeShippingScope").value("cart"))
+				.andExpect(jsonPath("$.data.freeShippingScope").value("all"))
 				.andExpect(jsonPath("$.data.baseFeeMode").value("customer"))
 				.andExpect(jsonPath("$.data.deliveryRequests[0].id").value("call"))
 				.andExpect(jsonPath("$.data.shippingMethods[0].id").value("standard"))
