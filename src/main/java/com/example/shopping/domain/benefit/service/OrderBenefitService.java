@@ -32,6 +32,7 @@ public class OrderBenefitService {
 
 	static final String ORDER_USE = "주문 적립금 사용";
 	static final String ORDER_RESTORE = "주문 취소·만료로 적립금 복원";
+	static final String RETURN_RESTORE = "반품으로 적립금 복원";
 
 	private final MemberCouponRepository memberCouponRepository;
 	private final PointHistoryRepository pointHistoryRepository;
@@ -98,6 +99,23 @@ public class OrderBenefitService {
 			pointHistoryRepository.save(
 					PointHistory.forOrder(memberId, pointsUsed, ORDER_RESTORE, orderId, LocalDateTime.now()));
 		}
+	}
+
+	/**
+	 * 반품한 상품에 붙은 적립금 몫을 돌려준다(#258). 반품 완료(주문마다 신청 하나씩, 조건부 UPDATE로 한 번만)에서 부른다.
+	 * 조건부 UPDATE라 영속성 컨텍스트가 비워진다.
+	 */
+	public void returnPoints(Long memberId, Long orderId, long points, LocalDateTime now) {
+		if (points <= 0) {
+			return;
+		}
+		pointHistoryRepository.changeBalance(memberId, points);
+		pointHistoryRepository.save(PointHistory.forOrder(memberId, points, RETURN_RESTORE, orderId, now));
+	}
+
+	/** 주문 상품을 모두 반품했을 때 그 주문에 쓴 쿠폰을 되돌린다(#258). 쿠폰을 쓰지 않았으면 아무것도 하지 않는다. */
+	public void restoreCoupon(Long orderId) {
+		memberCouponRepository.restoreByOrderId(orderId);
 	}
 
 	@Transactional(readOnly = true)
