@@ -23,6 +23,8 @@ import lombok.extern.slf4j.Slf4j;
  * <ul>
  * <li>주문(배송·취소·만료가 끝난 것): 받는 사람·연락처·주소·배송 요청만 지운다. 금액·품목·상태는 매출 통계에 쓰므로 남긴다.
  * 기본 5년(전자상거래법의 계약·대금결제·재화 공급 기록).</li>
+ * <li>취소·반품·교환 신청(완료·거절한 것, #258): 회수지(받는 사람·연락처·주소)·상세 설명·메모를 지운다. 유형·사유·품목·금액은 남긴다.
+ * 주문과 같은 기간(청약철회 기록 5년).</li>
  * <li>1:1 문의(답변한 것): 연락처·이메일·제목·내용·답변을 지운다. 기본 3년(소비자 불만·분쟁 처리 기록).</li>
  * <li>견적 문의(완료한 것): 회사명·담당자·연락처·이메일·내용을 지운다. 기본 3년.</li>
  * <li>알림 발송 기록(보냈거나 최종 실패한 것): 행을 지운다. 기본 90일.</li>
@@ -88,6 +90,17 @@ public class PersonalDataRetentionCleaner {
 				update orders
 				set recipient = null, recipient_phone = null, zip_code = null, address = null, address_detail = null,
 				    delivery_request = null, admin_memo = '', personal_data_purged_at = :now
+				where id in (:ids) and personal_data_purged_at is null
+				""", now);
+		purgeBatches(stats, "order_claim", """
+				select id from order_claim
+				where personal_data_purged_at is null and status in ('COMPLETED', 'REJECTED') and updated_at < ?
+				order by id limit ?
+				""", now.minusDays(orderDays), """
+				update order_claim
+				set return_recipient = null, return_recipient_phone = null, return_zip_code = null,
+				    return_address = null, return_address_detail = null, description = :purged, admin_memo = '',
+				    personal_data_purged_at = :now
 				where id in (:ids) and personal_data_purged_at is null
 				""", now);
 		purgeBatches(stats, "inquiry", """
