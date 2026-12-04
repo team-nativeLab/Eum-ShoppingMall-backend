@@ -33,6 +33,7 @@ import com.example.shopping.domain.order.service.OrderCancelService;
 import com.example.shopping.domain.order.service.OrderService;
 import com.example.shopping.domain.payment.gateway.RefundAccount;
 import com.example.shopping.domain.payment.gateway.RefundBank;
+import com.example.shopping.global.exception.ApiErrorCodes;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.ApiResponse;
@@ -61,10 +62,18 @@ public class OrderController {
 	 * 적립금이 모자라면 409(POINTS_INSUFFICIENT)다.
 	 * 주문 버튼을 여러 번 눌러도 주문이 하나만 생기도록 Idempotency-Key 헤더에 주문 시도마다 새 UUID를 넣어 보낸다.
 	 *
-	 * @param idempotencyKey 주문 시도마다 새로 만든 UUID. 같은 키로 다시 보내도 주문은 하나만 생긴다.
+	 * @param idempotencyKey 주문 시도마다 새로 만든 UUID(100자 이하). 같은 키로 다시 보내도 주문은 하나만 생긴다.
+	 *                       키는 회원마다 따로 보고 주문에 저장해 만료되지 않는다. 같은 키로 다시 보내면 본문이 달라도 새로 만들지 않고
+	 *                       처음 만든 주문을 그대로 돌려준다(201, 그 주문이 만료됐어도 같다). 같은 키로 동시에 보내 한쪽이
+	 *                       409(CONCURRENT_UPDATE)를 받으면 같은 키로 다시 보내 처음 주문을 받는다.
 	 */
 	@PostMapping("/orders")
 	@ResponseStatus(HttpStatus.CREATED)
+	@ApiErrorCodes({ ErrorCode.POINTS_EXCEED_ORDER, ErrorCode.ORDER_PAYMENT_AMOUNT_TOO_SMALL,
+			ErrorCode.ORDER_AMOUNT_TOO_LARGE, ErrorCode.ACCOUNT_SUSPENDED, ErrorCode.SKU_NOT_FOUND,
+			ErrorCode.COUPON_NOT_FOUND, ErrorCode.PRICE_HIDDEN_PRODUCT, ErrorCode.PRODUCT_NOT_ON_SALE,
+			ErrorCode.OUT_OF_STOCK, ErrorCode.ORDER_AMOUNT_INVALID, ErrorCode.COUPON_NOT_APPLICABLE,
+			ErrorCode.COUPON_MINIMUM_ORDER_NOT_MET, ErrorCode.POINTS_INSUFFICIENT, ErrorCode.CONCURRENT_UPDATE })
 	public ApiResponse<OrderCreateResponse> createOrder(@AuthenticationPrincipal Jwt jwt,
 			@RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
 			@Valid @RequestBody OrderCreateRequest request) {
@@ -82,6 +91,11 @@ public class OrderController {
 	 * 주문을 만들지 않고 재고·쿠폰·적립금도 잡지 않는다.
 	 */
 	@PostMapping("/orders/preview")
+	@ApiErrorCodes({ ErrorCode.POINTS_EXCEED_ORDER, ErrorCode.ORDER_PAYMENT_AMOUNT_TOO_SMALL,
+			ErrorCode.ORDER_AMOUNT_TOO_LARGE, ErrorCode.SKU_NOT_FOUND, ErrorCode.COUPON_NOT_FOUND,
+			ErrorCode.PRICE_HIDDEN_PRODUCT, ErrorCode.PRODUCT_NOT_ON_SALE, ErrorCode.OUT_OF_STOCK,
+			ErrorCode.ORDER_AMOUNT_INVALID, ErrorCode.COUPON_NOT_APPLICABLE, ErrorCode.COUPON_MINIMUM_ORDER_NOT_MET,
+			ErrorCode.POINTS_INSUFFICIENT })
 	public ApiResponse<OrderPreviewResponse> previewOrder(@AuthenticationPrincipal Jwt jwt,
 			@Valid @RequestBody OrderPreviewRequest request) {
 		return ApiResponse.ok(orderService.preview(CurrentMember.id(jwt), request));
