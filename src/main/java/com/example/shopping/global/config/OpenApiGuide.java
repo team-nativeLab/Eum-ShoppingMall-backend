@@ -433,7 +433,8 @@ final class OpenApiGuide {
 			- 재발급·로그아웃·앱 인증 API는 요청 출처(Origin)를 확인하므로 이 화면에서 부르면 403일 수 있습니다.
 
 			### 응답 형식
-			- 성공: `{"success": true, "code": "SUCCESS", "message": "OK", "data": …}`
+			- 성공: `{"success": true, "code": "SUCCESS", "message": "OK", "data": …}`. `data` 키는 늘 있고, 값이 없으면 `null`입니다. \
+			예: 대표 브랜드가 없을 때, 돌려줄 값이 없는 API(`ApiResponseVoid`, 삭제 등). 값이 없을 수 있는 API는 설명에 "data가 null"이라고 적었습니다.
 			- 실패: `{"success": false, "code": "오류 코드", "message": "안내 문구", "errors": [{"field": "…", "reason": "…"}]}`. \
 			화면은 `code`로 분기합니다. `errors`는 입력값 검증 실패(400 INVALID_INPUT)일 때만 채웁니다.
 			- API마다 성공 응답 아래에 일어날 수 있는 실패 응답(400·401·403·404·429)을 적어 두었습니다.
