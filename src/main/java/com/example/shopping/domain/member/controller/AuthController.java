@@ -30,6 +30,8 @@ import com.example.shopping.domain.member.service.AuthService;
 import com.example.shopping.domain.member.service.EmailVerificationService;
 import com.example.shopping.domain.member.service.FindEmailService;
 import com.example.shopping.domain.member.service.PasswordResetService;
+import com.example.shopping.global.exception.ApiErrorCodes;
+import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.ApiResponse;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -114,8 +116,12 @@ public class AuthController {
 	 * WEB-018·ADM-001 웹 로그인(#252). 회원과 관리자가 함께 쓰고, 응답의 role이 ADMIN·SUPER_ADMIN이면 관리자 화면으로 보낸다.
 	 * Access 토큰은 응답 본문으로 준다. Refresh 토큰은 회원이면 쿠키 refresh_token, 관리자면 관리자 쿠키 admin_refresh_token이다.
 	 * 관리자 OTP는 보류 중이며, 켜면(ADMIN_MFA_REQUIRED) 관리자는 토큰 대신 mfaToken을 받는다.
+	 * 로봇 확인(CAPTCHA_ENABLED)을 켰을 때만 CAPTCHA_REQUIRED·CAPTCHA_INVALID·CAPTCHA_UNAVAILABLE이 오고, 껐으면 여러 번 틀린
+	 * 이메일은 10분 동안 LOGIN_LOCKED다.
 	 */
 	@PostMapping("/login")
+	@ApiErrorCodes({ ErrorCode.CAPTCHA_REQUIRED, ErrorCode.CAPTCHA_INVALID, ErrorCode.LOGIN_FAILED,
+			ErrorCode.ACCOUNT_SUSPENDED, ErrorCode.LOGIN_LOCKED, ErrorCode.CAPTCHA_UNAVAILABLE })
 	public ResponseEntity<ApiResponse<WebLoginResponse>> login(@Valid @RequestBody LoginRequest request,
 			HttpServletRequest httpRequest) {
 		WebLoginResult result = authService.webLogin(request, httpRequest.getRemoteAddr());
