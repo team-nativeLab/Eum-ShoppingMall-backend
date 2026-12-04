@@ -61,7 +61,7 @@ final class OpenApiGuide {
 			- **마이페이지·내 정보:** 조회 `GET /api/v1/me`, 이름·연락처 수정 `PATCH /api/v1/me`, \
 			비밀번호 변경 `PATCH /api/v1/me/password`, \
 			마케팅 수신 동의 `PUT /api/v1/me/marketing-consent`, 연결한 카카오·구글 `GET /api/v1/me/social-accounts`, \
-			연결 끊기 `DELETE /api/v1/me/social-accounts/{provider}`
+			연결하기 `POST /api/v1/me/social-accounts/{provider}`, 연결 끊기 `DELETE /api/v1/me/social-accounts/{provider}`
 			- **쿠폰·적립금:** 내 쿠폰 `GET /api/v1/me/coupons`, 받을 수 있는 쿠폰 `GET /api/v1/me/coupons/offers`, \
 			받기 `POST /api/v1/me/coupons/{couponId}/download`, 코드 등록 `POST /api/v1/me/coupons/redeem`, \
 			내 적립금(잔액·내역) `GET /api/v1/me/points`
@@ -176,6 +176,9 @@ final class OpenApiGuide {
 			- 내 정보 `GET /api/v1/me`: `joinedAt`(가입 시각), `hasPassword`(false면 카카오·구글로만 가입), `marketingAgreed`, \
 			`pointBalance`(적립금). \
 			마케팅 수신 동의·철회는 `PUT /api/v1/me/marketing-consent`입니다.
+			- 카카오·구글 연결 `POST /api/v1/me/social-accounts/{provider}`: 다른 회원에 연결된 계정이면 409 `SOCIAL_ACCOUNT_IN_USE`, \
+			같은 제공자의 다른 계정을 이미 연결했으면 409 `SOCIAL_ALREADY_LINKED`(먼저 연결 끊기)입니다. 카카오·구글이 확인해 주지 않으면 \
+			400 `SOCIAL_LINK_FAILED`이니 로그인 화면으로 보내지 말고 연결하기를 처음부터 다시 하게 합니다.
 			- 이메일(아이디) 찾기 `POST /api/v1/auth/find-email`은 가입한 휴대폰으로 알림톡을 보내고, 응답은 계정 유무와 상관없이 같습니다. \
 			비밀번호 찾기는 이메일 인증번호(`POST /api/v1/auth/password-reset` → `/api/v1/auth/password-reset/confirm`)입니다.
 			- 이메일 중복 확인 API는 없습니다(계정이 있는지 드러내지 않습니다). 가입 요청이 `409 EMAIL_ALREADY_EXISTS`면 그때 안내합니다.
@@ -376,6 +379,9 @@ final class OpenApiGuide {
 			5. 카카오·구글 로그인: 카카오·구글 로그인 화면에서 돌아온 콜백(예: `/auth/callback/kakao`)에서 받은 `code`를 \
 			`redirectUri`와 함께 `POST /api/v1/auth/social/{provider}/login`에 보냅니다(`redirectUri`는 서버에 등록한 주소만). \
 			처음 온 사람은 `signupRequired: true`와 `signupToken`을 받고 `POST /api/v1/auth/social/signup`으로 가입을 끝냅니다.
+			6. 로그인한 회원의 카카오·구글 연결(내 정보): 인가 요청에 PKCE(`code_challenge`, S256)와 `state`를 붙이고, 돌아온 `state`가 \
+			보낸 값과 같은지 확인한 뒤 `code`·`redirectUri`·`codeVerifier`를 `POST /api/v1/me/social-accounts/{provider}`에 보냅니다 \
+			(Access 토큰 필요, `codeVerifier`가 없으면 400). 카카오·구글 이메일이 가입 이메일과 달라도 연결되고, 그다음부터 그 계정으로 로그인합니다.
 			""" + CUSTOMER_API_INDEX + CUSTOMER_GUIDE;
 
 	static final String APP = """
@@ -396,7 +402,8 @@ final class OpenApiGuide {
 			6. 회원가입·이메일 인증·비밀번호 재설정은 웹과 같은 `/api/v1/auth` API를 씁니다.
 			7. 카카오·구글 로그인은 SDK가 받은 토큰(카카오 액세스 토큰, 구글 ID 토큰)을 \
 			`POST /api/v1/app/auth/social/{provider}/login`의 `token`으로 보냅니다. \
-			처음 온 사람은 `POST /api/v1/app/auth/social/signup`으로 가입을 끝냅니다.
+			처음 온 사람은 `POST /api/v1/app/auth/social/signup`으로 가입을 끝냅니다. \
+			로그인한 회원의 연결(내 정보)은 같은 토큰을 `POST /api/v1/me/social-accounts/{provider}`의 `token`으로 보냅니다.
 			""" + CUSTOMER_API_INDEX + CUSTOMER_GUIDE;
 
 	static final String ADMIN = """

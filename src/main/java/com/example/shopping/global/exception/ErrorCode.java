@@ -84,6 +84,10 @@ public enum ErrorCode {
 	SOCIAL_UNLINK_NOT_ALLOWED(HttpStatus.CONFLICT, "로그인할 방법이 하나도 남지 않아 연결을 끊을 수 없습니다. 비밀번호를 먼저 정해 주세요."),
 	SOCIAL_ACCOUNT_NOT_LINKED(HttpStatus.NOT_FOUND, "연결하지 않은 간편 로그인입니다."),
 	SOCIAL_ACCOUNT_CONFLICT(HttpStatus.CONFLICT, "이 이메일로 가입한 회원에 다른 계정이 이미 연결되어 있습니다. 이메일과 비밀번호로 로그인해 주세요."),
+	SOCIAL_LINK_REQUEST_INVALID(HttpStatus.BAD_REQUEST, "웹은 인가 코드·돌아올 주소·code_verifier를, 앱은 카카오·구글 토큰만 보내 주세요."),
+	SOCIAL_LINK_FAILED(HttpStatus.BAD_REQUEST, "카카오·구글 계정을 확인하지 못했습니다. 연결하기를 처음부터 다시 해 주세요."),
+	SOCIAL_ACCOUNT_IN_USE(HttpStatus.CONFLICT, "이 간편 로그인 계정은 다른 회원에 연결되어 있습니다."),
+	SOCIAL_ALREADY_LINKED(HttpStatus.CONFLICT, "같은 간편 로그인의 다른 계정이 이미 연결되어 있습니다. 연결을 끊은 뒤 다시 연결해 주세요."),
 
 	// 상품
 	PRODUCT_NOT_FOUND(HttpStatus.NOT_FOUND, "상품을 찾을 수 없습니다."),
