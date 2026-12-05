@@ -254,6 +254,25 @@ class OpenApiDocsTests {
 				.containsExactly("400", "401", "403", "404", "409", "429");
 	}
 
+	/**
+	 * 앱이 문의한 회원 탈퇴의 비밀번호 오류와 약관 조회의 404가 실제 코드로 문서에 있다(#267).
+	 * 문서에 코드가 없으면 앱은 오류를 이름 일부(PASSWORD 등)로 짐작해 처리하게 된다.
+	 */
+	@Test
+	void 회원_탈퇴와_약관_조회의_실제_오류_코드가_문서에_있다() throws Exception {
+		for (String group : List.of("web", "app")) {
+			Map<String, Object> docs = docs(group);
+			assertThat(errorCodes(docs, "delete", "/api/v1/me")).as(group).containsAllEntriesOf(Map.of(
+					"400", List.of("INVALID_INPUT", "CURRENT_PASSWORD_MISMATCH"),
+					"409", List.of("ACCOUNT_HAS_ACTIVE_ORDERS")));
+			// 경로 변수로 짐작한 404(NOT_FOUND) 대신 실제 코드
+			assertThat(errorCodes(docs, "get", "/api/v1/legal-documents/{type}")).as(group)
+					.containsEntry("404", List.of("LEGAL_DOCUMENT_NOT_FOUND"));
+			assertThat(errorCodes(docs, "get", "/api/v1/legal-documents/{type}/versions")).as(group)
+					.containsEntry("404", List.of("LEGAL_DOCUMENT_NOT_FOUND"));
+		}
+	}
+
 	/** 이미지 업로드는 multipart/form-data의 file 하나를 받는다. 요청 본문이 문서에 없으면 생성한 클라이언트가 파일을 보내지 못한다(#265). */
 	@Test
 	void 이미지_업로드_요청_본문은_multipart의_file_하나다() throws Exception {
