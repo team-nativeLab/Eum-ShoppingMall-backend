@@ -17,8 +17,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param title           이벤트명
  * @param subtitle        목록 카드의 부제. 없으면 빈 문자열
  * @param status          지금 시각 기준 진행 상태(ONGOING, UPCOMING, ENDED)
- * @param startAt         시작 시각
- * @param endAt           종료 시각. 이 시각까지 진행 중이다.
+ * @param startAt         시작 시각. 시간대를 포함한다(예: 2026-10-01T00:00:00+09:00).
+ * @param endAt           종료 시각. 이 시각까지 진행 중이다. 시간대를 포함한다.
  * @param eyebrow         상세 제목 위 작은 문구. 없으면 빈 문자열
  * @param heroTitle       상세 화면 큰 제목 줄(1~3줄)
  * @param heroDescription 큰 제목 아래 설명. 없으면 빈 문자열
@@ -54,8 +54,8 @@ public record ShopEventResponse(Long id, String title, String subtitle, ShopEven
 	 * @param title           이벤트명
 	 * @param subtitle        목록 카드의 부제
 	 * @param status          지금 시각 기준 진행 상태(ONGOING, UPCOMING, ENDED)
-	 * @param startAt         시작 시각
-	 * @param endAt           종료 시각
+	 * @param startAt         시작 시각. 시간대를 포함한다(예: 2026-10-01T00:00:00+09:00).
+	 * @param endAt           종료 시각. 시간대를 포함한다.
 	 * @param eyebrow         상세 제목 위 작은 문구
 	 * @param heroTitle       상세 화면 큰 제목 줄(1~3줄)
 	 * @param heroDescription 큰 제목 아래 설명

@@ -1,5 +1,6 @@
 package com.example.shopping.global.config;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,12 +22,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.oauth2.jwt.Jwt;
 
+import com.example.shopping.global.exception.ApiErrorCodes;
 import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.security.ApiPolicy;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.examples.Example;
 import io.swagger.v3.oas.models.headers.Header;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.ArraySchema;
@@ -67,6 +70,9 @@ public class OpenApiConfig {
 	static final String NULLABLE_DATA_NOTE = "data가 null";
 
 	private static final String SCHEMA_REF = "#/components/schemas/";
+
+	/** @ApiErrorCodes의 코드를 실패 응답을 붙일 때(addErrorResponses)까지 담아 두는 확장 필드. 문서에는 남기지 않는다. */
+	static final String ERROR_CODES = "x-error-codes";
 
 	static final String NO_TOKEN_NOTE = "로그인 없이 부른다. Access 토큰을 읽지 않는다.";
 	static final String OPTIONAL_TOKEN_NOTE = "로그인 없이 부를 수 있다. 토큰을 붙이면 로그인한 회원으로 처리한다.";
@@ -140,6 +146,18 @@ public class OpenApiConfig {
 				.addOpenApiCustomizer(openApi -> openApi.info(info("이음 쇼핑몰 관리자 API",
 						OpenApiGuide.describe(OpenApiGuide.ADMIN))))
 				.build();
+	}
+
+	/** 컨트롤러 메서드의 @ApiErrorCodes를 API에 담아 둔다. 실패 응답은 공통 응답과 함께 addErrorResponses가 만든다(#265). */
+	@Bean
+	GlobalOperationCustomizer errorCodeCollector() {
+		return (operation, handlerMethod) -> {
+			ApiErrorCodes declared = handlerMethod.getMethodAnnotation(ApiErrorCodes.class);
+			if (declared != null) {
+				operation.addExtension(ERROR_CODES, List.of(declared.value()));
+			}
+			return operation;
+		};
 	}
 
 	/** 태그 설명으로 쓸 컨트롤러 클래스 Javadoc을 모은다. 모든 그룹에 적용한다. */
@@ -314,9 +332,11 @@ public class OpenApiConfig {
 	/**
 	 * API마다 일어날 수 있는 실패 응답을 붙인다. 입력이 있으면 400, 토큰이 필요하면 401, 관리자 전용이면 403,
 	 * 경로에 대상 ID가 있으면 404, IP별 요청 제한(ApiPolicy.RATE_LIMITS)을 받으면 429. 이미 적힌 응답은 그대로 둔다.
+	 * 컨트롤러에 @ApiErrorCodes로 적은 코드는 그 상태코드의 응답에 코드별 예시로 더한다(#265). 이때 404는 짐작하지 않는다.
 	 */
 	static void addErrorResponses(String method, String path, Operation operation) {
 		ApiResponses responses = operation.getResponses() == null ? new ApiResponses() : operation.getResponses();
+		List<ErrorCode> declared = takeDeclaredErrorCodes(operation);
 		boolean hasInput = operation.getRequestBody() != null
 				|| (operation.getParameters() != null && !operation.getParameters().isEmpty());
 		if (hasInput) {
@@ -330,7 +350,7 @@ public class OpenApiConfig {
 		if (ApiPolicy.matches(ApiPolicy.ADMIN_API, path) && !ApiPolicy.matches(ApiPolicy.PUBLIC_AUTH, path)) {
 			addError(responses, "403", "관리자 권한이 없음(FORBIDDEN)", ErrorCode.FORBIDDEN, null);
 		}
-		if (path.contains("{")) {
+		if (path.contains("{") && declared.isEmpty()) {
 			addError(responses, "404", "대상을 찾을 수 없음. 코드는 대상마다 다르다(PRODUCT_NOT_FOUND 등).",
 					ErrorCode.NOT_FOUND, null);
 		}
@@ -342,7 +362,72 @@ public class OpenApiConfig {
 					.schema(new IntegerSchema()));
 			responses.putIfAbsent("429", tooMany);
 		}
-		operation.setResponses(responses);
+		addDeclaredErrors(responses, declared);
+		operation.setResponses(declared.isEmpty() ? responses : sortedByStatus(responses));
+	}
+
+	/** 적은 코드로 늘어난 응답을 상태코드 순으로 둔다(Swagger UI는 적힌 순서대로 보여 준다). */
+	private static ApiResponses sortedByStatus(ApiResponses responses) {
+		ApiResponses sorted = new ApiResponses();
+		responses.entrySet().stream()
+				.sorted(Map.Entry.comparingByKey())
+				.forEach(entry -> sorted.addApiResponse(entry.getKey(), entry.getValue()));
+		return sorted;
+	}
+
+	/** @ApiErrorCodes로 적은 코드를 꺼내고, 문서에는 남기지 않는다. */
+	@SuppressWarnings("unchecked")
+	private static List<ErrorCode> takeDeclaredErrorCodes(Operation operation) {
+		Map<String, Object> extensions = operation.getExtensions();
+		Object codes = extensions == null ? null : extensions.remove(ERROR_CODES);
+		if (extensions != null && extensions.isEmpty()) {
+			operation.setExtensions(null);
+		}
+		return codes == null ? List.of() : (List<ErrorCode>) codes;
+	}
+
+	/**
+	 * 적은 코드를 상태코드별로 모아 실패 응답에 코드별 예시로 둔다. 그 상태코드에 공통 응답(400 INVALID_INPUT 등)이 있으면
+	 * 그 예시도 함께 남기고, 설명 끝에 이 API가 더 보내는 코드를 적는다.
+	 */
+	private static void addDeclaredErrors(ApiResponses responses, List<ErrorCode> declared) {
+		Map<String, List<ErrorCode>> byStatus = new LinkedHashMap<>();
+		declared.forEach(code -> byStatus.computeIfAbsent(String.valueOf(code.getStatus().value()),
+				status -> new ArrayList<>()).add(code));
+		byStatus.forEach((status, codes) -> {
+			ApiResponse common = responses.get(status);
+			Map<String, Example> examples = new LinkedHashMap<>();
+			if (common != null) {
+				MediaType media = common.getContent() == null ? null
+						: common.getContent().get(org.springframework.http.MediaType.APPLICATION_JSON_VALUE);
+				// 컨트롤러가 직접 적은 응답(예시가 하나가 아님)은 그대로 둔다.
+				if (media == null || !(media.getExample() instanceof Map<?, ?> single)) {
+					return;
+				}
+				examples.put(String.valueOf(single.get("code")), example(single));
+			}
+			List<String> added = new ArrayList<>();
+			for (ErrorCode code : codes) {
+				if (examples.putIfAbsent(code.name(), example(errorExample(code, null))) == null) {
+					added.add(code.name());
+				}
+			}
+			if (added.isEmpty()) {
+				return;
+			}
+			ApiResponse response = common == null ? new ApiResponse().description("오류 코드: " + String.join(", ", added))
+					: common.description(common.getDescription() + " 이 API는 " + String.join(", ", added) + "도 보낸다.");
+			// 새 MediaType으로 바꿔 예시 하나(example)와 코드별 예시(examples)가 함께 적히지 않게 한다.
+			responses.addApiResponse(status, response.content(new Content().addMediaType(
+					org.springframework.http.MediaType.APPLICATION_JSON_VALUE, new MediaType()
+							.schema(new Schema<>().$ref(SCHEMA_REF + ERROR_RESPONSE))
+							.examples(examples))));
+		});
+	}
+
+	/** 코드별 예시. 요약은 사용자에게 보여 줄 안내 문구다. */
+	private static Example example(Map<?, ?> value) {
+		return new Example().summary(String.valueOf(value.get("message"))).value(value);
 	}
 
 	private static void addError(ApiResponses responses, String status, String description, ErrorCode code,
@@ -351,19 +436,23 @@ public class OpenApiConfig {
 	}
 
 	private static ApiResponse error(String description, ErrorCode code, List<Map<String, String>> errors) {
+		return new ApiResponse().description(description).content(new Content().addMediaType(
+				org.springframework.http.MediaType.APPLICATION_JSON_VALUE, new MediaType()
+						.schema(new Schema<>().$ref("#/components/schemas/" + ERROR_RESPONSE))
+						.example(errorExample(code, errors))));
+	}
+
+	/** 실패 응답 예시. 실제 실패 응답처럼 data는 없고, errors는 입력값 오류일 때만 있다(#263). */
+	private static Map<String, Object> errorExample(ErrorCode code, List<Map<String, String>> errors) {
 		Map<String, Object> example = new LinkedHashMap<>();
 		example.put("success", false);
 		example.put("code", code.name());
 		example.put("message", code.getMessage());
-		// 실제 실패 응답처럼 data는 없고, errors는 입력값 오류일 때만 있다(#263).
 		if (errors != null) {
 			example.put("errors", errors);
 		}
 		example.put("timestamp", "2026-11-14T12:00:00+09:00");
-		return new ApiResponse().description(description).content(new Content().addMediaType(
-				org.springframework.http.MediaType.APPLICATION_JSON_VALUE, new MediaType()
-						.schema(new Schema<>().$ref("#/components/schemas/" + ERROR_RESPONSE))
-						.example(example)));
+		return example;
 	}
 
 	/** 실패 응답(ApiResponse의 실패 모양) */

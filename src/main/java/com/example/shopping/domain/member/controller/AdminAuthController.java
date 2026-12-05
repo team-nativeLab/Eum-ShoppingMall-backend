@@ -16,6 +16,8 @@ import com.example.shopping.domain.member.dto.response.AdminMfaSetupResponse;
 import com.example.shopping.domain.member.dto.response.LoginResponse;
 import com.example.shopping.domain.member.service.AdminMfaService;
 import com.example.shopping.domain.member.service.AuthService;
+import com.example.shopping.global.exception.ApiErrorCodes;
+import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.ApiResponse;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -41,12 +43,15 @@ public class AdminAuthController {
 
 	/** OTP 앱에 등록할 비밀 키와 QR 주소. OTP를 아직 등록하지 않은 관리자만 받는다(이미 등록했으면 409). */
 	@PostMapping("/mfa/setup")
+	@ApiErrorCodes({ ErrorCode.ADMIN_MFA_TOKEN_INVALID, ErrorCode.ADMIN_MFA_ALREADY_ENABLED })
 	public ApiResponse<AdminMfaSetupResponse> setupMfa(@Valid @RequestBody AdminMfaTokenRequest request) {
 		return ApiResponse.ok(adminMfaService.setup(request.mfaToken()));
 	}
 
 	/** 관리자 로그인 2단계(OTP). 코드를 확인하고 토큰을 준다. 처음 넣은 코드면 OTP 등록도 이때 끝난다. */
 	@PostMapping("/mfa/verify")
+	@ApiErrorCodes({ ErrorCode.ADMIN_MFA_SETUP_REQUIRED, ErrorCode.ADMIN_MFA_TOKEN_INVALID,
+			ErrorCode.ADMIN_MFA_CODE_INVALID, ErrorCode.ADMIN_MFA_LOCKED })
 	public ResponseEntity<ApiResponse<LoginResponse>> verifyMfa(@Valid @RequestBody AdminMfaVerifyRequest request,
 			HttpServletRequest httpRequest) {
 		return responder.withTokens(Session.ADMIN,
@@ -56,22 +61,27 @@ public class AdminAuthController {
 	/**
 	 * 관리자 Refresh 쿠키로 Access 토큰을 다시 발급한다. Refresh 토큰도 새것으로 교체된다.
 	 * 응답에는 토큰만 있다. 화면을 새로 고친 뒤 관리자 정보는 GET /api/v1/admin/me로 복원한다(#248).
+	 * 쿠키가 없거나 만료·폐기·재사용됐거나 30분 미사용·8시간이 지났거나, 계정이 정지되거나 권한·비밀번호가 바뀌었으면
+	 * 401(UNAUTHORIZED)이니 다시 로그인한다. 관리자 화면 주소(CORS_ADMIN_ORIGINS)가 아닌 Origin에서 보내면 403(FORBIDDEN)이다.
 	 *
 	 * @param refreshToken 관리자 Refresh 토큰 쿠키(admin_refresh_token). 브라우저가 자동으로 붙인다.
 	 */
 	@PostMapping("/refresh")
+	@ApiErrorCodes({ ErrorCode.UNAUTHORIZED, ErrorCode.FORBIDDEN })
 	public ResponseEntity<ApiResponse<LoginResponse>> refresh(
 			@CookieValue(name = AuthTokenResponder.ADMIN_REFRESH_COOKIE, required = false) String refreshToken) {
 		return responder.withTokens(Session.ADMIN, authService.adminRefresh(refreshToken));
 	}
 
 	/**
-	 * Authorization 헤더의 Access 토큰과 관리자 Refresh 쿠키를 폐기한다.
+	 * Authorization 헤더의 Access 토큰과 관리자 Refresh 쿠키를 폐기한다. 쿠키·토큰이 없거나 이미 끝났어도 성공한다.
+	 * 관리자 화면 주소(CORS_ADMIN_ORIGINS)가 아닌 Origin에서 보내면 403(FORBIDDEN)이다.
 	 *
 	 * @param refreshToken        관리자 Refresh 토큰 쿠키(admin_refresh_token). 브라우저가 자동으로 붙인다.
 	 * @param authorizationHeader Bearer {Access 토큰}. 보내면 그 Access 토큰도 바로 폐기한다.
 	 */
 	@PostMapping("/logout")
+	@ApiErrorCodes(ErrorCode.FORBIDDEN)
 	public ResponseEntity<ApiResponse<Void>> logout(
 			@CookieValue(name = AuthTokenResponder.ADMIN_REFRESH_COOKIE, required = false) String refreshToken,
 			@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader) {
