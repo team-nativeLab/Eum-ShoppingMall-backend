@@ -8,6 +8,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.shopping.domain.history.entity.StatusHistoryTarget;
+import com.example.shopping.domain.history.service.StatusHistoryService;
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberStatus;
 import com.example.shopping.domain.member.repository.MemberRepository;
@@ -15,6 +17,7 @@ import com.example.shopping.domain.product.dto.request.ProductQuestionCreateRequ
 import com.example.shopping.domain.product.dto.response.ProductQuestionResponse;
 import com.example.shopping.domain.product.entity.Product;
 import com.example.shopping.domain.product.entity.ProductQuestion;
+import com.example.shopping.domain.product.entity.ProductQuestionStatus;
 import com.example.shopping.domain.product.entity.ProductStatus;
 import com.example.shopping.domain.product.repository.ProductQuestionRepository;
 import com.example.shopping.domain.product.repository.ProductRepository;
@@ -35,6 +38,7 @@ public class ProductQuestionService {
 	private final ProductQuestionRepository questionRepository;
 	private final ProductRepository productRepository;
 	private final MemberRepository memberRepository;
+	private final StatusHistoryService statusHistoryService;
 
 	/**
 	 * 최근 순 목록. 작성자 이름은 가리고, 비밀 문의는 작성자 본인이 아니면 내용과 답변을 비운다.
@@ -59,7 +63,22 @@ public class ProductQuestionService {
 				.orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
 		ProductQuestion question = questionRepository.save(ProductQuestion.create(product, memberId,
 				request.title().trim(), request.content().trim(), Boolean.TRUE.equals(request.isPrivate())));
+		statusHistoryService.record(StatusHistoryTarget.PRODUCT_QUESTION, question.getId(), question.getStatus(),
+				"문의 등록");
 		return ProductQuestionResponse.of(question, AuthorNames.masked(author), memberId);
+	}
+
+	/** 내 문의 삭제(#234). 답변이 달린 문의는 409, 남의 문의나 다른 상품의 문의는 404 */
+	@Transactional
+	public void delete(Long productId, Long questionId, Long memberId) {
+		ProductQuestion question = questionRepository.findById(questionId)
+				.filter(found -> found.getMemberId().equals(memberId))
+				.filter(found -> found.getProduct().getId().equals(productId))
+				.orElseThrow(() -> new BusinessException(ErrorCode.PRODUCT_QUESTION_NOT_FOUND));
+		if (question.getStatus() == ProductQuestionStatus.ANSWERED) {
+			throw new BusinessException(ErrorCode.PRODUCT_QUESTION_ANSWERED);
+		}
+		questionRepository.delete(question);
 	}
 
 	private Product visibleProduct(Long productId) {

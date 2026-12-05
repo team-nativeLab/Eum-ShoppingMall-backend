@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -87,19 +88,32 @@ public class Order extends BaseTimeEntity {
 	@Column(name = "cancelled_at")
 	private LocalDateTime cancelledAt;
 
-	// 최종 결제 금액 = itemAmount - discountAmount + shippingFee (서버 계산값만 신뢰)
+	// 최종 결제 금액 = itemAmount - discountAmount - pointsUsed + shippingFee (서버 계산값만 신뢰)
 	@Column(nullable = false)
 	private long totalAmount;
 
 	@Column(nullable = false)
 	private long itemAmount;
 
-	// 할인 정책이 없어 새 주문은 0이다. 이전 주문에 저장된 할인을 그대로 보여 주려고 남긴다.
+	// 쿠폰 할인 금액(#256). 쿠폰을 쓰지 않았으면 0
 	@Column(nullable = false)
 	private long discountAmount;
 
+	// 쓴 적립금(#256). 주문이 결제 전에 끝나거나 전액 취소되면 돌려준다.
+	@ColumnDefault("0")
+	@Column(nullable = false)
+	private long pointsUsed;
+
+	// 쓴 쿠폰(받은 쿠폰 ID, #256). 쓰지 않았으면 null
+	private Long memberCouponId;
+
 	@Column(nullable = false)
 	private long shippingFee;
+
+	// shippingFee에 들어 있는 제주·도서산간 추가 배송비(#254)
+	@ColumnDefault("0")
+	@Column(nullable = false)
+	private long remoteAreaFee;
 
 	@Column(nullable = false, length = ORDER_NAME_MAX_LENGTH)
 	private String orderName;
@@ -119,6 +133,11 @@ public class Order extends BaseTimeEntity {
 
 	@Column(length = 50)
 	private String trackingNumber;
+
+	// 관리자 내부 메모(#223). 고객에게 보이지 않고, 보관 기간이 지나면 배송지와 함께 지운다.
+	@ColumnDefault("''")
+	@Column(nullable = false, length = 2000)
+	private String adminMemo = "";
 
 	// 주문 버튼을 여러 번 눌러도 주문이 하나만 생기도록 프론트가 보내는 키. 회원별로 유일하다.
 	@Column(name = "idempotency_key", length = 100)
@@ -151,13 +170,24 @@ public class Order extends BaseTimeEntity {
 
 	/** 품목을 다 담은 뒤 금액과 주문명을 확정한다. 배송비는 주문 시점의 정책으로 정해 저장한다. 금액이 상한을 넘으면 거절한다. */
 	public void finalizeAmounts(ShippingPolicy shippingPolicy) {
+		finalizeAmounts(shippingPolicy, shippingAddress.getZipCode());
+	}
+
+	/**
+	 * 배송지 우편번호로 금액을 확정한다. 주문서 미리 계산(#256)은 배송지 없이 저장하지 않는 주문으로 같은 계산을 한다.
+	 *
+	 * @param zipCode 추가 배송비를 정할 우편번호. 없으면 null(추가 배송비 0)
+	 */
+	public void finalizeAmounts(ShippingPolicy shippingPolicy, String zipCode) {
 		try {
 			long sum = 0;
 			for (OrderItem item : items) {
 				sum = Math.addExact(sum, Math.multiplyExact(item.getOrderPrice(), item.getQuantity()));
 			}
 			this.itemAmount = sum;
-			this.shippingFee = shippingPolicy.shippingFeeFor(sum);
+			// 제주·도서산간 추가 배송비는 무료배송이어도 받는다(#254).
+			this.remoteAreaFee = shippingPolicy.remoteAreaFeeFor(zipCode);
+			this.shippingFee = Math.addExact(shippingPolicy.shippingFeeFor(sum), remoteAreaFee);
 			this.totalAmount = Math.addExact(sum, shippingFee);
 		} catch (ArithmeticException e) {
 			throw new BusinessException(ErrorCode.ORDER_AMOUNT_TOO_LARGE);
@@ -173,6 +203,20 @@ public class Order extends BaseTimeEntity {
 				+ suffix;
 	}
 
+	/**
+	 * 금액을 확정한 뒤(finalizeAmounts) 쿠폰 할인과 적립금을 반영한다(#256). 배송비는 할인 전 상품 금액으로 정한 그대로다.
+	 * 할인과 적립금은 OrderBenefitService가 상품 금액을 넘지 않게 정한다.
+	 */
+	public void applyBenefits(Long memberCouponId, long discountAmount, long pointsUsed) {
+		if (discountAmount < 0 || pointsUsed < 0 || discountAmount + pointsUsed > itemAmount) {
+			throw new BusinessException(ErrorCode.INVALID_INPUT);
+		}
+		this.memberCouponId = memberCouponId;
+		this.discountAmount = discountAmount;
+		this.pointsUsed = pointsUsed;
+		this.totalAmount = itemAmount - discountAmount - pointsUsed + shippingFee;
+	}
+
 	public boolean isExpired(LocalDateTime now) {
 		return status == OrderStatus.EXPIRED || (status == OrderStatus.PENDING && expiresAt.isBefore(now));
 	}
@@ -183,6 +227,10 @@ public class Order extends BaseTimeEntity {
 			throw new BusinessException(ErrorCode.INVALID_ORDER_STATUS);
 		}
 		this.status = next;
+	}
+
+	public void changeAdminMemo(String adminMemo) {
+		this.adminMemo = adminMemo;
 	}
 
 	/** null인 항목은 바꾸지 않는다. */

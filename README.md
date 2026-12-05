@@ -13,6 +13,16 @@ MySQL 스키마는 Flyway로 관리합니다. 빈 데이터베이스는 Hibernat
 
 `local` 프로파일도 Flyway와 Hibernate 검증을 씁니다. 이전에 Hibernate `update`로 만든 로컬 데이터베이스를 보존하려고, 이미 있는 로컬 스키마를 버전 1로 베이스라인 처리합니다. 이 베이스라인은 로컬에서만 씁니다. 운영에서는 자동 베이스라인을 켜지 않습니다. 기존 운영 데이터베이스에 Flyway를 연결하기 전에는 스키마를 확인하고 직접 베이스라인을 잡습니다. 첫 마이그레이션은 기본 카테고리나 관리자 계정을 만들지 않으며, 이 데이터는 계속 애플리케이션 부트스트랩이 맡습니다.
 
+쓰지 않는 스키마: 휴대폰 본인인증을 없애면서(#250) V43의 `member.phone_verified_at` 컬럼과 `identity_verification_use` 테이블은 코드가 더 읽지 않습니다. 이미 적용한 마이그레이션이라 파일은 남기고, 정리는 새 마이그레이션으로 합니다.
+
+## 관리자 내부 메모와 상태 변경 이력
+
+- **내부 메모(#223):** 관리자 주문(`PATCH /api/v1/admin/orders/{orderId}`)과 1:1 문의(`PATCH /api/v1/admin/inquiries/{inquiryId}`)에 `adminMemo`(2,000자)를 보내면 저장하고, 빈 문자열이면 지웁니다. 고객 응답에는 없고, 개인정보 보관 기간이 지나면 다른 개인정보와 함께 지웁니다.
+- **상태 변경 이력(#223):** 관리자 주문·1:1 문의·상품 문의 상세에 `statusHistory`(`status`, `occurredAt`, `note`)가 오래된 것부터 있습니다. 주문은 접수·결제·입금·만료·취소처럼 시스템이 바꾼 상태와 관리자 상태 변경을 모두 남기고, 문의는 접수·답변 등록·답변 취소를 남깁니다. `note`는 정해 둔 문구만 씁니다. 이력이 생기기 전의 데이터는 남아 있던 시각(접수·결제·취소·답변)으로 채웠습니다. 상품 문의 목록에는 이력을 싣지 않습니다.
+- **주문 상태 변경:** 이미 그 상태면 그대로 둡니다. 배송중(`SHIPPED`)으로 바꾸려면 택배사·송장번호가 이미 있거나 같은 요청에 있어야 하고, 없으면 400(`INVOICE_REQUIRED`)입니다.
+- **내 1:1 문의:** 고객은 `GET /api/v1/support/inquiries`(목록)와 `GET /api/v1/support/inquiries/{inquiryId}`(하나, #234)로 답변을 봅니다. 남의 문의나 비회원으로 접수한 문의는 404입니다.
+- **1:1 문의 수정:** 보낸 항목만 바꿉니다. `answer`를 보내면 답변완료로 바꾸고 고객에게 알리며, 빈 문자열이면 답변을 지우고 접수 상태로 되돌립니다(상품 문의와 같습니다).
+
 ## 관리자 주문 취소 API
 
 관리자는 `POST /api/v1/admin/orders/{orderId}/cancel`을 쓸 수 있습니다. JSON 본문에 200자 이하의 `reason`을 필수로 보냅니다.
@@ -20,9 +30,25 @@ MySQL 스키마는 Flyway로 관리합니다. 빈 데이터베이스는 Hibernat
 - **결제 완료·상품 준비 중 주문:** 결제사를 통해 전액 환불합니다.
 - **결제 대기 주문:** 만료 처리하고 잡아 둔 재고를 풉니다.
 - **가상계좌 입금 대기 주문:** 만료되기 전에 결제사에서 취소하고 재고를 풉니다.
-- **처리하지 않는 경우:** 배송 중이거나 배송 완료된 주문과 부분 환불은 이 API로 처리하지 않습니다.
+- **처리하지 않는 경우:** 배송 중이거나 배송 완료된 주문과 부분 환불은 이 API로 처리하지 않습니다. 반품(부분 환불)은 아래 "취소·반품·교환 신청"으로 합니다.
 
 취소에 성공하면 관리자 주문 상세 응답에 `cancelReason`, `cancelledByMemberId`, `cancelledAt`이 들어갑니다.
+
+주문 목록·상세 응답의 `cancellable`은 지금 취소할 수 있는지입니다(#231). 고객 응답은 결제 완료·상품 준비 중일 때, 관리자 응답은 위의 결제 대기·입금 대기까지 `true`입니다(`OrderStatus.CUSTOMER_CANCELLABLE`, `ADMIN_CANCELLABLE`). 화면은 이 값으로 취소 버튼을 보여 주고, 취소 규칙을 따로 두지 않습니다.
+
+## 가상계좌 환불 계좌
+
+입금까지 끝난 가상계좌 주문은 돈을 돌려받을 계좌가 있어야 토스페이먼츠에서 취소됩니다(#241). 결제 취소 API에 `refundReceiveAccount`로 함께 보냅니다.
+
+- **언제:** 주문 상세의 `refundAccountRequired`가 true(가상계좌, 입금 완료)면 고객 취소(`POST /api/v1/orders/{orderNo}/cancel`)와 관리자 취소 본문에 `refundAccount`(`bankCode`, `accountNumber`, `holderName`)를 보냅니다. 없으면 400 `REFUND_ACCOUNT_REQUIRED`입니다. 카드 등 다른 결제 수단과 입금 전 가상계좌는 보내지 않습니다(보내도 쓰지 않음).
+- **값:** `bankCode`는 `GET /api/v1/refund-banks`(로그인 없이)의 `code`입니다. 토스페이먼츠 은행 코드 표의 두 자리 코드(예: 신한 `88`, KB국민 `06`)이고 목록은 `RefundBank`에 있습니다. 목록에 없는 코드는 400 `INVALID_INPUT`입니다. `accountNumber`는 숫자 6~20자리(숫자 사이의 하이픈은 빼고 씀), `holderName`은 50자 이하입니다.
+- **예금주 확인(계좌인증):** `TOSS_BANK_ACCOUNT_VERIFICATION_ENABLED=true`면 취소하기 전에 토스페이먼츠 계좌인증(`POST /v2/bank-accounts/verify-holder-name`)으로 계좌번호와 예금주가 맞는지 확인합니다. 다르면 400 `REFUND_ACCOUNT_HOLDER_MISMATCH`입니다. 화면에서 미리 확인하려면 `POST /api/v1/orders/{orderNo}/refund-account/verify`를 부르고 `{"valid": true}`를 받습니다.
+  - 계좌인증은 결제와 따로 토스페이먼츠에 신청해야 하고 호출마다 비용이 듭니다. 결제와 같은 시크릿 키를 씁니다.
+  - 끄면(기본) 확인 API는 503 `BANK_ACCOUNT_VERIFICATION_NOT_CONFIGURED`이고, 취소할 때 토스페이먼츠가 계좌를 확인합니다.
+  - 은행 점검 시간(매일 23:30~00:30)에는 확인 API가 503 `BANK_ACCOUNT_VERIFICATION_UNAVAILABLE`일 수 있습니다. 취소는 막지 않습니다. 토스페이먼츠가 취소할 때 계좌번호·예금주를 다시 확인하므로, 계좌인증을 쓸 수 없으면 미리 확인하지 않고 취소를 요청합니다.
+  - 남의 계좌 예금주를 알아보는 데 쓰지 못하게, 확인 API는 환불 계좌가 필요한 본인 주문에만 쓰고(아니면 400 `REFUND_ACCOUNT_NOT_REQUIRED`) IP별로 요청을 제한합니다.
+- **토스페이먼츠가 거절하면:** 예금주가 다르면 400 `REFUND_ACCOUNT_HOLDER_MISMATCH`, 계좌번호·은행이 틀렸거나 입금할 수 없는 계좌면 400 `REFUND_ACCOUNT_INVALID`입니다. 주문은 취소 전 상태로 돌아가므로 계좌를 고쳐 다시 보냅니다. 환불은 취소 요청 2일 뒤에 들어갑니다(토스페이먼츠 기준).
+- **보관:** 계좌번호·예금주는 주문 ID에 묶어 AES-256-GCM으로 암호화해 `order_refund_account`에 둡니다(키는 `JWT_SECRET`에서 뽑음). 결제사 응답이 없어 취소 보정 작업이 같은 요청을 다시 보낼 때만 쓰고, 취소가 끝나거나 되돌려지면 바로 지웁니다. 로그에는 남기지 않습니다.
 
 ## 결제 정보 보관
 
@@ -44,10 +70,11 @@ MySQL 스키마는 Flyway로 관리합니다. 빈 데이터베이스는 Hibernat
 
 ## 홈 편성과 사업자 정보
 
-- **홈 편성:** 관리자는 `GET /api/v1/admin/home`으로 읽고 `PUT /api/v1/admin/home`으로 통째로 저장합니다. 히어로 슬라이드(5개까지), 프로모션 배너(6개까지), 배송·서비스 안내(8개까지), 베스트 상품 ID(20개까지), 하단 견적 문의 띠(`ctaBand`, 끄려면 `null`)를 함께 보내야 하고, 빠진 목록은 지운다는 뜻으로 보지 않고 400으로 거절합니다. 목록 항목의 `id`는 관리자 화면이 만들며 같은 목록 안에서 겹치면 400(`HOME_ITEM_ID_DUPLICATED`)입니다.
-- **고객 홈:** `GET /api/v1/home`이 기존 `banners`·`newProducts`와 함께 `heroSlides`, `promoBanners`, `serviceBenefits`, `featuredProducts`, `ctaBand`를 줍니다. 저장한 적이 없으면 빈 목록과 `null`입니다. 베스트 상품은 관리자가 고른 순서대로 고객에게 보이는 상품(판매중·품절)만 주며, 숨기거나 삭제한 상품은 저장돼 있어도 빠집니다. 저장 즉시 상품 조회 캐시를 비웁니다.
-- **입력 제한:** 이미지는 업로드 API가 돌려준 주소나 웹이 함께 배포하는 정적 이미지(`/assets/...`)만 받고, 외부 주소는 400(`INVALID_HOME_IMAGE_URL`)입니다. 이동 경로(`destination`)는 `/`로 시작하는 사이트 안 경로만 받습니다. `javascript:`, `https://…`, `//…`처럼 사이트 밖으로 나가는 값은 400입니다. 홈 편성의 업로드 이미지는 참조 없는 이미지 정리가 지우지 않습니다.
+- **홈 편성:** 관리자는 `GET /api/v1/admin/home`으로 읽고 `PUT /api/v1/admin/home`으로 통째로 저장합니다. 히어로 슬라이드(5개까지), 프로모션 배너(6개까지), 배송·서비스 안내(8개까지), 베스트 상품 ID(100개까지)를 함께 보내야 하고, 빠진 목록은 지운다는 뜻으로 보지 않고 400으로 거절합니다. 배송·서비스 안내는 항목마다 `visible`(보내지 않으면 `true`)로 고객 홈에 보일지 정합니다. 하단 견적 문의 띠(`ctaBand`)는 견적 기능과 함께 빠졌고, 이전에 저장한 편성이나 이전 화면이 보내는 값은 무시합니다. 목록 항목의 `id`는 관리자 화면이 만들며 같은 목록 안에서 겹치면 400(`HOME_ITEM_ID_DUPLICATED`)입니다.
+- **고객 홈:** `GET /api/v1/home`이 기존 `banners`·`newProducts`와 함께 `heroSlides`, `promoBanners`, `serviceBenefits`, `featuredProducts`를 줍니다. 저장한 적이 없으면 빈 목록입니다. 숨긴 배송·서비스 안내는 빠집니다. 베스트 상품은 관리자가 고른 순서대로 고객에게 보이는 상품(판매중·품절)만 주며, 숨기거나 삭제한 상품은 저장돼 있어도 빠집니다. 저장 즉시 상품 조회 캐시를 비웁니다.
+- **입력 제한:** 이미지는 업로드 API가 돌려준 주소나 웹이 함께 배포하는 정적 이미지(`/assets/...`)만 받고, 외부 주소는 400(`INVALID_HOME_IMAGE_URL`)입니다. 이동 경로(`destination`, `secondaryCta.destination`)는 `/`로 시작하는 사이트 안 경로나 `https://` 주소만 받습니다. `javascript:`, `http://…`, `//…`, 호스트 앞에 계정 정보를 붙인 주소(`https://shop.example@evil.example`)는 400입니다. 히어로의 상단 문구(`eyebrow`)는 필수입니다. 홈 편성의 업로드 이미지는 참조 없는 이미지 정리가 지우지 않습니다.
 - **사업자 정보:** 푸터의 사업자·고객센터 정보는 누구나 `GET /api/v1/company`로 읽고, 저장하기 전에는 404(`CONTENT_NOT_FOUND`)입니다. 관리자는 `GET`·`PUT /api/v1/admin/company`로 읽고 통째로 저장합니다(저장 전 `GET`은 `data: null`). 상호, 대표자, 사업자등록번호(`000-00-00000`), 주소, 이메일, 고객센터 번호·운영 시간은 필수입니다. 통신판매업 신고번호와 개인정보 보호책임자는 비워 둘 수 있지만 전자상거래법상 사이트에 표시해야 하는 항목이므로 운영 전에 채웁니다.
+- **팝업:** 웹 홈은 로그인 없이 `GET /api/v1/popups`로 노출 중인 팝업(`id`, `title`, `imageUrl`, `body`)을 정렬 순서대로 받습니다. 정렬 순서가 같으면 최근 등록한 팝업이 앞이고, 사진이 없으면 `imageUrl`은 null입니다. 관리자는 `GET`·`POST /api/v1/admin/popups`, `PUT`·`DELETE /api/v1/admin/popups/{popupId}`로 숨긴 팝업까지 관리합니다(`visible`, `sortOrder`). 제목(100자)과 내용(2,000자)은 필수입니다. 사진은 홈 편성 이미지처럼 업로드 API가 돌려준 주소나 `/assets/...`만 받고, 외부 주소와 `data:` URL은 400(`INVALID_HOME_IMAGE_URL`)입니다. 사진 파일은 업로드 API로 먼저 올리고 받은 주소를 보냅니다. 바꾸면 조회 캐시를 비우고, 팝업 사진은 참조 없는 이미지 정리가 지우지 않습니다.
 - **저장 방식:** 둘 다 `site_setting` 표에 화면 단위 JSON 문서로 저장합니다(`home-layout`, `company-info`).
 
 ## 이미지 저장소
@@ -95,9 +122,13 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 
 ## 회원 탈퇴와 정지
 
-`DELETE /api/v1/me`에는 `{"password":"..."}`가 필요합니다. 결제 대기, 결제 처리 중, 입금 대기, 결제 완료, 상품 준비 중, 배송 중, 취소 요청(환불 미확정) 상태의 주문이 있으면 탈퇴할 수 없습니다(`OrderStatus.IN_PROGRESS`). 탈퇴에 성공하면 계정은 `WITHDRAWN`이 되고, 로그인 정보와 프로필 식별 정보는 익명화되며, Refresh 토큰과 장바구니 상품, 저장한 배송지가 지워집니다. 지난 주문은 남습니다.
+`DELETE /api/v1/me`에는 `{"password":"..."}`가 필요합니다(카카오·구글로만 가입해 비밀번호가 없는 계정은 보내지 않습니다). 결제 대기, 결제 처리 중, 입금 대기, 결제 완료, 상품 준비 중, 배송 중, 취소 요청(환불 미확정) 상태의 주문이 있으면 탈퇴할 수 없습니다(`OrderStatus.IN_PROGRESS`). 탈퇴에 성공하면 계정은 `WITHDRAWN`이 되고, 로그인 정보와 프로필 식별 정보는 익명화되며, Refresh 토큰과 장바구니 상품, 저장한 배송지가 지워집니다. 지난 주문은 남습니다.
 
-관리자는 `PATCH /api/v1/admin/users/{userId}/status`로 다른 계정을 정지하거나 다시 활성화할 수 있습니다. 정지하려면 사유가 필요하고, 정지하면 Refresh 토큰이 폐기됩니다.
+탈퇴 화면은 먼저 `GET /api/v1/me/withdrawal-check`로 탈퇴할 수 있는지(`withdrawable`), 막는 주문 수(`activeOrderCount`), 비밀번호를 물어야 하는지(`passwordRequired`)를 확인합니다. 탈퇴 요청에는 사유 `reason`(화면의 선택지 문구, 50자)과 `reasonDetail`(500자)을 함께 보낼 수 있고(선택), 관리자 회원 상세에 `withdrawalReason`·`withdrawalReasonDetail`로 남습니다(#234).
+
+이메일(아이디) 찾기는 `POST /api/v1/auth/find-email`(`name`, `phone`)입니다. 이름과 휴대폰 번호가 맞는 회원이 있으면 가입한 휴대폰 번호로 이메일을 알림톡(`ALIMTALK_FIND_EMAIL_TEMPLATE`, 변수 `#{이름}`·`#{이메일}`)으로 보냅니다. 계정이 있는지 드러내지 않도록 응답은 늘 같고, 같은 번호로는 하루 3통까지, 요청은 IP별로 제한합니다. 관리자 계정은 찾지 않습니다(#234). 같은 이유로 이메일 중복 확인 API는 두지 않습니다. 가입 요청이 `409 EMAIL_ALREADY_EXISTS`면 그때 안내합니다.
+
+관리자는 `PATCH /api/v1/admin/users/{userId}/status`로 다른 계정을 정지하거나 다시 활성화할 수 있습니다. 정지하려면 사유가 필요하고, 정지하면 Refresh 토큰이 폐기됩니다. 회원 목록 `GET /api/v1/admin/users`는 `?status=ACTIVE|SUSPENDED|WITHDRAWN`으로 상태별로 보고(탈퇴 회원 탭은 `WITHDRAWN`), 목록에 탈퇴 시각(`withdrawnAt`)이 있습니다(#231).
 
 ## 회원 배송지
 
@@ -120,12 +151,20 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 - **상품 코드(`productCode`):** 관리용 코드로, 영문·숫자로 시작하고 영문·숫자·`-`·`_` 50자 이내입니다. 다른 상품과 겹치면 409(`PRODUCT_CODE_DUPLICATED`)이고, 관리자 응답에만 실립니다.
 - 고객 상품 상세(`GET /api/v1/products/{productId}`)는 상품 코드를 뺀 위 정보를 줍니다. 배송 정책 본문은 약관·정책 문서의 `shipping`을 씁니다.
 
+## 발주처
+
+- **관리자:** `GET`·`POST /api/v1/admin/suppliers`, `PUT`·`DELETE /api/v1/admin/suppliers/{supplierId}`. 발주처는 상품을 받아 오는 거래처입니다. 회사명, 담당자 이름·연락처·이메일, 주문 수신 방식(`EMAIL`·`FAX`)과 그 주소·번호, 주소, 메모를 가집니다.
+- **수신 방식:** `EMAIL`이면 `orderEmail`, `FAX`면 `orderFax`가 필요합니다(없으면 400 `SUPPLIER_ORDER_CONTACT_REQUIRED`). 수신 방식에 맞지 않는 쪽 값은 저장하지 않습니다.
+- **상품 연결:** 관리자 상품 등록·수정에 `supplierId`를 보냅니다. 없는 발주처는 404(`SUPPLIER_NOT_FOUND`)이고, 관리자 상품 응답에만 `supplierId`가 있습니다. 상품(삭제 처리된 상품 포함)에 연결된 발주처는 지울 수 없습니다(409 `SUPPLIER_IN_USE`).
+- **개인정보:** 담당자 연락처가 보이는 목록 조회는 감사 로그에 남깁니다(`ApiPolicy.AUDITED_READS`).
+
 ## 상품 문의
 
 상품 상세의 상품 문의(Q&A)입니다. 누구나 목록을 보고, 회원만 문의를 남깁니다.
 
 - **고객:** `GET /api/v1/products/{productId}/questions`(최근 순, `size`는 50까지), `POST /api/v1/products/{productId}/questions`(`title`, `content`, `isPrivate`). 고객에게 보이는 상품에만 남길 수 있고, 작성은 IP별 요청 제한을 받습니다.
 - **가리기:** 작성자 이름은 첫 글자와 마지막 글자만 남깁니다(`홍*동`). 비밀 문의는 작성자 본인이 아니면 제목을 "비밀 문의입니다."로 바꾸고 내용과 답변을 비웁니다. 탈퇴한 회원은 "탈퇴한 회원"으로 보입니다.
+- **삭제:** 작성자는 답변이 달리기 전에 `DELETE /api/v1/products/{productId}/questions/{questionId}`로 지웁니다. 답변이 달렸으면 `409 PRODUCT_QUESTION_ANSWERED`, 남의 문의면 404입니다(#234).
 - **관리자:** `GET /api/v1/admin/product-questions`(`status`=`WAITING`·`ANSWERED`, `productId`), `GET`·`PATCH /api/v1/admin/product-questions/{questionId}`(`answer`, `adminMemo`). 답변을 남기면 답변 완료, 빈 답변이면 답변 대기로 돌아갑니다. 관리자 메모는 고객에게 보이지 않습니다. 비밀 문의와 작성자 이름이 보이므로 조회도 감사 로그에 남깁니다.
 
 ## 상품 리뷰
@@ -137,6 +176,7 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
   - `GET /api/v1/me/reviewable-items`: 리뷰를 쓸 수 있는 내 주문 상품(배송 완료, 취소·반품 안 됨, 아직 리뷰 없음)
   - `POST /api/v1/products/{productId}/reviews`(`orderItemId`, `rating` 1~5, `content`). 남의 품목·다른 상품의 품목·배송 전 품목은 `400 REVIEW_NOT_ALLOWED`, 이미 썼으면 `409 REVIEW_ALREADY_WRITTEN`입니다.
   - 작성자 이름은 가리고(`홍*동`), 주문할 때 고른 옵션 이름을 함께 보여 줍니다. 사진 리뷰는 아직 받지 않습니다(`photoReviewCount`는 0).
+  - `PATCH`·`DELETE /api/v1/products/{productId}/reviews/{reviewId}`: 내 리뷰 수정(`rating`, `content`, 보낸 항목만)·삭제(#234). 상품의 리뷰 수·별점 합계도 함께 바꾸고, 지우면 그 주문 상품의 리뷰를 다시 쓸 수 있습니다. 관리자 답글은 그대로 둡니다. 남의 리뷰면 404입니다.
 - **상품 평점:** 상품 목록·상세에 `rating`(소수 첫째 자리, 리뷰가 없으면 null)과 `reviewCount`가 있습니다. 상품에 보이는 리뷰 수와 별점 합계를 저장해 두고, 리뷰를 쓰거나 숨기거나 다시 보일 때 한 쿼리로 바꿉니다.
 - **관리자:** `GET /api/v1/admin/reviews`(`productId`, `visible`, `rating`), `PATCH /api/v1/admin/reviews/{reviewId}`(`visible`, `adminReply`, `adminMemo`). 숨기면 목록과 평점에서 빠집니다. 답변은 고객에게 보이고 메모는 보이지 않습니다. 목록은 작성자 이름이 보여 감사 로그에 남깁니다.
 
@@ -144,10 +184,11 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 
 브랜드 목록·상세 페이지의 브랜드 소개입니다. 상품과는 이름으로 이어집니다: 상품의 `brand` 값이 브랜드 `name`과 같으면 그 브랜드의 상품이고, 브랜드 상품 목록은 `GET /api/v1/products?brand={name}`으로 봅니다.
 
-- **고객(로그인 없이):** `GET /api/v1/brands`(보이는 브랜드, 정렬 순서·이름 순, 고객에게 보이는 상품 수 `productCount`), `GET /api/v1/brands/{brandId}`(로고·대표 이미지·주력 분야·원산지·인증·브랜드 스토리), `GET /api/v1/brands/featured`(대표 브랜드, 없으면 `null`)
+- **고객(로그인 없이):** `GET /api/v1/brands`(보이는 브랜드, 정렬 순서·이름 순, 고객에게 보이는 상품 수 `productCount`), `GET /api/v1/brands/{brandId}`(로고·대표 이미지·주력 분야·원산지·인증·브랜드 스토리), `GET /api/v1/brands/featured`(대표 브랜드, 없으면 `data`가 `null`)
 - **관리자:** `GET`·`POST /api/v1/admin/brands`, `PUT`·`DELETE /api/v1/admin/brands/{brandId}`. 이름이 같은 브랜드는 `409 BRAND_NAME_DUPLICATED`입니다. 이름을 바꾸면 이전 이름을 쓰던 상품의 브랜드도 함께 바꿉니다. 브랜드를 지워도 상품의 브랜드 값은 그대로입니다.
 - **이미지:** 로고·대표 이미지는 업로드 API가 돌려준 주소만 받고, 참조 없는 이미지 정리가 지우지 않도록 알립니다(`ImageReferences`). 관리자가 입력한 글은 화면에서 텍스트로만 그립니다.
 - 대표 브랜드(`featured`)가 여럿이면 정렬 순서가 앞선 하나를 씁니다.
+- **대표 색상·이미지 표시 방식:** 관리자 등록·수정에 `accentColor`(`#RRGGBB`), `logoSettings`·`coverSettings`(`fit`: `contain`·`cover`, `width`, `height`)를 보냅니다. 로고는 너비 24~320px·높이 24~160px, 커버는 너비 24~1600px·높이 24~960px이고, 벗어나면 400입니다. 보내지 않으면 기본값(`#2F6F62`, 로고 `contain`·240·96, 커버 `cover`·1200·704)이고 이전에 등록한 브랜드도 기본값입니다. 고객 목록에는 `accentColor`·`logoSettings`, 상세에는 `coverSettings`까지 나갑니다.
 
 ## 연관·추천 상품과 추천 검색어
 
@@ -156,6 +197,20 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 - **추천순:** 고객에게 보이는 상품(판매중·품절)을 관리자가 정한 추천 점수(`recommendScore`)가 높은 순, 같으면 최근 등록순으로 놓습니다. 상품 목록의 추천순과 같습니다.
 - **개수:** `limit`은 기본 10, 1~20이고 벗어나면 400입니다. 두 API 모두 상품 조회 캐시를 씁니다.
 - **추천 검색어:** 누구나 `GET /api/v1/search/recommended-keywords`로 읽습니다(정하지 않았으면 빈 배열). 관리자는 `GET`·`PUT /api/v1/admin/search/recommended-keywords`에 `{"keywords": [...]}`를 보내 통째로 바꿉니다. 10개까지, 한 개 30자까지이며, 앞뒤 공백을 지우고 겹치면 처음 것만 남깁니다.
+
+## 베스트·오늘의 상품
+
+- **지정:** 관리자 상품 등록·수정(`POST`·`PATCH /api/v1/admin/products`)에 `featured`(베스트)·`todayDeal`(오늘의 상품)을 보냅니다. 등록할 때 없으면 `false`, 수정할 때 생략하면 그대로입니다.
+- **목록:** 고객 상품 목록에 `?collection=featured`(베스트) 또는 `?collection=today`(오늘의 상품)를 붙이면 지정한 상품 가운데 고객에게 보이는 상품(판매중·품절)만 나옵니다. 카테고리·검색어·정렬·페이지와 함께 쓸 수 있고, 그 밖의 값은 400입니다.
+- **할인 상품:** `?collection=discounted`는 고객에게 보이는 상품 중 금액을 보여 주고 정가(`listPrice`)가 판매가보다 높은 상품만 줍니다. 금액 미표시 상품은 할인 여부로 숨긴 가격을 짐작할 수 없게 뺍니다. 다른 조건과 함께 쓸 수 있습니다.
+- **응답:** 고객·관리자 상품 응답(목록·상세)에 `featured`·`todayDeal`이 있습니다.
+- **홈과의 관계(#219):** 상품의 베스트 지정(`featured`)과 홈 편성의 베스트 목록(`featuredProductIds`)은 같은 목록입니다. 홈 편성을 저장하면 목록에 있는 상품만 베스트로 지정되고, 상품 등록·수정에서 `featured`를 켜면 홈 베스트 목록 끝에 들어가며 끄면 빠집니다. 상품을 지우면 홈 베스트 목록에서도 빠집니다. 홈 베스트 목록은 100개까지이고, 꽉 찬 상태에서 상품의 베스트를 켜면 409(`HOME_FEATURED_PRODUCTS_FULL`)입니다. 홈의 베스트 영역은 홈 편성의 순서를 쓰고, 베스트 목록 화면(`?collection=featured`)은 요청한 정렬을 씁니다.
+
+## 공지·FAQ
+
+- **공지:** 고객은 `GET /api/v1/notices`(공개 공지), 관리자는 `GET`·`POST /api/v1/admin/notices`, `PATCH`·`DELETE /api/v1/admin/notices/{noticeId}`를 씁니다. 고정 공지(`pinned`)가 먼저, 그다음 정렬 순서(`sortOrder`, 작을수록 앞, 0~9999, 없으면 0), 같으면 최신순입니다(#220).
+- **공지 예약 게시:** 등록·수정 때 `publishedAt`(시간대를 포함한 ISO 8601)을 보내면 그 시각부터 고객 목록·상세에 보입니다(그 전에는 목록에서 빠지고 상세는 404). 보내지 않으면 등록하자마자 게시합니다. 고객 응답의 `publishedAt`은 게시일(예약하지 않았으면 등록 시각)이고, 목록은 이 시각 기준 최신순입니다. 관리자 응답에는 게시 상태 `status`(`PUBLISHED`, `SCHEDULED`, `HIDDEN`)가 있고, 관리자 목록은 `?status=`로 나눠 봅니다. 예약을 풀고 바로 게시하려면 지금이나 지난 시각을 보냅니다(#231).
+- **FAQ:** 고객 `GET /api/v1/faqs`는 노출하는 FAQ(`visible`)만 정렬 순서대로 줍니다. 관리자는 `GET /api/v1/admin/faqs`로 숨긴 FAQ까지 보고, `POST`·`PATCH`·`DELETE`로 관리합니다. `visible`은 등록할 때 없으면 노출이고, 수정할 때 생략하면 그대로입니다(#220).
 
 ## 이벤트·기획전
 
@@ -171,8 +226,9 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 
 | 대상 | 기간(기본) | 지우는 것 | 남기는 것 |
 |---|---|---|---|
-| 배송·취소·만료가 끝난 주문 | 5년(`ORDER_PERSONAL_DATA_RETENTION_DAYS`, 전자상거래법 거래 기록) | 받는 사람, 연락처, 주소, 배송 요청 | 금액, 품목, 상태(매출 통계) |
-| 답변한 1:1 문의 | 3년(`INQUIRY_PERSONAL_DATA_RETENTION_DAYS`, 소비자 분쟁 처리 기록) | 연락처, 이메일, 제목, 내용, 답변 | 유형, 상태, 동의 시각 |
+| 배송·취소·만료가 끝난 주문 | 5년(`ORDER_PERSONAL_DATA_RETENTION_DAYS`, 전자상거래법 거래 기록) | 받는 사람, 연락처, 주소, 배송 요청, 관리자 내부 메모 | 금액, 품목, 상태(매출 통계), 상태 변경 이력 |
+| 완료·거절·철회한 취소·반품·교환 신청 | 주문과 같음(청약철회 기록) | 회수지(받는 사람, 연락처, 주소), 상세 설명, 관리자 내부 메모 | 유형, 사유, 품목, 환불 금액, 상태 변경 이력 |
+| 답변한 1:1 문의 | 3년(`INQUIRY_PERSONAL_DATA_RETENTION_DAYS`, 소비자 분쟁 처리 기록) | 연락처, 이메일, 제목, 내용, 답변, 관리자 내부 메모 | 유형, 상태, 동의 시각, 상태 변경 이력 |
 | 완료한 견적 문의 | 3년(`QUOTE_PERSONAL_DATA_RETENTION_DAYS`) | 회사명, 담당자, 연락처, 이메일, 내용 | 상태, 동의 시각 |
 | 보냈거나 최종 실패한 알림 | 90일(`NOTIFICATION_RETENTION_DAYS`) | 행 전체 | - |
 
@@ -192,33 +248,41 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 - 요청 제한이 없는 비로그인 쓰기 API
 - 요청 본문으로 비밀번호를 받는데 요청 제한이 없는 API(#162). 비밀번호 변경과 회원 탈퇴는 한 묶음으로 셉니다.
 
+로그인한 회원 API라도 요청마다 외부 API(계좌인증, PG)를 부르면 요청 제한을 둡니다(#246). 예: 주문·취소·결제 승인, 환불 계좌 확인. 새로 만드는 API가 외부 API를 부르면 `RATE_LIMITS`에도 넣습니다.
+
 IP별 요청 제한과 로그인 잠금은 같은 Redis 카운터 구현(`SharedCounter`)을 쓰고, Redis 장애 중에는 인스턴스별로 셉니다.
 
 ## API 문서(Swagger)
 
-- **열기:** `API_DOCS_ENABLED=true`일 때만 열립니다(기본 꺼짐, `local` 프로파일은 켜짐). 화면은 `/swagger-ui/index.html`, 문서는 `/v3/api-docs/shop`(고객 API)·`/v3/api-docs/admin`(관리자 API)입니다. 운영에서는 켜지 않습니다. 켜면 관리자 API 목록까지 누구나 볼 수 있습니다.
-- **인증:** 로그인 API로 받은 `data.accessToken`을 오른쪽 위 **Authorize**에 넣으면 이후 요청에 `Authorization: Bearer …`가 붙습니다. 토큰은 브라우저에 저장하지 않아 새로 고치면 다시 넣습니다. 자물쇠 표시는 `ApiPolicy`를 따릅니다. 인증 API는 토큰을 읽지 않고(자물쇠 없음), 공개 조회·접수 API는 토큰이 선택이며, 나머지는 토큰이 필요합니다.
-- **설명:** 요약·설명은 컨트롤러 메서드와 DTO(record `@param`)의 Javadoc을 그대로 씁니다(`therapi-runtime-javadoc`이 컴파일할 때 Javadoc을 남깁니다). 태그는 컨트롤러의 `@Tag(name = "…")`입니다. 검색 조건과 페이지(`page`·`size`·`sort`)는 개별 쿼리 파라미터로 보입니다.
-- **새 API를 만들 때:** 컨트롤러에 한국어 `@Tag`를 달고 메서드에 Javadoc을 적습니다. `OpenApiDocsTests`는 태그나 요약이 없는 API가 있으면 실패합니다.
+- **열기:** `API_DOCS_ENABLED=true`일 때만 열립니다(기본 꺼짐, `local` 프로파일은 켜짐). 화면은 `/swagger-ui/index.html`입니다. 운영에서는 켜지 않습니다. 켜면 관리자 API 목록까지 누구나 볼 수 있습니다.
+- **그룹:** 웹·앱·관리자는 로그인과 토큰을 주고받는 방식이 달라 문서를 나눴습니다. 오른쪽 위 목록에서 고르고, 그룹 첫 화면에 그 클라이언트의 로그인 방법이 있습니다.
+  - 웹 API(`/v3/api-docs/web`): 고객 API 가운데 앱 전용(`/api/v1/app/**`)을 뺀 것. 로그인은 쿠키 방식(`/api/v1/auth/login`·`refresh`·`logout`)입니다.
+  - 앱 API(`/v3/api-docs/app`): 고객 API 가운데 웹 쿠키 로그인을 뺀 것. 로그인은 본문 토큰 방식(`/api/v1/app/auth/**`, #203)입니다.
+  - 관리자 API(`/v3/api-docs/admin`): 관리자 로그인·이미지 업로드를 포함합니다.
+- **인증:** 로그인 API로 받은 `accessToken`을 **Authorize**에 넣으면 이후 요청에 `Authorization: Bearer …`가 붙습니다. 토큰은 브라우저에 저장하지 않아 새로 고치면 다시 넣습니다. 자물쇠 표시는 `ApiPolicy`를 따릅니다. 인증 API는 토큰을 읽지 않고(자물쇠 없음), 공개 조회·접수 API는 토큰이 선택이며, 나머지는 토큰이 필요합니다. 재발급·로그아웃·앱 인증 API는 Origin을 확인하므로 Swagger UI에서 부르면 403일 수 있습니다.
+- **실패 응답:** API마다 일어날 수 있는 실패 응답을 붙입니다(`ErrorResponse` 스키마와 예시). 입력이 있으면 400, 토큰이 필요하면 401, 관리자 전용이면 403, 경로에 대상 ID가 있으면 404, 요청 제한을 받으면 429(`Retry-After`)입니다. 그룹 첫 화면의 오류 코드 표는 `ErrorCode`에서 만듭니다.
+- **설명:** 요약·설명은 컨트롤러 메서드와 DTO(record `@param`)의 Javadoc을 그대로 씁니다(`therapi-runtime-javadoc`이 컴파일할 때 Javadoc을 남깁니다). 태그는 컨트롤러의 `@Tag(name = "…")`이고, 태그 설명은 컨트롤러 클래스 Javadoc입니다. 검색 조건과 페이지(`page`·`size`·`sort`)는 개별 쿼리 파라미터로 보이고, 본문 형식은 `application/json`입니다.
+- **새 API를 만들 때:** 컨트롤러에 한국어 `@Tag`와 클래스 Javadoc을 달고 메서드에 Javadoc을 적습니다. 앱 전용 API는 `/api/v1/app/` 아래에 둡니다. `OpenApiDocsTests`는 태그·요약·태그 설명이 없는 API가 있으면 실패합니다.
 
 ## 관리자 로그인과 세션
 
-관리자 계정은 관리자 로그인(`POST /api/v1/admin/auth/login`)으로만 들어오고, 관리자 세션은 회원 세션과 따로 씁니다(#163).
+관리자도 웹 로그인(`POST /api/v1/auth/login`)으로 들어옵니다(#252). 응답의 `role`이 `ADMIN`·`SUPER_ADMIN`이면 프론트가 관리자 화면으로 보냅니다. 관리자 전용 로그인 API(`POST /api/v1/admin/auth/login`)는 없앴습니다. 관리자 세션은 회원 세션과 따로 씁니다(#163).
 
-- **회원 로그인:** `POST /api/v1/auth/login`에 관리자 계정을 넣으면 비밀번호가 맞아도 `401 LOGIN_FAILED`로 답하고 실패 횟수를 셉니다. 관리자 로그인에 회원 계정을 넣어도 같습니다. 이 시도는 감사 로그(`kind=LOGIN`)에 "관리자 계정 회원 로그인 시도(거절)"로 남습니다. 관리자가 쇼핑하려면 회원 계정을 따로 만듭니다.
-- **세션 분리:** 관리자 Refresh 토큰은 `admin_refresh_token` 쿠키(Path `/api/v1/admin/auth`)로 주고, 재발급·로그아웃은 `POST /api/v1/admin/auth/refresh`·`POST /api/v1/admin/auth/logout`을 씁니다. 회원 재발급(`/api/v1/auth/refresh`)은 관리자 토큰을, 관리자 재발급은 회원 토큰을 받지 않습니다.
-- **관리자 화면 주소:** 관리자 재발급·로그아웃은 `CORS_ADMIN_ORIGINS`(Terraform `cors_admin_origins`)에서 온 요청만 받습니다. 그래서 고객 사이트에 스크립트 삽입 같은 문제가 생겨도 같은 브라우저의 관리자 세션으로 관리자 토큰을 받을 수 없습니다. 이 주소는 `CORS_ALLOWED_ORIGINS`에도 넣습니다. 비어 있으면 관리자는 Access 토큰이 끝날 때마다(15분) 다시 로그인해야 합니다.
+- **로그인 경로:** 웹 로그인은 관리자 계정이면 관리자 세션을 줍니다. 앱 로그인(`/api/v1/app/auth/login`)과 카카오·구글 로그인은 관리자 계정을 받지 않습니다. 앱 로그인에 관리자 계정을 넣으면 비밀번호가 맞아도 `401 LOGIN_FAILED`이고, 감사 로그(`kind=LOGIN`)에 "관리자 계정 앱 로그인 시도(거절)"로 남습니다. 관리자가 쇼핑하려면 회원 계정을 따로 만듭니다.
+- **세션 분리:** 관리자 Refresh 토큰은 `admin_refresh_token` 쿠키(Path `/api/v1/admin/auth`)로 주고, 재발급·로그아웃은 `POST /api/v1/admin/auth/refresh`·`POST /api/v1/admin/auth/logout`을 씁니다. 회원 재발급(`/api/v1/auth/refresh`)은 관리자 토큰을, 관리자 재발급은 회원 토큰을 받지 않습니다. 새로 고친 뒤 관리자 정보는 `GET /api/v1/admin/me`로 복원합니다.
+- **관리자 화면 주소:** 관리자 재발급·로그아웃은 `CORS_ADMIN_ORIGINS`(Terraform `cors_admin_origins`)에서 온 요청만 받습니다. 그래서 고객 사이트에 스크립트 삽입 같은 문제가 생겨도 같은 브라우저의 관리자 세션으로 관리자 토큰을 받을 수 없습니다. 이 주소는 `CORS_ALLOWED_ORIGINS`에도 넣습니다. 관리자 화면을 웹과 같은 주소에서 띄우면 그 주소를 넣고, 이때는 고객 화면과 주소가 같아 이 분리 효과가 줄어듭니다. 비어 있으면 관리자는 Access 토큰이 끝날 때마다(15분) 다시 로그인해야 합니다.
+- **감사 로그:** 관리자 계정의 로그인 성공·실패는 감사 로그(`kind=LOGIN`)에 남습니다.
 
-관리자 로그인은 비밀번호와 OTP(TOTP) 두 단계입니다(#164). 「개인정보의 안전성 확보조치 기준」 제6조(접근통제)의 안전한 인증수단과 접속 자동 차단입니다.
+관리자 OTP(TOTP, #164)는 보류 중입니다(`ADMIN_MFA_REQUIRED` 기본 `false`). 보류 중에는 OTP를 등록한 관리자에게도 묻지 않습니다. 「개인정보의 안전성 확보조치 기준」 제6조(접근통제)는 외부에서 개인정보처리시스템에 접속할 때 안전한 인증수단을 요구하므로, 운영 전에 다시 켜는 것을 권장합니다. 켜면 모든 관리자가 다음 순서로 로그인합니다.
 
-1. `POST /api/v1/admin/auth/login`이 비밀번호를 확인하면 쿠키 없이 `mfaToken`(5분, 1회용)을 줍니다. `mfaSetupRequired`가 `true`면 아직 OTP를 등록하지 않은 관리자입니다.
+1. `POST /api/v1/auth/login`이 비밀번호를 확인하면 쿠키 없이 `mfaRequired: true`와 `mfaToken`(5분, 1회용)을 줍니다. `mfaSetupRequired`가 `true`면 아직 OTP를 등록하지 않은 관리자입니다.
 2. 등록할 때만: `POST /api/v1/admin/auth/mfa/setup`(`{"mfaToken":"..."}`)이 OTP 앱에 넣을 `secret`과 QR 코드용 `otpauthUri`를 줍니다. Google OTP·Microsoft Authenticator 같은 TOTP 앱(30초, 6자리)을 씁니다.
 3. `POST /api/v1/admin/auth/mfa/verify`(`{"mfaToken":"...","code":"123456"}`)가 코드를 확인하고 Access 토큰과 관리자 쿠키를 줍니다. 처음 맞는 코드를 넣으면 등록이 끝납니다.
 
 - **틀린 코드:** 한 번 받은 코드는 다시 받지 않습니다. `mfaToken` 하나로 5번까지 틀릴 수 있습니다. 한 관리자가 15분 안에 10번 틀리면 그동안 `429 ADMIN_MFA_LOCKED`로 막고 담당자에게 알립니다(`manual.check.required{reason=admin_mfa_locked}`). 비밀번호가 샌 것이므로 비밀번호를 바꿉니다.
 - **기기 분실·교체:** `SUPER_ADMIN`이 `DELETE /api/v1/admin/users/{userId}/mfa`로 OTP를 지웁니다. 그 관리자의 로그인이 끊기고, 다음 로그인에서 다시 등록합니다. 최고 관리자가 한 명뿐인데 기기를 잃으면 DB에서 그 관리자의 `admin_mfa` 행을 지웁니다.
 - **비밀 키 보관:** OTP 비밀 키는 `JWT_SECRET`에서 뽑은 키로 암호화해(AES-256-GCM) 둡니다. `JWT_SECRET`을 바꾸면 비밀 키를 풀 수 없으므로 관리자는 다음 로그인에서 다시 등록합니다.
-- **설정:** `ADMIN_MFA_REQUIRED`(기본 `true`)를 끄면 OTP를 등록하지 않은 관리자는 비밀번호만으로 들어옵니다. 등록한 관리자에게는 계속 OTP를 요구합니다. 운영에서는 끄지 않습니다.
+- **설정:** `ADMIN_MFA_REQUIRED`(기본 `false`, 보류). `true`면 모든 관리자에게 OTP를 요구합니다.
 - **접속 자동 차단:** 관리자 세션은 `ADMIN_SESSION_IDLE_TIMEOUT`(기본 30분) 동안 재발급하지 않으면 끝나고, 계속 써도 로그인한 지 `ADMIN_SESSION_MAX_LIFETIME`(기본 8시간)이 지나면 끝납니다. 마지막에 받은 Access 토큰은 그 뒤 최대 15분 더 쓸 수 있습니다. 관리자 화면은 재발급을 타이머로 미리 부르지 말고, 요청이 401로 끝났을 때처럼 사용자가 화면을 쓸 때만 부릅니다. 그래야 자리를 비운 동안 세션이 끝납니다. 회원 세션은 그대로 14일입니다.
 
 ## 웹·앱 로그인
@@ -235,6 +299,30 @@ Access 토큰은 웹·앱 모두 응답 본문으로 받아 `Authorization: Bear
 - **앱 토큰 보관:** 앱은 Refresh 토큰을 기기 보안 저장소(iOS Keychain, Android Keystore)에 두고 로그에 남기지 않습니다. 재발급할 때마다 새 Refresh 토큰으로 바꿔 저장합니다. 한 번 쓴 토큰을 다시 보내면 401이고, 잠시 뒤 다시 쓰면 탈취된 것으로 보고 그 회원의 Refresh 토큰을 모두 폐기합니다(웹과 같음).
 - **앱 API를 브라우저에서 막는 이유:** 앱 API는 Refresh 토큰을 본문으로 주므로, 웹 페이지의 스크립트가 부를 수 있으면 HttpOnly 쿠키 보호가 소용없어집니다. 네이티브 앱의 HTTP 요청에는 Origin 헤더가 없습니다.
 - **같은 규칙:** 로그인 실패 제한·로봇 확인, 관리자 계정 거절, IP별 요청 제한(로그인끼리·재발급끼리 한 묶음)은 웹과 같습니다. 회원가입·이메일 인증·비밀번호 재설정은 앱도 `/api/v1/auth`의 같은 API를 씁니다.
+
+## 카카오·구글 로그인
+
+회원(웹·앱)이 카카오·구글 계정으로 가입하고 로그인합니다(#225). 로그인한 회원은 이메일이 다른 카카오·구글 계정도 연결할 수 있습니다(#260). 관리자 계정은 쓸 수 없습니다(관리자는 이메일 로그인만).
+
+| | 웹 (`/api/v1/auth/social`) | 앱 (`/api/v1/app/auth/social`) |
+|---|---|---|
+| 로그인 | `POST /{provider}/login`에 `{"code", "redirectUri", "codeVerifier"}` | `POST /{provider}/login`에 `{"token"}`(카카오 SDK 액세스 토큰, 구글 ID 토큰) |
+| 처음 온 사람 | `signupRequired: true`와 `signupToken`(10분, 1회), `email`, `name` | 같음 |
+| 가입 | `POST /signup`에 `{"signupToken", "name", "phone", "termsAgreed", "privacyAgreed", "marketingAgreed"}` | 같음 |
+| 토큰 | 이메일 로그인과 같음(Access는 본문, Refresh는 쿠키) | 앱 로그인과 같음(모두 본문) |
+| 연결(로그인한 회원) | `POST /api/v1/me/social-accounts/{provider}`에 `{"code", "redirectUri", "codeVerifier"}`(셋 다 필요) | 같은 주소에 `{"token"}` |
+
+- **흐름:** 웹은 프론트가 카카오·구글 로그인 화면으로 보내고(인가 요청의 `state`·PKCE는 프론트가 관리), 돌아올 주소로 받은 `code`를 서버로 보냅니다. 서버가 코드를 교환해 사용자를 확인합니다. `redirectUri`는 `SOCIAL_REDIRECT_URIS`에 등록한 주소만 받습니다(400 `SOCIAL_REDIRECT_URI_NOT_ALLOWED`). 앱은 SDK가 받은 토큰을 보내고, 서버가 구글 ID 토큰의 서명·발급자·대상(`GOOGLE_CLIENT_ID`·`GOOGLE_APP_CLIENT_IDS`)과 카카오 토큰의 앱(`KAKAO_APP_ID`)을 확인합니다.
+- **같은 이메일의 회원:** 연결이 없고 같은 이메일로 가입한 회원이 있으면, 카카오·구글이 인증한 이메일일 때만 그 회원에 자동으로 연결하고 로그인합니다. 인증되지 않은 이메일이면 409(`SOCIAL_EMAIL_NOT_VERIFIED`)로 이메일 로그인을 안내합니다. 이메일 제공에 동의하지 않은 카카오 계정은 가입할 수 없습니다(400 `SOCIAL_EMAIL_REQUIRED`, 카카오 콘솔에서 이메일을 필수 동의로 둡니다).
+- **비밀번호 없는 회원:** 카카오·구글로 가입한 회원은 비밀번호가 없어(`GET /api/v1/me`의 `hasPassword: false`) 이메일 로그인을 할 수 없고, 비밀번호 찾기로 비밀번호를 정하면 쓸 수 있습니다. 비밀번호 변경은 400(`PASSWORD_NOT_SET`), 탈퇴는 비밀번호 없이 합니다.
+- **연결 관리:** `GET /api/v1/me/social-accounts`(연결 목록), `POST /api/v1/me/social-accounts/{provider}`(연결하기), `DELETE /api/v1/me/social-accounts/{provider}`(연결 끊기). 비밀번호가 없는 계정의 마지막 연결은 끊을 수 없습니다(409 `SOCIAL_UNLINK_NOT_ALLOWED`). 탈퇴하면 연결을 지우고, `KAKAO_ADMIN_KEY`가 있으면 카카오 연결 끊기도 부릅니다(카카오 정책).
+- **연결하기(#260):** 로그인한 회원이 내 정보에서 연결합니다. 이메일이 달라도(인증 여부와 상관없이) 연결하고, 그다음부터 그 계정으로 로그인합니다. 응답은 연결한 뒤의 연결 목록입니다.
+  - 웹은 PKCE가 꼭 필요합니다(`codeVerifier`가 없거나 웹·앱 값을 섞으면 400 `SOCIAL_LINK_REQUEST_INVALID`). 남이 받은 인가 코드를 회원 화면에 끼워 넣어 그 사람의 카카오·구글을 내 계정에 연결시키는(그 사람이 내 계정으로 로그인하게 되는) 공격을 막습니다. 프론트는 인가 요청의 `state`도 돌아온 값과 비교합니다.
+  - 다른 회원에 연결된 계정은 409 `SOCIAL_ACCOUNT_IN_USE`, 같은 제공자의 다른 계정을 이미 연결했으면 409 `SOCIAL_ALREADY_LINKED`(먼저 끊기)이고, 같은 계정을 다시 연결하면 그대로 성공합니다.
+  - 카카오·구글이 확인해 주지 않으면 400 `SOCIAL_LINK_FAILED`입니다(로그인한 상태라 401을 쓰지 않음). 관리자 계정은 카카오·구글에 묻기 전에 403으로 거절하고 감사 로그에 남깁니다.
+  - 연결용 콜백 주소를 따로 두면 그 주소도 `SOCIAL_REDIRECT_URIS`와 카카오·구글 콘솔에 등록합니다.
+- **설정:** `SOCIAL_REDIRECT_URIS`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_APP_CLIENT_IDS`, `KAKAO_REST_API_KEY`, `KAKAO_CLIENT_SECRET`, `KAKAO_APP_ID`, `KAKAO_ADMIN_KEY`. 비밀 값은 서버 환경변수·시크릿으로만 넣습니다. 키가 없는 제공자는 503(`SOCIAL_LOGIN_NOT_CONFIGURED`)입니다.
+- **같은 규칙:** IP별 요청 제한(로그인은 이메일 로그인과, 가입은 이메일 가입과 한 묶음, 연결하기는 따로), 앱 API의 브라우저 요청 거절(403)은 이메일 로그인과 같습니다. 가입 대기에는 토큰 해시만 저장하고, 지난 가입 대기는 매시간 지웁니다.
 
 ## 로그인 시도 제한
 
@@ -282,6 +370,7 @@ DB·Redis에는 원래 값 대신 해시를 저장합니다(#136).
   - 로그인 잠금·인증번호 실패·요청 제한 횟수는 처음부터 다시 셉니다.
   - 보낸 인증번호와 가입 확인 토큰은 다시 받아야 하고, 모든 회원이 다시 로그인해야 합니다.
   - 입금을 기다리는 가상계좌는 웹훅 비밀값을 확인하지 못해 입금이 자동으로 반영되지 않습니다. 입금 대기 주문이 없을 때 바꾸거나, 남은 주문은 직접 확인합니다.
+  - 환불 결과를 확인 중인 가상계좌 취소는 저장한 환불 계좌를 풀 수 없어 자동으로 다시 요청하지 않고 담당자 알림(`cancel_refund_account_missing`)을 보냅니다.
 - **새 방식으로 바꿀 때(이 변경을 배포할 때):** 로그인 잠금·인증번호 실패·요청 제한 횟수는 처음부터 다시 세고, 30분짜리 가입 확인 토큰은 다시 받아야 합니다. 배포 전에 받은 Refresh 토큰과 입금 대기 가상계좌는 이전 방식(키 없는 SHA-256)도 함께 확인하므로 다시 로그인하거나 다시 결제할 필요가 없습니다. 이 확인은 Refresh 토큰 유효 기간(14일)과 가상계좌 입금 기한이 지나면 지워도 됩니다.
 
 ## 이메일 인증 제한
@@ -309,14 +398,55 @@ DB·Redis에는 원래 값 대신 해시를 저장합니다(#136).
 
 ## 배송비 정책
 
-주문에 할인은 없고, 상품 합계에 더해지는 금액은 배송비뿐입니다. 관리자는 `GET`/`PUT /api/v1/admin/shipping-policy`(`{"shippingFee":3000,"freeShippingThreshold":50000}`)로 정합니다.
+상품 합계에 더해지는 금액은 배송비이고, 할인은 쿠폰·적립금(아래 "쿠폰과 적립금")뿐입니다. 관리자는 `GET`/`PUT /api/v1/admin/shipping-policy`(`{"shippingFee":3000,"freeShippingThreshold":50000}`)로 정합니다.
+
+- **제주·도서산간 추가 배송비(#254):**
+  - `remoteAreaFeeEnabled`를 켜면 배송지 우편번호에 따라 배송비에 추가 배송비를 더합니다. 제주(63000~63644)는 `jejuExtraFee`, `islandZipRanges`에 든 우편번호는 `islandExtraFee`입니다.
+  - 도서산간 범위는 택배사가 주는 우편번호 목록을 `40200-40240, 23100`처럼 넣습니다. 형식이 틀리면 400입니다.
+  - 무료배송이어도 추가 배송비는 받습니다. 주문에는 그때의 추가 배송비가 `remoteAreaFee`로 따로 남습니다.
+  - 주문서는 `GET /api/v1/shipping-policy/remote-area?zipCode=`(로그인 없이)로 배송지의 추가 배송비를 미리 보여 줍니다.
+- **반품·교환 배송비:** `returnShippingFee`·`exchangeShippingFee`, 여러 상품 반품의 배송비를 한 번만 받는 `combineReturnShipping`(기본 켬). 반품·교환 신청에서 씁니다.
+- **보내지 않은 값:** 위 값들은 `PUT`에서 빼거나 null이면 그대로 둡니다. 기본 배송비·무료배송 기준만 보내는 예전 화면도 추가 배송비를 지우지 않습니다.
 
 - 상품 합계가 `freeShippingThreshold` 이상이면 무료배송입니다.
 - `freeShippingThreshold`를 빼면 항상 배송비를 받습니다.
 - `shippingFee`가 0이면 무료배송입니다.
 - 관리자가 정책을 저장하기 전에는 100,000원 미만일 때 배송비가 5,000원입니다.
 
-장바구니 예상 금액과 새 주문은 현재 정책을 씁니다. 주문마다 만들 때의 배송비를 저장하므로 정책을 바꿔도 기존 주문은 달라지지 않습니다. `GET /api/v1/shipping-policy`는 쇼핑몰 안내용으로 로그인 없이 정책을 돌려줍니다. 주문서 화면은 `GET /api/v1/checkout/options`(로그인 없이)로 배송비·무료배송 기준과 함께 무료배송 적용 범위(`cart`: 한 주문의 상품 합계), 배송비 부담(`customer`), 배송 요청 문구, 배송 방법, 결제 수단(신용카드·계좌이체·가상계좌·휴대폰 결제)을 받습니다. 고른 배송 요청 문구는 주문의 `delivery.deliveryRequest`로 보냅니다. 장바구니 응답에는 이제 `discountAmount`가 없습니다. 주문 응답에는 변경 전에 만든 주문을 위해 남아 있고, 새 주문은 0으로 기록합니다.
+장바구니 예상 금액과 새 주문은 현재 정책을 씁니다. 주문마다 만들 때의 배송비를 저장하므로 정책을 바꿔도 기존 주문은 달라지지 않습니다. `GET /api/v1/shipping-policy`는 쇼핑몰 안내용으로 로그인 없이 정책을 돌려줍니다. 주문서 화면은 `GET /api/v1/checkout/options`(로그인 없이)로 배송비·무료배송 기준과 함께 무료배송 적용 범위(`all`: 쿠폰·적립금을 빼기 전 한 주문의 상품 합계, #256 전에는 같은 뜻으로 `cart`), 배송비 부담(`customer`), 배송 요청 문구, 배송 방법, 결제 수단(신용카드·계좌이체·가상계좌·휴대폰 결제)을 받습니다. 고른 배송 요청 문구는 주문의 `delivery.deliveryRequest`로 보냅니다. 장바구니 응답에는 `discountAmount`가 없고, 주문의 `discountAmount`는 쿠폰 할인입니다.
+
+## 쿠폰과 적립금
+
+쿠폰(#256)은 관리자가 만들고(`/api/v1/admin/coupons`) 회원이 받아(`coupon` → `member_coupon`) 주문에 한 장 씁니다.
+
+- **대상:** 모든 상품·모든 회원입니다. 상품·카테고리·회원 유형 지정과 쿠폰 함께 쓰기는 없습니다.
+- **받는 방법:** `AUTOMATIC`은 회원이 `GET /api/v1/me/coupons`·`/offers`를 열 때 아직 받지 않았으면 발급합니다. `DOWNLOAD`는 `POST /api/v1/me/coupons/{couponId}/download`, `CODE`는 `POST /api/v1/me/coupons/redeem`(대소문자 무시, 요청 제한)입니다.
+- **발급 수:** 한 회원은 같은 쿠폰을 한 장만 받습니다(회원 행 잠금 + `uk_member_coupon_member_coupon`). `issueLimit`은 조건부 UPDATE(`issued_count < issue_limit`)로 지킵니다.
+- **상태:** 관리자 쿠폰의 `status`는 저장하지 않고 `paused`와 기간으로 계산합니다. 중지하면 받은 쿠폰도 쓸 수 없고(`PAUSED`), 발급한 쿠폰은 지울 수 없습니다.
+- **할인:** 상품 금액에 적용합니다. 정률은 `상품 금액 × % ÷ 100`(원 단위 버림), `maxDiscountAmount`와 상품 금액을 넘지 않습니다. 상품 금액이 `minimumOrderAmount`보다 적으면 쓸 수 없습니다.
+
+적립금은 회원 잔액(`member.point_balance`)과 증감 내역(`point_history`)으로 남깁니다. 잔액은 조건부 UPDATE로만 바꿔 동시에 써도 음수가 되지 않습니다(`ck_member_point_balance`도 막음). 관리자 지급·차감은 `POST /api/v1/admin/points`이고, 구매 적립과 자동 소멸은 아직 없습니다.
+
+주문(`POST /api/v1/orders`)은 `memberCouponId`·`pointsToUse`를 받습니다.
+
+- 결제 금액 = 상품 금액 - 쿠폰 할인 - 적립금 + 배송비. 배송비(무료배송 기준 포함)는 할인 전 상품 금액으로 정합니다.
+- 적립금은 쿠폰 할인 후 상품 금액까지 씁니다. 쿠폰·적립금을 쓴 결제 금액은 토스페이먼츠 최소 금액인 100원 이상이어야 합니다(0원 결제 흐름은 없음).
+- 쿠폰·적립금은 주문을 저장한 뒤 조건부 UPDATE로 씁니다. 다른 주문이 먼저 썼으면 주문 전체(재고 차감 포함)를 되돌립니다.
+- 주문이 결제 전에 만료·취소되거나 결제 후 전액 취소되면 재고와 함께 쿠폰·적립금을 돌려줍니다(`OrderTxService`에서 재고를 되돌리는 모든 경로).
+- 주문서는 `POST /api/v1/orders/preview`로 같은 계산을 미리 봅니다(주문·재고·쿠폰·적립금을 잡지 않음).
+
+## 취소·반품·교환 신청
+
+고객이 신청하고(`POST /api/v1/orders/{orderNo}/claims`, 내 신청 `GET /api/v1/me/claims`) 관리자가 처리합니다(`/api/v1/admin/claims`, #258). 주문마다 처리 중인(`REQUESTED`·`PROCESSING`) 신청은 하나이고(회원 행 잠금), 상태와 환불 진행은 조건부 UPDATE로만 바꿔 같은 신청을 두 번 완료·환불하지 않습니다. 완료·거절·철회한 신청은 바꿀 수 없습니다. 고객은 접수 상태의 신청을 철회할 수 있습니다(`POST /api/v1/me/claims/{claimId}/withdraw`, `WITHDRAWN`).
+
+- **취소(`CANCEL`):** 배송 전 주문 전체만 됩니다(일부 취소 없음). 완료는 관리자 주문 취소와 같고, 고객이 바로 취소하거나 주문이 만료·취소되면 처리 중인 취소 신청도 완료됩니다(`OrderTxService.releaseHolds`). 취소 신청이 처리 중인 주문은 배송중으로 바꿀 수 없습니다(409 `ORDER_CANCEL_CLAIM_PENDING`).
+- **반품(`RETURN`):** 배송중·배송완료 주문의 품목을 남은 수량(`quantity - returned_quantity`)까지 신청합니다. 완료하면 결제 일부를 취소(토스 `cancelAmount`, 남은 결제 금액 전부면 금액 없이 전액 취소)하고, 확인되면 품목의 반품 수량·결제 잔액·재고(`restock`)·판매 수량·적립금을 반영합니다. 모두 반품한 품목은 `RETURNED`이고 주문 상태는 그대로입니다. 관리자는 완료 전에 같은 계산으로 환불 예정 금액을 봅니다(`GET /api/v1/admin/claims/{claimId}/refund-preview`).
+- **환불 계산(`ReturnRefundCalculator`):** 쿠폰 할인과 적립금을 상품 금액 비율로 반품 상품에 나눠 붙입니다. 몫은 누적 반품 금액으로 정해(원 미만 버림, 모두 반품하면 나머지 전부) 여러 번 나눠 반품해도 합계가 맞습니다. 결제 수단 환불 = 반품 상품 금액 - 혜택 몫, 적립금 몫은 적립금으로 돌려주고 쿠폰 할인 몫은 돌려주지 않습니다(모두 반품하면 쿠폰을 되돌림). 고객 사유면 반품 배송비를 결제 수단 환불에서, 모자라면 적립금 환불에서 빼고, 판매자 사유로 남은 상품을 모두 반품하면 처음 배송비도 돌려줍니다. 부분 반품으로 무료배송 기준 아래가 되어도 처음 배송비를 다시 받지 않습니다.
+- **PG 결과 확인:** 환불은 PG 결제 잔액으로 확인합니다(같은 결제이고 잔액 = 요청 전 잔액 - 환불 금액). 응답을 받지 못하면 신청은 `refund_status = REQUESTED`로 남고 202를 돌려주며, `ClaimRefundScheduler`(5분마다)가 PG를 조회해 마무리하거나 같은 멱등 키로 다시 보냅니다(14일까지). PG가 확실히 거절하면 환불 전으로 되돌려 관리자가 다시 완료합니다.
+- **교환(`EXCHANGE`):** 품목마다 받을 옵션을 고를 수 있습니다(`exchange_sku_id`, 같은 상품의 가격이 같은 판매 중 옵션. 차액은 주고받지 않음). 완료하면 보낼 옵션의 재고를 빼고 `restock`이면 돌려받은 상품을 재고로 되돌립니다(옵션 ID 순서로 바꾸고, 보낼 재고가 모자라면 409이고 아무것도 바꾸지 않음). 결제는 그대로이고 고객 사유면 교환 배송비를 `shipping_fee`에 남깁니다.
+- **송장:** 회수 송장은 직접 발송이면 고객이(`PUT /api/v1/me/claims/{claimId}/return-invoice`), 방문 회수면 관리자가(`PATCH`) 넣고, 교환 상품 발송 송장은 관리자가 넣습니다. 고객 신청 내역에 보입니다. 회수 택배 자동 접수는 없습니다.
+- **가상계좌:** 입금까지 끝난 가상계좌 주문의 반품과 결제 뒤 취소는 신청할 때 환불 계좌를 받아 암호화해 둡니다(`order_refund_account`, 완료·거절·철회하면 지움). 관리자는 완료 요청의 `refundAccount`로 다른 계좌를 쓸 수 있습니다.
+- **첨부 파일:** 파일은 올리지 않고 이름·형식·크기만 저장합니다(5개, 하나 6MB까지).
 
 ## 상품 조회 캐시
 
@@ -325,6 +455,7 @@ DB·Redis에는 원래 값 대신 해시를 저장합니다(#136).
 ## 약관 동의
 
 - **회원가입:** `POST /api/v1/auth/signup`에 `termsAgreed`(이용약관), `privacyAgreed`(개인정보 수집·이용)를 `true`로 보내야 합니다. 빠지거나 `false`면 400입니다. `marketingAgreed`(마케팅 수신)는 선택이고, 보내지 않으면 동의하지 않은 것으로 기록합니다.
+- **마케팅 수신 동의 변경:** 가입 뒤에도 `PUT /api/v1/me/marketing-consent`에 `{"agreed": true}`(동의)나 `{"agreed": false}`(철회)를 보내 바꿉니다(#229). 기존 기록은 고치지 않고 새 기록을 남기며, 지금 상태와 같으면 기록하지 않습니다. 응답의 `changedAt`(처리한 시각)으로 처리 결과를 안내하고, 지금 상태는 `GET /api/v1/me`의 `marketingAgreed`로 봅니다.
 - **비회원 문의·견적:** `POST /api/v1/support/inquiries`, `POST /api/v1/quotes`에 `privacyAgreed: true`가 없으면 `400 PRIVACY_CONSENT_REQUIRED`입니다. 회원은 가입할 때 동의했으므로 보내지 않아도 됩니다.
 - **기록:** 회원 동의는 `member_consent`에 항목별로 동의 여부와 시각을 남깁니다. 비회원 동의는 문의·견적 행의 `privacy_agreed_at`에 남깁니다. 둘 다 그때 시행 중인 약관·개인정보 처리방침 버전(약관 문서의 버전 이름, 예: `2.0`)을 함께 남깁니다. 약관 문서를 아직 공개하지 않았으면 예전처럼 고정 콘텐츠 `terms`, `privacy-policy`의 수정 시각을 남기고, 그것도 없으면 버전은 비워 둡니다. 동의 기록은 탈퇴해도 지우지 않습니다.
 

@@ -1,5 +1,7 @@
 package com.example.shopping;
 
+import static org.hamcrest.Matchers.hasKey;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -48,9 +50,11 @@ class CompanyInfoApiTests {
 
 	@Test
 	void 저장한_사업자_정보는_누구나_보고_비운_선택_항목은_빈_값이다() throws Exception {
+		// 저장한 적이 없으면 data가 null이다. 키는 빠지지 않는다(#263).
 		mockMvc.perform(get("/api/v1/admin/company"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.data").doesNotExist());
+				.andExpect(jsonPath("$", hasKey("data")))
+				.andExpect(jsonPath("$.data").value(nullValue()));
 
 		save(COMPANY)
 				.andExpect(status().isOk())

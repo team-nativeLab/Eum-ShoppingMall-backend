@@ -103,6 +103,20 @@ public class Product extends BaseTimeEntity {
 	@Column(nullable = false)
 	private int ratingSum;
 
+	// 베스트 상품 목록(?collection=featured)에 넣을지(#207). 홈의 베스트 영역은 홈 편성에서 고른 목록을 쓴다.
+	@ColumnDefault("false")
+	@Column(nullable = false)
+	private boolean featured;
+
+	// 오늘의 상품 목록(?collection=today)에 넣을지(#207)
+	@ColumnDefault("false")
+	@Column(nullable = false)
+	private boolean todayDeal;
+
+	// 발주처(#208). 관리자만 본다. 상품에 연결된 발주처는 지울 수 없다(fk_product_supplier).
+	@Column(name = "supplier_id")
+	private Long supplierId;
+
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@Column(nullable = false, length = 20)
@@ -207,6 +221,23 @@ public class Product extends BaseTimeEntity {
 		}
 	}
 
+	/** 발주처 지정(#208). null이면 바꾸지 않는다. */
+	public void changeSupplier(Long supplierId) {
+		if (supplierId != null) {
+			this.supplierId = supplierId;
+		}
+	}
+
+	/** 베스트·오늘의 상품 지정(#207). null인 항목은 바꾸지 않는다. */
+	public void changeCollections(Boolean featured, Boolean todayDeal) {
+		if (featured != null) {
+			this.featured = featured;
+		}
+		if (todayDeal != null) {
+			this.todayDeal = todayDeal;
+		}
+	}
+
 	/**
 	 * 상세 화면 정보. null인 항목은 바꾸지 않는다. 글은 빈 문자열을 주면 지우고, 갤러리·사양은 보낸 목록으로 통째로 바꾼다.
 	 * 갤러리를 바꾸면 대표 이미지도 첫 이미지로 맞춘다(갤러리를 비우면 대표 이미지도 지운다).
@@ -259,9 +290,10 @@ public class Product extends BaseTimeEntity {
 		this.priceVisible = priceVisible;
 	}
 
-	/** 소프트 삭제. 주문 내역이 참조하므로 행은 지우지 않는다. */
+	/** 소프트 삭제. 주문 내역이 참조하므로 행은 지우지 않는다. 베스트 지정도 푼다(홈 베스트 목록에서도 빠진다, #219). */
 	public void delete() {
 		this.status = ProductStatus.DELETED;
+		this.featured = false;
 	}
 
 	/** 금액 미표시 상품은 가격을 응답에 싣지 않도록 null을 돌려준다. */

@@ -105,10 +105,13 @@ cors:
   max-age: 3600
 
 # API 문서 UI는 운영에 노출되지 않도록 기본은 끄고, 로컬 등 필요한 환경에서만 켠다.
-# 문서 설정(인증, 고객·관리자 그룹, 공개 API 표시)은 OpenApiConfig에 있다.
+# 문서 설정(웹·앱·관리자 그룹, 인증, 공개 API 표시, 실패 응답)은 OpenApiConfig에 있다.
 springdoc:
   # 검색 조건(@ModelAttribute)과 페이지(Pageable)를 page·size·sort 같은 개별 쿼리 파라미터로 펼쳐 보여 준다.
   default-flat-param-object: true
+  # 요청·응답 본문 형식을 */* 대신 application/json으로 적는다(파일 업로드는 컨트롤러가 정한 multipart).
+  default-produces-media-type: application/json
+  default-consumes-media-type: application/json
   api-docs:
     enabled: ${API_DOCS_ENABLED:false}
   swagger-ui:
@@ -145,8 +148,9 @@ security:
     # 이만큼 틀리면 그때부터 1시간 동안 그 이메일로 인증번호를 받거나 확인할 수 없다.
     max-failures: 5
   admin:
-    # 관리자 로그인에 OTP(TOTP) 2단계 인증을 요구한다(#164). 끄더라도 OTP를 등록한 관리자는 OTP를 확인한다. 운영에서는 끄지 않는다.
-    mfa-required: ${ADMIN_MFA_REQUIRED:true}
+    # 관리자 로그인에 OTP(TOTP) 2단계 인증을 요구할지(#164). 지금은 보류(false, #252): 관리자는 웹 로그인의 비밀번호만으로 들어오고,
+    # OTP를 등록한 관리자에게도 묻지 않는다. true로 켜면 모든 관리자가 웹 로그인 뒤 OTP를 확인한다(처음이면 등록부터).
+    mfa-required: ${ADMIN_MFA_REQUIRED:false}
     # OTP 앱에 보일 서비스 이름
     mfa-issuer: ${ADMIN_MFA_ISSUER:Eum Shopping}
     # 관리자가 이 시간 동안 재발급하지 않으면(쓰지 않으면) 다시 로그인해야 한다. 개인정보의 안전성 확보조치 기준 제6조의 접속 자동 차단
@@ -170,6 +174,9 @@ payment:
   toss:
     # 토스페이먼츠 시크릿 키. 비어 있으면 결제 승인·취소가 실패한다.
     secret-key: ${TOSS_SECRET_KEY:}
+    # 토스페이먼츠 계좌인증(#241). 가상계좌 환불 계좌의 예금주를 미리 확인한다. 결제와 따로 신청한 뒤 켠다.
+    # 꺼 두면 예금주 확인 없이 환불을 요청하고, 계좌번호와 예금주가 다르면 토스가 취소를 거절한다.
+    bank-account-verification-enabled: ${TOSS_BANK_ACCOUNT_VERIFICATION_ENABLED:false}
 
 upload:
   # local stores files on disk; s3 uses the bucket/CDN settings below.
@@ -211,6 +218,25 @@ app:
   auth:
     # true면 회원가입에 이메일 인증 토큰이 필요하다. 프론트가 인증 화면을 붙이고 메일 서버(MAIL_HOST)를 설정한 뒤 켠다.
     signup-email-verification-required: ${SIGNUP_EMAIL_VERIFICATION_REQUIRED:false}
+  social:
+    # 카카오·구글 로그인(#225). 키가 없는 제공자는 503(SOCIAL_LOGIN_NOT_CONFIGURED)으로 알리고, 나머지 기능은 그대로 동작한다.
+    # 비밀 값(Client Secret, Admin 키)은 서버 환경변수·시크릿으로만 넣고 커밋하는 파일에는 넣지 않는다.
+    # 웹 로그인 요청의 redirectUri로 받을 주소(쉼표로 구분). 프론트가 카카오·구글 콘솔에 등록한 콜백 주소와 같아야 한다.
+    redirect-uris: ${SOCIAL_REDIRECT_URIS:}
+    google:
+      # 웹 OAuth 클라이언트(구글 클라우드 콘솔)
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
+      # 앱(Android·iOS) OAuth 클라이언트 ID(쉼표로 구분). 앱이 보낸 ID 토큰의 대상(aud)으로 받는다.
+      app-client-ids: ${GOOGLE_APP_CLIENT_IDS:}
+    kakao:
+      # REST API 키(웹 로그인의 client_id). 콘솔에서 Client Secret을 켰으면 그 값도 넣는다.
+      rest-api-key: ${KAKAO_REST_API_KEY:}
+      client-secret: ${KAKAO_CLIENT_SECRET:}
+      # 앱 ID(숫자). 앱이 보낸 액세스 토큰이 이 앱에서 받은 것인지 확인한다. 없으면 앱 카카오 로그인을 쓸 수 없다.
+      app-id: ${KAKAO_APP_ID:}
+      # Admin 키. 탈퇴·연결 해제 때 카카오 연결 끊기를 부른다(카카오 정책). 없으면 부르지 않는다.
+      admin-key: ${KAKAO_ADMIN_KEY:}
   captcha:
     # 인증번호를 여러 번 틀린 요청에 로봇 확인(Cloudflare Turnstile)을 요구한다.
     # 프론트가 Turnstile 위젯(사이트 키)을 붙이고 서버에 비밀 키를 넣은 뒤 켠다. 꺼 두면 틀린 횟수 차단(security.verification-lock)만 동작한다.
@@ -255,3 +281,5 @@ app:
       # 템플릿 변수: #{문의번호}, #{접수일}(예: 2026-11-09), #{답변}. 사용자가 쓴 문의 제목은 넣지 않는다(#165).
       # 대행사가 정해지기 전에는 알림을 보내지 않고 SKIPPED로 기록한다.
       inquiry-answer-template: ${ALIMTALK_INQUIRY_ANSWER_TEMPLATE:INQUIRY_ANSWER}
+      # 이메일 찾기 알림톡 템플릿 코드(#234). 템플릿 변수: #{이름}, #{이메일}(가입한 이메일, 여러 개면 쉼표로 구분)
+      find-email-template: ${ALIMTALK_FIND_EMAIL_TEMPLATE:FIND_EMAIL}

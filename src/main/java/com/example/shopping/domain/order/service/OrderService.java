@@ -13,12 +13,18 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.shopping.domain.benefit.service.OrderBenefitService;
+import com.example.shopping.domain.benefit.service.OrderBenefitService.Benefits;
 import com.example.shopping.domain.cart.entity.CartItemStatus;
+import com.example.shopping.domain.history.entity.StatusHistoryTarget;
+import com.example.shopping.domain.history.service.StatusHistoryService;
 import com.example.shopping.domain.member.entity.MemberStatus;
 import com.example.shopping.domain.member.repository.MemberRepository;
 import com.example.shopping.domain.order.dto.request.OrderCreateRequest;
+import com.example.shopping.domain.order.dto.request.OrderPreviewRequest;
 import com.example.shopping.domain.order.dto.response.OrderCreateResponse;
 import com.example.shopping.domain.order.dto.response.OrderDetailResponse;
+import com.example.shopping.domain.order.dto.response.OrderPreviewResponse;
 import com.example.shopping.domain.order.dto.response.OrderSummaryResponse;
 import com.example.shopping.domain.order.entity.Order;
 import com.example.shopping.domain.order.entity.OrderItem;
@@ -51,6 +57,8 @@ public class OrderService {
 	private final MemberRepository memberRepository;
 	private final OrderTxService orderTxService;
 	private final ShippingPolicyService shippingPolicyService;
+	private final StatusHistoryService statusHistoryService;
+	private final OrderBenefitService orderBenefitService;
 	private final SecureRandom secureRandom = new SecureRandom();
 
 	/**
@@ -86,10 +94,8 @@ public class OrderService {
 		}
 		// 상품 합계에 지금의 배송비 정책을 적용하고 주문 시점의 금액을 저장한다.
 		order.finalizeAmounts(shippingPolicyService.current());
-		if (order.getItemAmount() <= 0 || order.getTotalAmount() <= 0) {
-			// 결제할 수 없는 주문이 재고만 잡아 두지 않도록 만들지 않는다.
-			throw new BusinessException(ErrorCode.ORDER_AMOUNT_INVALID);
-		}
+		LocalDateTime now = LocalDateTime.now();
+		Benefits benefits = applyBenefits(order, memberId, request.memberCouponId(), request.points(), now);
 
 		// 재고를 먼저 잡아 두고(예약) 결제를 받는다. 결제하지 않으면 만료 작업이 되돌린다.
 		for (OrderItem item : order.getItems()) {
@@ -97,7 +103,45 @@ public class OrderService {
 				throw new BusinessException(ErrorCode.OUT_OF_STOCK);
 			}
 		}
-		return OrderCreateResponse.from(orderRepository.save(order));
+		Order saved = orderRepository.save(order);
+		// 쿠폰·적립금은 주문 ID가 생긴 뒤 쓴다. 그사이 다른 주문이 먼저 썼으면 예외로 이 주문 전체(재고 차감 포함)를 되돌린다.
+		orderBenefitService.consume(memberId, saved.getId(), benefits, now);
+		statusHistoryService.record(StatusHistoryTarget.ORDER, saved.getId(), saved.getStatus(), "주문 접수");
+		return OrderCreateResponse.from(saved);
+	}
+
+	/**
+	 * 주문서 금액 미리 계산(#256). 주문과 같은 확인·계산을 저장하지 않는 주문으로 하고, 재고·쿠폰·적립금은 잡지 않는다.
+	 */
+	@Transactional(readOnly = true)
+	public OrderPreviewResponse preview(Long memberId, OrderPreviewRequest request) {
+		Order order = Order.create(memberId, null, null, null, null);
+		for (OrderCreateRequest.Item line : sortedLines(request.items())) {
+			ProductSku sku = findOrderable(line.skuId(), line.quantity());
+			order.addItem(sku.getId(), sku.getProduct().getName(), sku.getOptionName(), sku.getPrice(),
+					line.quantity());
+		}
+		order.finalizeAmounts(shippingPolicyService.current(), request.zipCode());
+		applyBenefits(order, memberId, request.memberCouponId(), request.points(), LocalDateTime.now());
+		return OrderPreviewResponse.of(order, orderBenefitService.balanceOf(memberId),
+				OrderBenefitService.MIN_PAYMENT_AMOUNT);
+	}
+
+	/**
+	 * 금액을 확정한 주문에 쿠폰 할인과 적립금을 반영한다. 결제할 수 없는 주문(상품 금액 0)이 재고만 잡아 두지 않도록 거절하고,
+	 * 쿠폰·적립금을 쓴 결제 금액이 PG 최소 금액보다 적으면 거절한다.
+	 */
+	private Benefits applyBenefits(Order order, Long memberId, Long memberCouponId, long points,
+			LocalDateTime now) {
+		if (order.getItemAmount() <= 0 || order.getTotalAmount() <= 0) {
+			throw new BusinessException(ErrorCode.ORDER_AMOUNT_INVALID);
+		}
+		Benefits benefits = orderBenefitService.quote(memberId, memberCouponId, points, order.getItemAmount(), now);
+		order.applyBenefits(benefits.memberCouponId(), benefits.discount(), benefits.points());
+		if (benefits.any() && order.getTotalAmount() < OrderBenefitService.MIN_PAYMENT_AMOUNT) {
+			throw new BusinessException(ErrorCode.ORDER_PAYMENT_AMOUNT_TOO_SMALL);
+		}
+		return benefits;
 	}
 
 	@Transactional(readOnly = true)

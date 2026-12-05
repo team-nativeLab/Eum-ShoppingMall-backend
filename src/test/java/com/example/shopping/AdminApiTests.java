@@ -80,53 +80,61 @@ class AdminApiTests {
 
 	@Test
 	@WithAnonymousUser
-	void 관리자_로그인은_관리자_계정에만_토큰을_준다() throws Exception {
+	void 웹_로그인은_관리자_계정에_관리자_권한과_관리자_세션을_준다() throws Exception {
 		long adminId = insertMember("admin@example.com", "관리자", "ADMIN");
 		insertMember("member@example.com", "홍길동", "USER");
 
-		String body = adminLogin("admin@example.com", PASSWORD)
+		// 관리자는 role로 관리자 화면에 보내고, Refresh 토큰은 관리자 쿠키로만 준다(#252).
+		var adminResponse = adminLogin("admin@example.com", PASSWORD)
 				.andExpect(status().isOk())
-				.andReturn().getResponse().getContentAsString();
-		String token = JsonPath.read(body, "$.data.accessToken");
+				.andExpect(jsonPath("$.data.role").value("ADMIN"))
+				.andExpect(jsonPath("$.data.mfaRequired").value(false))
+				.andReturn().getResponse();
+		assertThat(adminResponse.getHeader(HttpHeaders.SET_COOKIE)).startsWith("admin_refresh_token=");
+		String token = JsonPath.read(adminResponse.getContentAsString(), "$.data.accessToken");
 		mockMvc.perform(get("/api/v1/admin/categories").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isOk());
 
-		// 일반 회원은 비밀번호가 맞아도 없는 계정과 똑같이 거절한다.
-		adminLogin("member@example.com", PASSWORD)
-				.andExpect(status().isUnauthorized())
-				.andExpect(jsonPath("$.code").value("LOGIN_FAILED"));
+		// 일반 회원은 회원 세션을 받고 관리자 API에 들어오지 못한다.
+		String memberBody = adminLogin("member@example.com", PASSWORD)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.role").value("USER"))
+				.andExpect(header().string(HttpHeaders.SET_COOKIE, org.hamcrest.Matchers.startsWith("refresh_token=")))
+				.andReturn().getResponse().getContentAsString();
+		mockMvc.perform(get("/api/v1/admin/categories")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + JsonPath.read(memberBody, "$.data.accessToken")))
+				.andExpect(status().isForbidden());
 		adminLogin("admin@example.com", "wrong-pass-1234")
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("LOGIN_FAILED"));
 
-		// 성공·실패를 감사 로그에 남긴다. 실패는 누가 했는지 모르므로 입력한 이메일만 남기고, 비밀번호는 남기지 않는다.
+		// 관리자 계정의 성공·실패만 감사 로그에 남긴다. 실패는 입력한 이메일만 남기고, 비밀번호는 남기지 않는다.
 		var logins = jdbcTemplate.queryForList("""
 				select actor_member_id, response_status, details from admin_audit_log
 				where action = 'LOGIN' order by id
 				""");
-		assertThat(logins).extracting(row -> row.get("RESPONSE_STATUS")).containsExactly(200, 401, 401);
+		assertThat(logins).extracting(row -> row.get("RESPONSE_STATUS")).containsExactly(200, 401);
 		assertThat(logins.get(0).get("ACTOR_MEMBER_ID")).isEqualTo(adminId);
 		assertThat(logins.get(1).get("ACTOR_MEMBER_ID")).isNull();
-		assertThat((String) logins.get(1).get("DETAILS")).contains("member@example.com");
-		assertThat((String) logins.get(2).get("DETAILS")).contains("admin@example.com");
+		assertThat((String) logins.get(1).get("DETAILS")).contains("admin@example.com");
 		assertThat(logins).allSatisfy(row -> assertThat(String.valueOf(row.get("DETAILS")))
 				.doesNotContain(PASSWORD, "wrong-pass-1234"));
 	}
 
 	@Test
 	@WithAnonymousUser
-	void 관리자_계정은_회원_로그인으로_들어올_수_없고_그_시도는_감사_로그에_남긴다() throws Exception {
+	void 관리자_계정은_앱_로그인으로_들어올_수_없고_그_시도는_감사_로그에_남긴다() throws Exception {
 		insertMember("admin@example.com", "관리자", "ADMIN");
 		insertMember("super@example.com", "최고관리자", "SUPER_ADMIN");
 
-		// 비밀번호가 맞아도 틀린 것과 똑같이 응답하고 쿠키도 주지 않는다(#163).
+		// 관리자는 웹 로그인만 쓴다(#252). 앱 로그인은 비밀번호가 맞아도 틀린 것과 똑같이 응답한다(#163).
 		for (String email : List.of("admin@example.com", "super@example.com")) {
-			postJson("/api/v1/auth/login", credentials(email, PASSWORD))
+			postJson("/api/v1/app/auth/login", credentials(email, PASSWORD))
 					.andExpect(status().isUnauthorized())
 					.andExpect(jsonPath("$.code").value("LOGIN_FAILED"))
 					.andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
 		}
-		postJson("/api/v1/auth/login", credentials("admin@example.com", "wrong-pass-1234"))
+		postJson("/api/v1/app/auth/login", credentials("admin@example.com", "wrong-pass-1234"))
 				.andExpect(status().isUnauthorized());
 
 		var attempts = jdbcTemplate.queryForList("""
@@ -136,7 +144,7 @@ class AdminApiTests {
 		assertThat(attempts).hasSize(3).allSatisfy(row -> {
 			assertThat(row.get("ACTOR_MEMBER_ID")).isNull();
 			assertThat(row.get("RESPONSE_STATUS")).isEqualTo(401);
-			assertThat(row.get("SUMMARY")).isEqualTo("관리자 계정 회원 로그인 시도(거절)");
+			assertThat(row.get("SUMMARY")).isEqualTo("관리자 계정 앱 로그인 시도(거절)");
 		});
 		assertThat((String) attempts.get(1).get("DETAILS")).contains("super@example.com");
 
@@ -1027,9 +1035,10 @@ class AdminApiTests {
 				.andExpect(jsonPath("$.data.contactEmail").value("guest@example.com"))
 				.andExpect(jsonPath("$.data.content").value("언제 오나요?"));
 
+		// 빈 답변은 답변을 지운다는 뜻이다(#223). 답변 전이면 그대로 접수 상태다.
 		patchJson("/api/v1/admin/inquiries/" + inquiryId, """
 				{"answer":""}
-				""").andExpect(status().isBadRequest());
+				""").andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("RECEIVED"));
 		patchJson("/api/v1/admin/inquiries/" + inquiryId, """
 				{"answer":"내일 도착 예정입니다."}
 				""")
@@ -1243,13 +1252,32 @@ class AdminApiTests {
 	}
 
 	private ResultActions adminLogin(String email, String password) throws Exception {
-		return postJson("/api/v1/admin/auth/login", credentials(email, password));
+		return postJson("/api/v1/auth/login", credentials(email, password));
 	}
 
 	private static String credentials(String email, String password) {
 		return """
 				{"email":"%s","password":"%s"}
 				""".formatted(email, password);
+	}
+
+	@Test
+	void 관리자_화면은_새로_고친_뒤_관리자_정보를_복원한다() throws Exception {
+		long adminId = insertMember("restore-admin@example.com", "복원관리자", "ADMIN");
+		long memberId = insertMember("restore-member@example.com", "복원회원", "USER");
+
+		mockMvc.perform(get("/api/v1/admin/me").with(admin(adminId)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.id").value(adminId))
+				.andExpect(jsonPath("$.data.email").value("restore-admin@example.com"))
+				.andExpect(jsonPath("$.data.role").value("ADMIN"))
+				.andExpect(jsonPath("$.data.status").value("ACTIVE"));
+		// 회원 토큰은 관리자 API에 들어오지 못하고, 관리자 토큰이라도 그 사이 회원으로 바뀌었으면 막는다.
+		mockMvc.perform(get("/api/v1/admin/me").with(jwt().jwt(token -> token.subject(String.valueOf(memberId)))
+				.authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(get("/api/v1/admin/me").with(admin(memberId)))
+				.andExpect(status().isForbidden());
 	}
 
 	private long insertMember(String email, String name, String role) {

@@ -34,6 +34,12 @@ public enum OrderStatus {
 	public static final Set<OrderStatus> IN_PROGRESS = EnumSet.of(PENDING, PAYMENT_PROCESSING, WAITING_DEPOSIT,
 			PAID, PREPARING, SHIPPED, CANCEL_REQUESTED);
 
+	/** 고객이 직접 취소할 수 있는 상태(결제 완료, 상품 준비중). 결제 전·입금 대기 주문은 기한이 지나면 만료된다(#231). */
+	public static final Set<OrderStatus> CUSTOMER_CANCELLABLE = EnumSet.of(PAID, PREPARING);
+
+	/** 관리자가 취소할 수 있는 상태. 결제 전·입금 대기 주문도 취소한다(#231). */
+	public static final Set<OrderStatus> ADMIN_CANCELLABLE = EnumSet.of(PENDING, WAITING_DEPOSIT, PAID, PREPARING);
+
 	public boolean canTransitTo(OrderStatus next) {
 		return ALLOWED.getOrDefault(this, Set.of()).contains(next);
 	}

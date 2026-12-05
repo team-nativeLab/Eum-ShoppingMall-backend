@@ -29,6 +29,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
+/** 공지사항·FAQ 조회(누구나), 1:1 문의 접수(비회원 가능)와 내 문의 내역 */
 @Tag(name = "고객센터")
 @RestController
 @RequestMapping("/api/v1")
@@ -37,13 +38,17 @@ public class SupportController {
 
 	private final SupportService supportService;
 
-	/** WEB-022 공지 목록 */
+	/** WEB-022 공지 목록. 예약 게시 시각 전의 공지는 나오지 않는다(#231). */
 	@GetMapping("/notices")
 	public ApiResponse<PageResponse<NoticeResponse>> notices(@PageableDefault(size = 20) Pageable pageable) {
 		return ApiResponse.ok(supportService.getNotices(pageable));
 	}
 
-	/** WEB-022 공지 상세 */
+	/**
+	 * WEB-022 공지 상세. 예약 게시 시각 전이면 404(NOTICE_NOT_FOUND)
+	 *
+	 * @param noticeId 공지 ID
+	 */
 	@GetMapping("/notices/{noticeId}")
 	public ApiResponse<NoticeResponse> notice(@PathVariable Long noticeId) {
 		return ApiResponse.ok(supportService.getNotice(noticeId));
@@ -68,5 +73,15 @@ public class SupportController {
 	public ApiResponse<PageResponse<InquiryResponse>> myInquiries(@AuthenticationPrincipal Jwt jwt,
 			@PageableDefault(size = 20, sort = "id", direction = Sort.Direction.DESC) Pageable pageable) {
 		return ApiResponse.ok(supportService.getMyInquiries(CurrentMember.id(jwt), pageable));
+	}
+
+	/**
+	 * 내 1:1 문의 하나와 답변(#234). 남의 문의나 비회원으로 접수한 문의는 404(INQUIRY_NOT_FOUND)
+	 *
+	 * @param inquiryId 1:1 문의 ID
+	 */
+	@GetMapping("/support/inquiries/{inquiryId}")
+	public ApiResponse<InquiryResponse> myInquiry(@AuthenticationPrincipal Jwt jwt, @PathVariable Long inquiryId) {
+		return ApiResponse.ok(supportService.getMyInquiry(CurrentMember.id(jwt), inquiryId));
 	}
 }

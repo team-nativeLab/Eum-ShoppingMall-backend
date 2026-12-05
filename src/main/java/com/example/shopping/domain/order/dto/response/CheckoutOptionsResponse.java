@@ -9,7 +9,7 @@ import com.example.shopping.domain.order.entity.ShippingPolicy;
  *
  * @param shippingFee           기본 배송비
  * @param freeShippingThreshold 주문 상품 금액이 이 값 이상이면 무료배송. null이면 무료배송 없음
- * @param freeShippingScope     무료배송 기준을 적용하는 범위. 서버는 한 주문의 상품 금액 합계로 판단한다(cart).
+ * @param freeShippingScope     무료배송 기준 금액. all(쿠폰·적립금을 빼기 전 한 주문의 상품 금액 합계, #256). 서버는 늘 all이다
  * @param baseFeeMode           배송비 부담. 서버는 배송비를 고객에게 받는다(customer).
  * @param deliveryRequests      배송 요청 문구. 주문할 때 고른 문구(또는 직접 쓴 글)를 배송 요청 사항(deliveryRequest)으로 보낸다.
  * @param shippingMethods       배송 방법
@@ -36,14 +36,27 @@ public record CheckoutOptionsResponse(long shippingFee, Long freeShippingThresho
 			new Option("virtualAccount", "가상계좌"),
 			new Option("mobile", "휴대폰 결제"));
 
+	/**
+	 * 주문서 선택지 하나
+	 *
+	 * @param id    선택지 ID(예: call, creditCard)
+	 * @param label 화면에 보여 줄 이름
+	 */
 	public record Option(String id, String label) {
 	}
 
+	/**
+	 * 배송 방법
+	 *
+	 * @param id          배송 방법 ID(예: standard)
+	 * @param label       이름(예: 일반 배송)
+	 * @param description 안내(예: 결제 후 영업일 기준 2~3일)
+	 */
 	public record ShippingMethod(String id, String label, String description) {
 	}
 
 	public static CheckoutOptionsResponse of(ShippingPolicy policy) {
-		return new CheckoutOptionsResponse(policy.getShippingFee(), policy.getFreeShippingThreshold(), "cart",
+		return new CheckoutOptionsResponse(policy.getShippingFee(), policy.getFreeShippingThreshold(), "all",
 				"customer", DELIVERY_REQUESTS, SHIPPING_METHODS, PAYMENT_METHODS);
 	}
 }

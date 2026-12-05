@@ -15,6 +15,8 @@ import com.example.shopping.domain.cart.dto.request.CartItemAddRequest;
 import com.example.shopping.domain.cart.dto.request.CartItemUpdateRequest;
 import com.example.shopping.domain.cart.dto.response.CartResponse;
 import com.example.shopping.domain.cart.service.CartService;
+import com.example.shopping.global.exception.ApiErrorCodes;
+import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.ApiResponse;
 import com.example.shopping.global.security.CurrentMember;
 
@@ -39,20 +41,31 @@ public class CartController {
 
 	/** 장바구니에 옵션을 담는다. 이미 담긴 옵션이면 수량을 더한다. 바뀐 장바구니 전체를 돌려준다. */
 	@PostMapping("/items")
+	@ApiErrorCodes({ ErrorCode.PRODUCT_NOT_FOUND, ErrorCode.CART_LIMIT_EXCEEDED, ErrorCode.OUT_OF_STOCK })
 	public ApiResponse<CartResponse> addItem(@AuthenticationPrincipal Jwt jwt,
 			@Valid @RequestBody CartItemAddRequest request) {
 		return ApiResponse.ok(cartService.addItem(CurrentMember.id(jwt), request));
 	}
 
-	/** WEB-012 수량·선택 여부 변경 */
+	/**
+	 * WEB-012 수량·선택 여부 변경
+	 *
+	 * @param skuId 장바구니에 담은 옵션(SKU) ID
+	 */
 	@PatchMapping("/items/{skuId}")
+	@ApiErrorCodes({ ErrorCode.CART_ITEM_NOT_FOUND, ErrorCode.OUT_OF_STOCK })
 	public ApiResponse<CartResponse> updateItem(@AuthenticationPrincipal Jwt jwt, @PathVariable Long skuId,
 			@Valid @RequestBody CartItemUpdateRequest request) {
 		return ApiResponse.ok(cartService.updateItem(CurrentMember.id(jwt), skuId, request));
 	}
 
-	/** 장바구니에서 옵션을 뺀다. 바뀐 장바구니 전체를 돌려준다. */
+	/**
+	 * 장바구니에서 옵션을 뺀다. 바뀐 장바구니 전체를 돌려준다.
+	 *
+	 * @param skuId 장바구니에 담은 옵션(SKU) ID
+	 */
 	@DeleteMapping("/items/{skuId}")
+	@ApiErrorCodes(ErrorCode.CART_ITEM_NOT_FOUND)
 	public ApiResponse<CartResponse> removeItem(@AuthenticationPrincipal Jwt jwt, @PathVariable Long skuId) {
 		return ApiResponse.ok(cartService.removeItem(CurrentMember.id(jwt), skuId));
 	}

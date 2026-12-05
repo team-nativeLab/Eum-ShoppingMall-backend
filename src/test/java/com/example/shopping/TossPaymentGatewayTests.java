@@ -21,6 +21,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
@@ -28,6 +29,7 @@ import com.example.shopping.domain.payment.gateway.PgPayment;
 import com.example.shopping.domain.payment.gateway.PgPayment.PgStatus;
 import com.example.shopping.domain.payment.gateway.PgRejectedException;
 import com.example.shopping.domain.payment.gateway.PgUnavailableException;
+import com.example.shopping.domain.payment.gateway.RefundAccount;
 import com.example.shopping.domain.payment.gateway.TossPaymentGateway;
 import com.example.shopping.domain.payment.gateway.TossProperties;
 
@@ -167,6 +169,62 @@ class TossPaymentGatewayTests {
 
 		assertThat(payment.status()).isEqualTo(PgStatus.CANCELED);
 		assertThat(payment.balanceAmount()).isZero();
+		server.verify();
+	}
+
+	@Test
+	void 입금을_마친_가상계좌_취소는_환불_계좌를_함께_보낸다() {
+		server.expect(requestTo(BASE_URL + "/v1/payments/pay-key/cancel"))
+				.andExpect(method(HttpMethod.POST))
+				.andExpect(header("Idempotency-Key", "cancel-ORDER-2"))
+				.andExpect(content().json("""
+						{"cancelReason":"고객 주문 취소",
+						 "refundReceiveAccount":{"bank":"20","accountNumber":"1002123456789","holderName":"홍길동"}}
+						"""))
+				.andRespond(withSuccess("""
+						{"paymentKey":"pay-key","orderId":"ORDER-2","status":"CANCELED","totalAmount":30000,
+						 "balanceAmount":0,"method":"가상계좌"}
+						""", MediaType.APPLICATION_JSON));
+
+		PgPayment payment = gateway.cancel("pay-key", "고객 주문 취소", "cancel-ORDER-2",
+				new RefundAccount("20", "1002123456789", "홍길동"));
+
+		assertThat(payment.status()).isEqualTo(PgStatus.CANCELED);
+		server.verify();
+	}
+
+	@Test
+	void 반품_부분_환불은_취소_금액을_보내고_환불_계좌는_있을_때만_보낸다() {
+		server.expect(requestTo(BASE_URL + "/v1/payments/pay-key/cancel"))
+				.andExpect(method(HttpMethod.POST))
+				.andExpect(header("Idempotency-Key", "claim-refund-1"))
+				.andExpect(content().json("""
+						{"cancelReason":"반품 환불","cancelAmount":12000}
+						""", JsonCompareMode.STRICT))
+				.andRespond(withSuccess("""
+						{"paymentKey":"pay-key","orderId":"ORDER-3","status":"PARTIAL_CANCELED","totalAmount":30000,
+						 "balanceAmount":18000,"method":"카드"}
+						""", MediaType.APPLICATION_JSON));
+		server.expect(requestTo(BASE_URL + "/v1/payments/pay-key/cancel"))
+				.andExpect(method(HttpMethod.POST))
+				.andExpect(header("Idempotency-Key", "claim-refund-2"))
+				.andExpect(content().json("""
+						{"cancelReason":"반품 환불","cancelAmount":5000,
+						 "refundReceiveAccount":{"bank":"20","accountNumber":"1002123456789","holderName":"홍길동"}}
+						""", JsonCompareMode.STRICT))
+				.andRespond(withSuccess("""
+						{"paymentKey":"pay-key","orderId":"ORDER-3","status":"PARTIAL_CANCELED","totalAmount":30000,
+						 "balanceAmount":13000,"method":"가상계좌"}
+						""", MediaType.APPLICATION_JSON));
+
+		PgPayment card = gateway.cancelPartial("pay-key", "반품 환불", "claim-refund-1", 12000, null);
+		PgPayment virtualAccount = gateway.cancelPartial("pay-key", "반품 환불", "claim-refund-2", 5000,
+				new RefundAccount("20", "1002123456789", "홍길동"));
+
+		// 부분 취소 상태(PARTIAL_CANCELED)는 따로 두지 않고 남은 금액(balanceAmount)으로 본다.
+		assertThat(card.status()).isEqualTo(PgStatus.OTHER);
+		assertThat(card.balanceAmount()).isEqualTo(18000);
+		assertThat(virtualAccount.balanceAmount()).isEqualTo(13000);
 		server.verify();
 	}
 

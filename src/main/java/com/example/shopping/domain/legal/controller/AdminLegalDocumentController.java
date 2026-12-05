@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.example.shopping.domain.legal.dto.request.LegalDocumentRequest;
 import com.example.shopping.domain.legal.dto.response.LegalDocumentResponse;
 import com.example.shopping.domain.legal.service.AdminLegalDocumentService;
+import com.example.shopping.global.exception.ApiErrorCodes;
+import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.ApiResponse;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -33,14 +35,23 @@ public class AdminLegalDocumentController {
 		return ApiResponse.ok(adminLegalDocumentService.latest());
 	}
 
-	/** 한 종류의 모든 버전(공개하지 않은 버전 포함) */
+	/**
+	 * 한 종류의 모든 버전(공개하지 않은 버전 포함)
+	 *
+	 * @param type 문서 종류(terms, privacy, guide, shipping)
+	 */
 	@GetMapping("/{type}/versions")
 	public ApiResponse<List<LegalDocumentResponse.Admin>> versions(@PathVariable String type) {
 		return ApiResponse.ok(adminLegalDocumentService.versions(type));
 	}
 
-	/** 같은 버전이 있으면 고치고, 없으면 새 버전으로 만든다. 시행 중이거나 지난 공개 버전은 409(LEGAL_DOCUMENT_LOCKED) */
+	/**
+	 * 같은 버전이 있으면 고치고, 없으면 새 버전으로 만든다. 시행 중이거나 지난 공개 버전은 409(LEGAL_DOCUMENT_LOCKED)
+	 *
+	 * @param type 문서 종류(terms, privacy, guide, shipping)
+	 */
 	@PutMapping("/{type}")
+	@ApiErrorCodes({ ErrorCode.LEGAL_DOCUMENT_NOT_FOUND, ErrorCode.LEGAL_DOCUMENT_LOCKED, ErrorCode.CONCURRENT_UPDATE })
 	public ApiResponse<LegalDocumentResponse.Admin> save(@PathVariable String type,
 			@Valid @RequestBody LegalDocumentRequest request) {
 		return ApiResponse.ok(adminLegalDocumentService.save(type, request));

@@ -86,6 +86,38 @@ class PersonalDataRetentionTests {
 	}
 
 	@Test
+	void 기간이_지난_끝난_취소_반품_교환_신청은_회수지와_설명을_지우고_사유와_금액은_남긴다() {
+		long memberId = insertMember();
+		LocalDateTime sixYearsAgo = LocalDateTime.now().minusYears(6);
+		long orderId = insertOrder("ORD-OLD-CLAIM", memberId, "DELIVERED", sixYearsAgo);
+		long oldCompleted = insertClaim(orderId, memberId, "COMPLETED", sixYearsAgo);
+		long oldRejected = insertClaim(orderId, memberId, "REJECTED", sixYearsAgo);
+		long oldRequested = insertClaim(orderId, memberId, "REQUESTED", sixYearsAgo);
+		long recentCompleted = insertClaim(orderId, memberId, "COMPLETED", LocalDateTime.now().minusYears(4));
+		double before = purgedCount("order_claim");
+
+		cleaner.purgeExpiredPersonalData();
+
+		for (long id : new long[] { oldCompleted, oldRejected }) {
+			Map<String, Object> row = jdbcTemplate.queryForMap("select * from order_claim where id = ?", id);
+			assertThat(row.get("RETURN_RECIPIENT")).isNull();
+			assertThat(row.get("RETURN_RECIPIENT_PHONE")).isNull();
+			assertThat(row.get("RETURN_ZIP_CODE")).isNull();
+			assertThat(row.get("RETURN_ADDRESS")).isNull();
+			assertThat(row.get("RETURN_ADDRESS_DETAIL")).isNull();
+			assertThat(row.get("DESCRIPTION")).isEqualTo(PURGED);
+			assertThat(row.get("ADMIN_MEMO")).isEqualTo("");
+			assertThat(row.get("PERSONAL_DATA_PURGED_AT")).isNotNull();
+			assertThat(row.get("REASON")).isEqualTo("단순 변심");
+			assertThat(row.get("REFUND_AMOUNT")).isEqualTo(7000L);
+		}
+		// 처리 중인 신청과 기간이 남은 신청은 그대로 둔다.
+		assertThat(returnRecipientOf(oldRequested)).isEqualTo("홍길동");
+		assertThat(returnRecipientOf(recentCompleted)).isEqualTo("홍길동");
+		assertThat(purgedCount("order_claim") - before).isEqualTo(2);
+	}
+
+	@Test
 	void 기간이_지난_답변한_문의와_완료한_견적은_개인정보를_지우고_동의_기록은_남긴다() {
 		LocalDateTime fourYearsAgo = LocalDateTime.now().minusYears(4);
 		long oldAnswered = insertInquiry("ANSWERED", fourYearsAgo);
@@ -174,6 +206,22 @@ class PersonalDataRetentionTests {
 				        '서울시 강남구', '101호', '문 앞', ?, 0, ?, ?)
 				""", orderNo, memberId, status, updatedAt, updatedAt, updatedAt);
 		return jdbcTemplate.queryForObject("select id from orders where order_no = ?", Long.class, orderNo);
+	}
+
+	private long insertClaim(long orderId, long memberId, String status, LocalDateTime updatedAt) {
+		jdbcTemplate.update("""
+				insert into order_claim (order_id, order_no, member_id, type, status, reason, description, return_method,
+				                         return_recipient, return_recipient_phone, return_zip_code, return_address,
+				                         return_address_detail, admin_memo, refund_amount, created_at, updated_at)
+				values (?, 'ORD-OLD-CLAIM', ?, 'RETURN', ?, '단순 변심', '홍길동입니다. 010-1234-5678로 연락 주세요.',
+				        'PICKUP', '홍길동', '01012345678', '06236', '서울시 강남구', '101호', '회수 기사 메모', 7000, ?, ?)
+				""", orderId, memberId, status, updatedAt, updatedAt);
+		return jdbcTemplate.queryForObject("select max(id) from order_claim", Long.class);
+	}
+
+	private String returnRecipientOf(long claimId) {
+		return jdbcTemplate.queryForObject("select return_recipient from order_claim where id = ?", String.class,
+				claimId);
 	}
 
 	private Map<String, Object> order(long id) {

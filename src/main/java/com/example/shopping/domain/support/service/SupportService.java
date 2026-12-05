@@ -1,5 +1,6 @@
 package com.example.shopping.domain.support.service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
@@ -11,6 +12,8 @@ import org.springframework.util.StringUtils;
 
 import com.example.shopping.domain.consent.service.ConsentService;
 import com.example.shopping.domain.consent.service.ConsentService.PrivacyConsent;
+import com.example.shopping.domain.history.entity.StatusHistoryTarget;
+import com.example.shopping.domain.history.service.StatusHistoryService;
 import com.example.shopping.domain.support.dto.response.FaqResponse;
 import com.example.shopping.domain.support.dto.request.InquiryCreateRequest;
 import com.example.shopping.domain.support.dto.response.InquiryResponse;
@@ -36,22 +39,23 @@ public class SupportService {
 	private final FaqRepository faqRepository;
 	private final InquiryRepository inquiryRepository;
 	private final ConsentService consentService;
+	private final StatusHistoryService statusHistoryService;
 
 	public PageResponse<NoticeResponse> getNotices(Pageable pageable) {
-		// 공지는 항상 고정 공지 먼저, 최신순으로 내려주므로 다른 정렬 기준은 받지 않는다.
+		// 공지는 항상 고정 공지 먼저, 최신순으로 내려주므로 다른 정렬 기준은 받지 않는다. 예약 시각 전의 공지는 뺀다(#231).
 		SortValidator.requireAllowed(pageable, Set.of());
 		return PageResponse.from(
-				noticeRepository.findByVisibleTrueOrderByPinnedDescCreatedAtDesc(pageable).map(NoticeResponse::summary));
+				noticeRepository.findPublished(LocalDateTime.now(), pageable).map(NoticeResponse::summary));
 	}
 
 	public NoticeResponse getNotice(Long noticeId) {
-		return noticeRepository.findByIdAndVisibleTrue(noticeId)
+		return noticeRepository.findPublishedById(noticeId, LocalDateTime.now())
 				.map(NoticeResponse::detail)
 				.orElseThrow(() -> new BusinessException(ErrorCode.NOTICE_NOT_FOUND));
 	}
 
 	public List<FaqResponse> getFaqs() {
-		return faqRepository.findAllByOrderBySortOrderAsc().stream()
+		return faqRepository.findByVisibleTrueOrderBySortOrderAscIdAsc().stream()
 				.map(FaqResponse::from)
 				.toList();
 	}
@@ -71,10 +75,20 @@ public class SupportService {
 		if (consent != null) {
 			inquiry.recordPrivacyConsent(consent.agreedAt(), consent.policyVersion());
 		}
-		return InquiryResponse.from(inquiryRepository.save(inquiry));
+		Inquiry saved = inquiryRepository.save(inquiry);
+		statusHistoryService.record(StatusHistoryTarget.INQUIRY, saved.getId(), saved.getStatus(), "문의 접수");
+		return InquiryResponse.from(saved);
 	}
 
 	/** 본인이 로그인 상태로 접수한 문의만 조회된다. */
+	/** 내 1:1 문의 하나(#234). 남의 문의나 비회원으로 접수한 문의는 404 */
+	public InquiryResponse getMyInquiry(Long memberId, Long inquiryId) {
+		return inquiryRepository.findById(inquiryId)
+				.filter(inquiry -> memberId.equals(inquiry.getMemberId()))
+				.map(InquiryResponse::from)
+				.orElseThrow(() -> new BusinessException(ErrorCode.INQUIRY_NOT_FOUND));
+	}
+
 	public PageResponse<InquiryResponse> getMyInquiries(Long memberId, Pageable pageable) {
 		SortValidator.requireAllowed(pageable, Set.of("id", "createdAt"));
 		return PageResponse.from(inquiryRepository.findByMemberId(memberId, pageable).map(InquiryResponse::from));

@@ -83,6 +83,19 @@ public class ProductReview extends BaseTimeEntity {
 		return review;
 	}
 
+	/** 작성자가 고친다(#234). null인 항목은 그대로 둔다. */
+	public void edit(Integer rating, String content) {
+		if (rating != null) {
+			if (rating < MIN_RATING || rating > MAX_RATING) {
+				throw new IllegalArgumentException("별점은 1~5여야 합니다.");
+			}
+			this.rating = rating;
+		}
+		if (content != null) {
+			this.content = content;
+		}
+	}
+
 	/** @return 보이는 상태가 바뀌었는지 */
 	public boolean changeVisible(boolean visible) {
 		if (this.visible == visible) {
