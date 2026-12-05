@@ -79,11 +79,13 @@ public class MemberController {
 	}
 
 	/**
-	 * 회원 탈퇴. 비밀번호가 있는 계정은 현재 비밀번호를 확인한다. 탈퇴 사유(reason, reasonDetail)는 선택이고 관리자 회원 상세에 남는다(#234).
+	 * 회원 탈퇴. 비밀번호가 있는 계정은 현재 비밀번호를 확인해 password가 없거나 틀리면 400(CURRENT_PASSWORD_MISMATCH)이다.
+	 * 비밀번호가 없는 계정(카카오·구글로만 가입)은 확인하지 않는다. 탈퇴 사유(reason, reasonDetail)는 선택이고 관리자 회원 상세에 남는다(#234).
 	 * 결제·배송·취소가 끝나지 않은 주문이 있으면 409(ACCOUNT_HAS_ACTIVE_ORDERS). 탈퇴하면 이메일·이름·연락처를 지우고(주문 기록은 남김)
 	 * 장바구니·배송지·카카오·구글 연결을 지우며 모든 기기에서 로그아웃된다. 같은 이메일로 다시 가입할 수 있다.
 	 */
 	@DeleteMapping
+	@ApiErrorCodes({ ErrorCode.CURRENT_PASSWORD_MISMATCH, ErrorCode.ACCOUNT_HAS_ACTIVE_ORDERS })
 	public ApiResponse<Void> withdraw(@AuthenticationPrincipal Jwt jwt,
 			@Valid @RequestBody AccountWithdrawalRequest request) {
 		memberService.withdraw(CurrentMember.id(jwt), request.password(), request.reason(), request.reasonDetail());
