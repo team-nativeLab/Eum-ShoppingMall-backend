@@ -143,6 +143,11 @@ public class Member extends BaseTimeEntity {
 		this.accessTokenVersion++;
 	}
 
+	/** 모든 기존 Access·Refresh 세션을 무효화한다. MFA 초기화 같은 보안 사건에서 쓴다. */
+	public void invalidateSessions() {
+		this.accessTokenVersion++;
+	}
+
 	public void withdraw(String reason, String reasonDetail) {
 		this.withdrawalReason = reason;
 		this.withdrawalReasonDetail = reasonDetail;

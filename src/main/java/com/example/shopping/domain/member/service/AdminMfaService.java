@@ -28,6 +28,7 @@ import com.example.shopping.global.redis.RedisCircuitBreaker;
 import com.example.shopping.global.redis.SharedCounter;
 import com.example.shopping.global.security.AdminSecurityProperties;
 import com.example.shopping.global.security.KeyedHash;
+import com.example.shopping.global.security.MemberTokenStateCache;
 import com.example.shopping.global.security.SecretCipher;
 import com.example.shopping.global.security.SecretHashes;
 import com.example.shopping.global.security.Totp;
@@ -58,6 +59,7 @@ public class AdminMfaService {
 	private final AdminMfaRepository mfaRepository;
 	private final AdminLoginChallengeRepository challengeRepository;
 	private final MemberRepository memberRepository;
+	private final MemberTokenStateCache memberTokenStateCache;
 	private final RefreshTokenService refreshTokenService;
 	private final AdminSecurityProperties properties;
 	private final ManualCheckAlerts alerts;
@@ -70,20 +72,23 @@ public class AdminMfaService {
 
 	@Autowired
 	public AdminMfaService(AdminMfaRepository mfaRepository, AdminLoginChallengeRepository challengeRepository,
-			MemberRepository memberRepository, RefreshTokenService refreshTokenService,
+			MemberRepository memberRepository, MemberTokenStateCache memberTokenStateCache,
+			RefreshTokenService refreshTokenService,
 			AdminSecurityProperties properties, ManualCheckAlerts alerts, SecretHashes secretHashes,
 			StringRedisTemplate redis, RedisCircuitBreaker redisCircuitBreaker) {
-		this(mfaRepository, challengeRepository, memberRepository, refreshTokenService, properties, alerts,
+		this(mfaRepository, challengeRepository, memberRepository, memberTokenStateCache, refreshTokenService, properties, alerts,
 				secretHashes, redis, redisCircuitBreaker, Clock.systemDefaultZone());
 	}
 
 	AdminMfaService(AdminMfaRepository mfaRepository, AdminLoginChallengeRepository challengeRepository,
-			MemberRepository memberRepository, RefreshTokenService refreshTokenService,
+			MemberRepository memberRepository, MemberTokenStateCache memberTokenStateCache,
+			RefreshTokenService refreshTokenService,
 			AdminSecurityProperties properties, ManualCheckAlerts alerts, SecretHashes secretHashes,
 			StringRedisTemplate redis, RedisCircuitBreaker redisCircuitBreaker, Clock clock) {
 		this.mfaRepository = mfaRepository;
 		this.challengeRepository = challengeRepository;
 		this.memberRepository = memberRepository;
+		this.memberTokenStateCache = memberTokenStateCache;
 		this.refreshTokenService = refreshTokenService;
 		this.properties = properties;
 		this.alerts = alerts;
@@ -171,7 +176,7 @@ public class AdminMfaService {
 		return !mfa.isEnabled();
 	}
 
-	/** 최고 관리자가 관리자의 OTP를 지운다(기기 분실·교체). 그 관리자는 다시 로그인해 새로 등록해야 한다. */
+	/** SUPER_ADMIN이 다른 ADMIN의 MFA와 세션을 초기화한다. ADMIN_MFA_REQUIRED=true이면 다음 로그인에서 등록을 다시 요구한다. */
 	@Transactional
 	public void reset(Long actorId, Long targetId) {
 		Member actor = memberRepository.findById(actorId)
@@ -179,12 +184,22 @@ public class AdminMfaService {
 		if (actor.getRole() != MemberRole.SUPER_ADMIN) {
 			throw new BusinessException(ErrorCode.FORBIDDEN);
 		}
-		if (!memberRepository.existsById(targetId)) {
-			throw new BusinessException(ErrorCode.MEMBER_NOT_FOUND);
+		if (actorId.equals(targetId)) {
+			throw new BusinessException(ErrorCode.FORBIDDEN);
+		}
+		Member target = memberRepository.findById(targetId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
+		if (target.getRole() != MemberRole.ADMIN) {
+			throw new BusinessException(ErrorCode.ADMIN_MFA_RESET_TARGET_INVALID);
 		}
 		mfaRepository.deleteByMemberId(targetId);
 		challengeRepository.deleteAllByMemberId(targetId);
 		refreshTokenService.revokeAll(targetId);
+		// 일괄 삭제 쿼리가 영속성 컨텍스트를 비우므로 토큰 버전을 바꾸기 전에 회원을 다시 읽는다.
+		Member updatedTarget = memberRepository.findById(targetId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
+		updatedTarget.invalidateSessions();
+		memberTokenStateCache.refresh(updatedTarget);
 	}
 
 	public int purgeExpiredChallenges() {

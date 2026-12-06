@@ -19,7 +19,8 @@ MySQL 스키마는 Flyway로 관리합니다. 빈 데이터베이스는 Hibernat
 
 - **내부 메모(#223):** 관리자 주문(`PATCH /api/v1/admin/orders/{orderId}`)과 1:1 문의(`PATCH /api/v1/admin/inquiries/{inquiryId}`)에 `adminMemo`(2,000자)를 보내면 저장하고, 빈 문자열이면 지웁니다. 고객 응답에는 없고, 개인정보 보관 기간이 지나면 다른 개인정보와 함께 지웁니다.
 - **상태 변경 이력(#223):** 관리자 주문·1:1 문의·상품 문의 상세에 `statusHistory`(`status`, `occurredAt`, `note`)가 오래된 것부터 있습니다. 주문은 접수·결제·입금·만료·취소처럼 시스템이 바꾼 상태와 관리자 상태 변경을 모두 남기고, 문의는 접수·답변 등록·답변 취소를 남깁니다. `note`는 정해 둔 문구만 씁니다. 이력이 생기기 전의 데이터는 남아 있던 시각(접수·결제·취소·답변)으로 채웠습니다. 상품 문의 목록에는 이력을 싣지 않습니다.
-- **주문 상태 변경:** 이미 그 상태면 그대로 둡니다. 배송중(`SHIPPED`)으로 바꾸려면 택배사·송장번호가 이미 있거나 같은 요청에 있어야 하고, 없으면 400(`INVOICE_REQUIRED`)입니다.
+- **주문 상태 변경:** `PATCH /api/v1/admin/orders/{orderId}`는 `PAID→PREPARING→SHIPPED→DELIVERED`를 한 단계씩만 허용합니다. `SHIPPED`로 바꿀 때 택배사·송장번호가 이미 있거나 같은 요청에 있어야 합니다(없으면 400 `INVOICE_REQUIRED`). 결제 전·입금·취소·만료 상태는 이 경로에서 바꾸지 않습니다. 상태·송장 변경은 환불·재고·쿠폰·적립금에 영향을 주지 않습니다.
+- **관리자 주문 취소:** `POST /api/v1/admin/orders/{orderId}/cancel`은 `PENDING`, `WAITING_DEPOSIT`, `PAID`, `PREPARING`에서만 됩니다. 결제 대기 주문은 `EXPIRED`, 결제 완료 주문은 PG 전액 환불 뒤 `CANCELED`가 됩니다. 주문 생성 때 예약한 재고·쿠폰·사용 적립금을 복구하고 결제 주문의 판매 수량도 줄입니다. PG 응답이 불명확하면 `CANCEL_REQUESTED` 상태로 202 `CANCEL_PENDING_CONFIRMATION`을 주고 보정 작업이 확인합니다. 일부 취소는 지원하지 않습니다.
 - **내 1:1 문의:** 고객은 `GET /api/v1/support/inquiries`(목록)와 `GET /api/v1/support/inquiries/{inquiryId}`(하나, #234)로 답변을 봅니다. 남의 문의나 비회원으로 접수한 문의는 404입니다.
 - **1:1 문의 수정:** 보낸 항목만 바꿉니다. `answer`를 보내면 답변완료로 바꾸고 고객에게 알리며, 빈 문자열이면 답변을 지우고 접수 상태로 되돌립니다(상품 문의와 같습니다).
 
@@ -86,12 +87,13 @@ S3를 쓰려면 `UPLOAD_STORAGE=s3`, `AWS_REGION`, `UPLOAD_S3_BUCKET`, `UPLOAD_C
 - **저장 방식:** S3에 올린 파일은 `products/YYYY/MM/{UUID}.{extension}` 경로에, 파일 내용으로 판별한 이미지 MIME 타입과 1년 불변 캐시 헤더를 붙여 저장합니다. 클라이언트에는 CDN 주소를 돌려줍니다.
 - **이미지 주소:** 상품과 배너의 `imageUrl`은 업로드 API가 돌려준 주소여야 합니다.
 - **직접 업로드:** S3에서는 관리자가 직접 올릴 수도 있습니다. `POST /api/v1/uploads/presigned-url`은 Presigned PUT URL과 함께 보낼 헤더를 돌려주고, `POST /api/v1/uploads/complete`는 올린 파일을 다시 검사(이미지 시그니처, 5MB)한 뒤 CDN 주소를 돌려줍니다.
+- **서버 업로드 계약:** `POST /api/v1/uploads`도 관리자 Bearer 인증이 필요합니다. JPEG·PNG·GIF·WEBP만 받고 파일은 5 MiB(5,242,880바이트)까지입니다. 브라우저 MIME과 파일명·확장자는 저장에 사용하지 않고 실제 바이트 시그니처와 크기를 확인합니다. 서버가 UUID 이름과 확장자를 정합니다. `/files/{UUID}.{ext}` 주소는 공개 읽기이므로 개인 사진을 올리지 않습니다.
 - **정리 작업:** 매일 한 번(`UPLOAD_CLEANUP_CRON`, 기본 04:30) 올린 지 24시간이 지났고 어떤 상품이나 배너도 쓰지 않는 이미지를 지웁니다.
 - **인프라:** 버킷, CloudFront OAC, 업로드 IAM 사용자와 정책, 버전 관리는 `terraform/modules/photo-storage/s3.tf`에 정의되어 있습니다. `scripts/migrate-local-uploads-to-s3.sh`는 기존 로컬 파일을 복사합니다(`docs/deployment-aws.md` 참고).
 
 ## 관리자 회원 역할 API
 
-`PATCH /api/v1/admin/users/{userId}/role`은 `{"role":"USER"}` 또는 `{"role":"ADMIN"}`을 받으며 `SUPER_ADMIN`만 호출할 수 있습니다. 자기 자신의 역할, 다른 `SUPER_ADMIN`의 역할, 탈퇴한 계정은 바꿀 수 없습니다. 정지된 계정에는 `ADMIN`을 줄 수 없습니다. 역할을 바꾸면 그 회원의 Refresh 토큰을 모두 지우고 이미 발급된 Access 토큰도 바로 무효로 만들므로, 강등된 관리자는 즉시 관리자 권한을 잃습니다. 설정에 지정한 부트스트랩 관리자는 `SUPER_ADMIN`으로 만들어지고, 이미 `ADMIN`이면 `SUPER_ADMIN`으로 승격됩니다. 같은 이메일의 기존 일반 회원은 승격되지 않습니다.
+`PATCH /api/v1/admin/users/{userId}/role`은 `{"role":"USER"}` 또는 `{"role":"ADMIN"}`을 받으며 `SUPER_ADMIN`만 호출할 수 있습니다. 자기 자신의 역할, 다른 `SUPER_ADMIN`의 역할, 탈퇴한 계정은 바꿀 수 없습니다. 정지된 계정에는 `ADMIN`을 줄 수 없습니다. 모든 `SUPER_ADMIN` 역할 변경이 금지되어 마지막 최고 관리자도 보호됩니다. 역할을 바꾸면 그 회원의 Refresh 토큰을 모두 지우고 이미 발급된 Access 토큰도 바로 무효로 만들며 변경과 권한 부족(403)은 actor·target·시각·결과를 감사 기록에 남깁니다. 설정에 지정한 부트스트랩 관리자는 `SUPER_ADMIN`으로 만들어지고, 이미 `ADMIN`이면 `SUPER_ADMIN`으로 승격됩니다. 같은 이메일의 기존 일반 회원은 승격되지 않습니다.
 
 ## 요청 추적과 지표
 
@@ -148,6 +150,8 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 - **사양 표(`specifications`):** `[{label, value}]` 20줄까지, 보낸 목록으로 통째로 바꿉니다. 제조사·재질·크기·중량 같은 항목도 사양 행으로 보냅니다.
 - **글:** `modelName`(모델명), `summary`(한 줄 요약), `countryOfOrigin`(원산지), `shippingEstimate`(배송 예정 안내)
 - **설명 서식(`descriptionFormat`):** `PLAIN`(기본) 또는 `RICH_V1`(굵게·기울임·밑줄·http(s) 링크·목록만 쓰는 제한된 서식). 화면은 어느 쪽이든 HTML로 해석하지 않고 그립니다.
+- **SKU 가격·재고:** 상품 상세 `skus[].price`는 기본가에 더하는 금액이 아니라 옵션 한 개의 최종 판매 단가입니다. `basePrice`는 상품 대표 표시가이며 주문 금액 계산은 SKU 가격을 씁니다. SKU별 재고만으로 `skus[].soldOut`을 정하고, 고객 응답에는 판매 중 SKU만 포함됩니다. 상품 `soldOut`은 관리자가 품절로 지정했거나 판매 중 SKU가 모두 품절일 때 true입니다. 주문 시 재고를 예약하고 만료·취소 때 복구합니다.
+- **배송 안내:** `shippingEstimate`는 상품별 예정 안내 문구입니다. 배송비와 배송 방식은 `GET /api/v1/shipping-policy`가 기준이며 상품별 구매 안내·배송비·배송 방식 필드는 없습니다.
 - **상품 코드(`productCode`):** 관리용 코드로, 영문·숫자로 시작하고 영문·숫자·`-`·`_` 50자 이내입니다. 다른 상품과 겹치면 409(`PRODUCT_CODE_DUPLICATED`)이고, 관리자 응답에만 실립니다.
 - 고객 상품 상세(`GET /api/v1/products/{productId}`)는 상품 코드를 뺀 위 정보를 줍니다. 배송 정책 본문은 약관·정책 문서의 `shipping`을 씁니다.
 
@@ -156,6 +160,7 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 - **관리자:** `GET`·`POST /api/v1/admin/suppliers`, `PUT`·`DELETE /api/v1/admin/suppliers/{supplierId}`. 발주처는 상품을 받아 오는 거래처입니다. 회사명, 담당자 이름·연락처·이메일, 주문 수신 방식(`EMAIL`·`FAX`)과 그 주소·번호, 주소, 메모를 가집니다.
 - **수신 방식:** `EMAIL`이면 `orderEmail`, `FAX`면 `orderFax`가 필요합니다(없으면 400 `SUPPLIER_ORDER_CONTACT_REQUIRED`). 수신 방식에 맞지 않는 쪽 값은 저장하지 않습니다.
 - **상품 연결:** 관리자 상품 등록·수정에 `supplierId`를 보냅니다. 없는 발주처는 404(`SUPPLIER_NOT_FOUND`)이고, 관리자 상품 응답에만 `supplierId`가 있습니다. 상품(삭제 처리된 상품 포함)에 연결된 발주처는 지울 수 없습니다(409 `SUPPLIER_IN_USE`).
+- **구매 발주 주문:** 발주처·상품 연결은 있지만 발주서 전송, 구매 발주 목록·상세·상태 변경 API는 구현되어 있지 않습니다.
 - **개인정보:** 담당자 연락처가 보이는 목록 조회는 감사 로그에 남깁니다(`ApiPolicy.AUDITED_READS`).
 
 ## 상품 문의
@@ -280,7 +285,7 @@ IP별 요청 제한과 로그인 잠금은 같은 Redis 카운터 구현(`Shared
 3. `POST /api/v1/admin/auth/mfa/verify`(`{"mfaToken":"...","code":"123456"}`)가 코드를 확인하고 Access 토큰과 관리자 쿠키를 줍니다. 처음 맞는 코드를 넣으면 등록이 끝납니다.
 
 - **틀린 코드:** 한 번 받은 코드는 다시 받지 않습니다. `mfaToken` 하나로 5번까지 틀릴 수 있습니다. 한 관리자가 15분 안에 10번 틀리면 그동안 `429 ADMIN_MFA_LOCKED`로 막고 담당자에게 알립니다(`manual.check.required{reason=admin_mfa_locked}`). 비밀번호가 샌 것이므로 비밀번호를 바꿉니다.
-- **기기 분실·교체:** `SUPER_ADMIN`이 `DELETE /api/v1/admin/users/{userId}/mfa`로 OTP를 지웁니다. 그 관리자의 로그인이 끊기고, 다음 로그인에서 다시 등록합니다. 최고 관리자가 한 명뿐인데 기기를 잃으면 DB에서 그 관리자의 `admin_mfa` 행을 지웁니다.
+- **기기 분실·교체:** `DELETE /api/v1/admin/users/{userId}/mfa`는 다른 `ADMIN` 계정에 대해서만 `SUPER_ADMIN`이 호출할 수 있습니다. 자기 자신, `USER`, `SUPER_ADMIN` 대상은 거절합니다. OTP와 대기 로그인 challenge, 모든 Refresh 토큰을 지우고 Access 토큰 버전을 올려 기존 Access 세션도 즉시 무효화합니다. `ADMIN_MFA_REQUIRED=true`면 다음 로그인에서 OTP 재등록을 요구하고, `false`면 전역 설정대로 OTP 로그인을 요구하지 않습니다. 성공 및 403 거절은 actor·target·시각·결과를 감사 로그에 남깁니다.
 - **비밀 키 보관:** OTP 비밀 키는 `JWT_SECRET`에서 뽑은 키로 암호화해(AES-256-GCM) 둡니다. `JWT_SECRET`을 바꾸면 비밀 키를 풀 수 없으므로 관리자는 다음 로그인에서 다시 등록합니다.
 - **설정:** `ADMIN_MFA_REQUIRED`(기본 `false`, 보류). `true`면 모든 관리자에게 OTP를 요구합니다.
 - **접속 자동 차단:** 관리자 세션은 `ADMIN_SESSION_IDLE_TIMEOUT`(기본 30분) 동안 재발급하지 않으면 끝나고, 계속 써도 로그인한 지 `ADMIN_SESSION_MAX_LIFETIME`(기본 8시간)이 지나면 끝납니다. 마지막에 받은 Access 토큰은 그 뒤 최대 15분 더 쓸 수 있습니다. 관리자 화면은 재발급을 타이머로 미리 부르지 말고, 요청이 401로 끝났을 때처럼 사용자가 화면을 쓸 때만 부릅니다. 그래야 자리를 비운 동안 세션이 끝납니다. 회원 세션은 그대로 14일입니다.
@@ -425,7 +430,9 @@ DB·Redis에는 원래 값 대신 해시를 저장합니다(#136).
 - **상태:** 관리자 쿠폰의 `status`는 저장하지 않고 `paused`와 기간으로 계산합니다. 중지하면 받은 쿠폰도 쓸 수 없고(`PAUSED`), 발급한 쿠폰은 지울 수 없습니다.
 - **할인:** 상품 금액에 적용합니다. 정률은 `상품 금액 × % ÷ 100`(원 단위 버림), `maxDiscountAmount`와 상품 금액을 넘지 않습니다. 상품 금액이 `minimumOrderAmount`보다 적으면 쓸 수 없습니다.
 
-적립금은 회원 잔액(`member.point_balance`)과 증감 내역(`point_history`)으로 남깁니다. 잔액은 조건부 UPDATE로만 바꿔 동시에 써도 음수가 되지 않습니다(`ck_member_point_balance`도 막음). 관리자 지급·차감은 `POST /api/v1/admin/points`이고, 구매 적립과 자동 소멸은 아직 없습니다.
+적립금은 회원 잔액(`member.point_balance`)과 증감 내역(`point_history`)으로 남깁니다. 잔액은 조건부 UPDATE로만 바꿔 동시에 써도 음수가 되지 않습니다(`ck_member_point_balance`도 막음). 관리자 지급·차감 `POST /api/v1/admin/points`는 `Idempotency-Key`(ASCII 영문·숫자·`._:-`, 1~128자)가 필수입니다. 키 범위는 관리자 ID와 이 작업이고, 원장 변경과 키 기록을 한 DB 트랜잭션으로 처리합니다. 성공한 응답은 201과 `Idempotency-Replayed: false`, 같은 키·같은 본문을 7일 안에 재전송하면 같은 원장 결과와 `Idempotency-Replayed: true`를 줍니다. 같은 키에 다른 본문은 409 `IDEMPOTENCY_KEY_CONFLICT`입니다. 타임아웃이면 7일 안에 같은 키·본문으로 재시도하고, 새 작업마다 UUID 키를 새로 만듭니다. 7일 뒤에는 키가 새 작업으로 처리될 수 있으므로 이전 키를 재사용하지 않습니다. 만료 기록은 매일 04:35(Asia/Seoul)에 지웁니다. 구매 적립과 자동 소멸은 아직 없습니다.
+
+새 키 기록은 마이그레이션 V48의 `admin_point_idempotency` 테이블에 저장됩니다. 운영 배포에서는 기존 `migrate` 작업으로 V48을 먼저 적용합니다. 정리 작업은 `app.scheduling.enabled`(기본 켜짐)를 끄지 않았을 때 매일 실행됩니다.
 
 주문(`POST /api/v1/orders`)은 `memberCouponId`·`pointsToUse`를 받습니다.
 
@@ -446,7 +453,7 @@ DB·Redis에는 원래 값 대신 해시를 저장합니다(#136).
 - **교환(`EXCHANGE`):** 품목마다 받을 옵션을 고를 수 있습니다(`exchange_sku_id`, 같은 상품의 가격이 같은 판매 중 옵션. 차액은 주고받지 않음). 완료하면 보낼 옵션의 재고를 빼고 `restock`이면 돌려받은 상품을 재고로 되돌립니다(옵션 ID 순서로 바꾸고, 보낼 재고가 모자라면 409이고 아무것도 바꾸지 않음). 결제는 그대로이고 고객 사유면 교환 배송비를 `shipping_fee`에 남깁니다.
 - **송장:** 회수 송장은 직접 발송이면 고객이(`PUT /api/v1/me/claims/{claimId}/return-invoice`), 방문 회수면 관리자가(`PATCH`) 넣고, 교환 상품 발송 송장은 관리자가 넣습니다. 고객 신청 내역에 보입니다. 회수 택배 자동 접수는 없습니다.
 - **가상계좌:** 입금까지 끝난 가상계좌 주문의 반품과 결제 뒤 취소는 신청할 때 환불 계좌를 받아 암호화해 둡니다(`order_refund_account`, 완료·거절·철회하면 지움). 관리자는 완료 요청의 `refundAccount`로 다른 계좌를 쓸 수 있습니다.
-- **첨부 파일:** 파일은 올리지 않고 이름·형식·크기만 저장합니다(5개, 하나 6MB까지).
+- **첨부 파일:** 구매자 사진 업로드·첨부 URL은 지원하지 않습니다. 기존 `attachments`는 이전 클라이언트 호환용 이름·형식·크기 메타데이터만 저장합니다(최대 5개, 하나 6MB까지). 관리자 업로드를 재사용하지 않으며 클레임 요청에 CAPTCHA도 요구하지 않습니다.
 
 ## 상품 조회 캐시
 

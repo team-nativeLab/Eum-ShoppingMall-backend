@@ -77,7 +77,8 @@ class OpenApiDocsTests {
 		// 웹은 쿠키로 Refresh 토큰을 주고받는 웹 로그인을, 앱은 앱 전용 API를 쓴다. 상품 등 나머지는 함께 쓴다.
 		assertThat(web).containsKeys("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/signup",
 				"/api/v1/products")
-				.doesNotContainKeys("/api/v1/app/auth/login", "/api/v1/app/config", "/api/v1/admin/products");
+				.doesNotContainKeys("/api/v1/app/auth/login", "/api/v1/app/config", "/api/v1/admin/products",
+						"/api/v1/uploads");
 		assertThat(app).containsKeys("/api/v1/app/auth/login", "/api/v1/app/auth/refresh", "/api/v1/app/auth/logout",
 				"/api/v1/app/config", "/api/v1/auth/signup", "/api/v1/products")
 				.doesNotContainKeys("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout",
@@ -98,6 +99,51 @@ class OpenApiDocsTests {
 		mockMvc.perform(get("/v3/api-docs/swagger-config"))
 				.andExpect(jsonPath("$.urls[*].name").value(containsInAnyOrder("웹 API", "앱 API", "관리자 API")));
 		mockMvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+	}
+
+	@Test
+	void 관리자_원장_업로드_MFA_역할_주문_계약이_OpenAPI에_나온다() throws Exception {
+		Map<String, Object> admin = paths("admin");
+		Map<String, Object> points = (Map<String, Object>) admin.get("/api/v1/admin/points");
+		Map<String, Object> postPoints = (Map<String, Object>) points.get("post");
+		List<Map<String, Object>> pointParameters = (List<Map<String, Object>>) postPoints.get("parameters");
+		assertThat(pointParameters).anySatisfy(parameter -> {
+			assertThat(parameter.get("name")).isEqualTo("Idempotency-Key");
+			assertThat(parameter.get("in")).isEqualTo("header");
+			assertThat(parameter.get("required")).isEqualTo(true);
+		});
+		Map<String, Object> pointResponses = (Map<String, Object>) postPoints.get("responses");
+		assertThat(pointResponses).containsKeys("201", "400", "409");
+		assertThat(pointResponses.get("201").toString())
+				.contains("Idempotency-Replayed", "true", "false", "application/json");
+		assertThat(String.valueOf(postPoints.get("description"))).contains("7일");
+
+		Map<String, Object> mfaPath = (Map<String, Object>) admin.get("/api/v1/admin/users/{userId}/mfa");
+		assertThat(((Map<String, Object>) mfaPath.get("delete")).toString())
+				.contains("SUPER_ADMIN", "Refresh", "Access", "ADMIN_MFA_REQUIRED", "재등록");
+		assertThat(((Map<String, Object>) mfaPath.get("delete")).get("responses").toString())
+				.contains("401", "403", "404", "409");
+		Map<String, Object> rolePath = (Map<String, Object>) admin.get("/api/v1/admin/users/{userId}/role");
+		assertThat(rolePath.get("patch").toString()).contains("SUPER_ADMIN", "감사 로그");
+		assertThat(((Map<String, Object>) rolePath.get("patch")).get("responses").toString()).contains("401", "403");
+		Map<String, Object> orderPath = (Map<String, Object>) admin.get("/api/v1/admin/orders/{orderId}");
+		assertThat(orderPath.get("patch").toString()).contains("PAID→PREPARING", "PREPARING→SHIPPED", "DELIVERED", "송장");
+		Map<String, Object> cancelPath = (Map<String, Object>) admin.get("/api/v1/admin/orders/{orderId}/cancel");
+		assertThat(cancelPath.get("post").toString()).contains("CANCEL_NOT_ALLOWED", "CANCEL_PENDING_CONFIRMATION", "CANCEL_FAILED");
+		Map<String, Object> uploadPath = (Map<String, Object>) admin.get("/api/v1/uploads");
+		Map<String, Object> uploadPost = (Map<String, Object>) uploadPath.get("post");
+		assertThat(uploadPost.get("requestBody").toString()).contains("multipart/form-data", "binary");
+		assertThat(uploadPost.get("security")).isNull(); // admin 문서의 기본 Bearer 보안을 따른다.
+
+		mockMvc.perform(get("/v3/api-docs/admin"))
+				.andExpect(jsonPath("$.security[0].accessToken").isArray())
+				.andExpect(jsonPath("$.paths['/api/v1/uploads'].post.description").value(containsString("5 MiB")))
+				.andExpect(jsonPath("$.paths['/api/v1/uploads'].post.responses['413']").exists())
+				.andExpect(jsonPath("$.info.description").value(containsString("| PAID | PREPARING |")))
+				.andExpect(jsonPath("$.info.description").value(containsString("발주서 전송")));
+		mockMvc.perform(get("/v3/api-docs/web"))
+				.andExpect(jsonPath("$.info.description").value(containsString("실제 클레임 사진 업로드는 지원하지 않습니다")))
+				.andExpect(jsonPath("$.info.description").value(containsString("CAPTCHA가 필요하지 않고")));
 	}
 
 	@Test

@@ -35,7 +35,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param modelName         모델명. 없으면 null
  * @param summary           한 줄 요약. 없으면 null
  * @param countryOfOrigin   원산지. 없으면 null
- * @param shippingEstimate  배송 예정 안내(예: 평일 기준 2~3일 이내 출고). 없으면 null
+ * @param shippingEstimate  이 상품의 배송 예정 문구(예: 평일 기준 2~3일 이내 출고). 배송비·방식은 GET /api/v1/shipping-policy가 기준이며 없으면 null
  * @param descriptionFormat 설명 서식(PLAIN, RICH_V1). 화면은 어느 쪽이든 텍스트로만 그린다.
  * @param images            상세 갤러리(순서대로). 없으면 빈 배열
  * @param specifications    사양 표(순서대로). 없으면 빈 배열
@@ -55,7 +55,7 @@ public record ProductDetailResponse(Long id, Long categoryId, String name, Strin
 	 * @param id         옵션(SKU) ID. 장바구니 담기·주문에 보낸다.
 	 * @param optionName 옵션 이름
 	 * @param price      옵션 판매가(원). 기본가에 더하는 금액이 아니라 장바구니·주문에 그대로 쓰는 최종 단가다. 금액 미표시 상품이면 null
-	 * @param soldOut    재고가 없는지
+	 * @param soldOut    해당 판매 SKU의 재고가 0 이하인지. 비활성 SKU는 응답에서 제외한다. 실제 주문 가능 여부는 서버가 다시 확인한다.
 	 */
 	@Schema(name = "ProductSkuResponse")
 	public record SkuResponse(Long id, String optionName, Long price, boolean soldOut) {

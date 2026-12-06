@@ -2,6 +2,7 @@ package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -191,16 +192,38 @@ class AdminMfaTests {
 	}
 
 	@Test
-	void 최고_관리자가_OTP를_초기화하면_그_관리자는_세션이_끊기고_다시_등록해야_한다() throws Exception {
+	void 최고_관리자만_다른_ADMIN의_MFA를_초기화하고_모든_세션을_끊으며_감사_기록을_남긴다() throws Exception {
 		long adminId = insertMember("lost-phone@example.com", "ADMIN");
 		long otherAdminId = insertMember("other-admin@example.com", "ADMIN");
 		long superAdminId = insertMember("super@example.com", "SUPER_ADMIN");
-		enroll("lost-phone@example.com");
+		long userId = insertMember("ordinary-user@example.com", "USER");
+		String secret = enroll("lost-phone@example.com");
 		assertThat(jdbcTemplate.queryForObject("select count(*) from refresh_token where member_id = ?", Long.class,
 				adminId)).isOne();
+		// 로그인 응답으로 받은 Access 토큰도 초기화 전에 실제 관리자 API에 유효하다.
+		String setupToken = mfaToken("lost-phone@example.com");
+		MockHttpServletResponse login = verify(setupToken,
+				Totp.code(decode(secret), Totp.step(Instant.now()) + 1))
+				.andExpect(status().isOk()).andReturn().getResponse();
+		String oldAccessToken = JsonPath.read(login.getContentAsString(), "$.data.accessToken");
+		mockMvc.perform(get("/api/v1/admin/categories").header(HttpHeaders.AUTHORIZATION, "Bearer " + oldAccessToken))
+				.andExpect(status().isOk());
 
+		mockMvc.perform(delete("/api/v1/admin/users/{userId}/mfa", adminId).with(anonymous()))
+				.andExpect(status().isUnauthorized());
 		mockMvc.perform(delete("/api/v1/admin/users/{userId}/mfa", adminId).with(admin(otherAdminId, "ROLE_ADMIN")))
 				.andExpect(status().isForbidden());
+		mockMvc.perform(delete("/api/v1/admin/users/{userId}/mfa", superAdminId)
+					.with(admin(superAdminId, "ROLE_SUPER_ADMIN")))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(delete("/api/v1/admin/users/{userId}/mfa", userId)
+					.with(admin(superAdminId, "ROLE_SUPER_ADMIN")))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("ADMIN_MFA_RESET_TARGET_INVALID"));
+		mockMvc.perform(delete("/api/v1/admin/users/{userId}/mfa", 999999L)
+					.with(admin(superAdminId, "ROLE_SUPER_ADMIN")))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("MEMBER_NOT_FOUND"));
 		mockMvc.perform(delete("/api/v1/admin/users/{userId}/mfa", adminId).with(admin(superAdminId, "ROLE_SUPER_ADMIN")))
 				.andExpect(status().isOk());
 		entityManager.flush();
@@ -209,7 +232,19 @@ class AdminMfaTests {
 				adminId)).isZero();
 		assertThat(jdbcTemplate.queryForObject("select count(*) from refresh_token where member_id = ?", Long.class,
 				adminId)).isZero();
+		assertThat(jdbcTemplate.queryForObject("select access_token_version from member where id = ?", Long.class,
+				adminId)).isOne();
+		mockMvc.perform(get("/api/v1/admin/categories").header(HttpHeaders.AUTHORIZATION, "Bearer " + oldAccessToken))
+				.andExpect(status().isUnauthorized());
 		adminLogin("lost-phone@example.com").andExpect(jsonPath("$.data.mfaSetupRequired").value(true));
+		var audit = jdbcTemplate.queryForList("""
+				select action, target_type, target_id, response_status, created_at from admin_audit_log
+				where actor_member_id = ? and action = 'DELETE' and target_id = ? order by id desc limit 1
+				""", superAdminId, String.valueOf(adminId));
+		assertThat(audit).hasSize(1);
+		assertThat(audit.getFirst().get("target_type")).isEqualTo("users");
+		assertThat(audit.getFirst().get("response_status")).isEqualTo(200);
+		assertThat(audit.getFirst().get("created_at")).isNotNull();
 	}
 
 	// ───────── 도우미 ─────────

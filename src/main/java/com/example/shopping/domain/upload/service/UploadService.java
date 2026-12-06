@@ -43,6 +43,9 @@ public class UploadService {
 
 	/** JPG, PNG, GIF, WEBP 이미지만 받는다. */
 	public UploadResponse uploadImage(MultipartFile file) {
+		if (file.getSize() > MAX_FILE_BYTES) {
+			throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
+		}
 		byte[] content;
 		try {
 			content = file.getBytes();

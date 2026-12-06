@@ -36,6 +36,7 @@ import lombok.RequiredArgsConstructor;
 public class AdminOrderService {
 
 	/**
+	 * 허용 전이는 PAID→PREPARING(송장 불필요), PREPARING→SHIPPED(택배사·송장번호 필수), SHIPPED→DELIVERED(송장 불필요)뿐이다.
 	 * 관리자가 직접 지정할 수 있는 상태는 배송 진행 단계뿐이다.
 	 * 결제완료·취소·만료는 결제 승인, 환불, 재고 복구가 함께 일어나야 하므로 각 기능의 처리 흐름에서만 바뀐다.
 	 */

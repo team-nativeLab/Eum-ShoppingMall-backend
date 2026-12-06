@@ -806,7 +806,8 @@ class ClaimApiTests {
 	}
 
 	private void adjustPoints(long memberId, long amount) throws Exception {
-		mockMvc.perform(post("/api/v1/admin/points").with(admin()).contentType(MediaType.APPLICATION_JSON)
+		mockMvc.perform(post("/api/v1/admin/points").with(admin()).header("Idempotency-Key", java.util.UUID.randomUUID())
+				.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"memberId\":%d,\"amount\":%d,\"reason\":\"보상\"}".formatted(memberId, amount)))
 				.andExpect(status().isCreated());
 	}
