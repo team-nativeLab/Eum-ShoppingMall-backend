@@ -65,6 +65,11 @@ class HomeLayoutApiTests {
 				.andExpect(jsonPath("$.data.heroSlides[0].title[1]").value("더 안전한 내일을."))
 				.andExpect(jsonPath("$.data.heroSlides[0].tagline[0]").value("안전이"))
 				.andExpect(jsonPath("$.data.heroSlides[0].secondaryCta.destination").value("/about"))
+				// 프로모션 제목은 한 줄이 원소 하나인 배열, 설명은 줄바꿈(\n)이 든 문자열 하나로 저장한 그대로 나간다.
+				.andExpect(jsonPath("$.data.promoBanners[0].title.length()").value(2))
+				.andExpect(jsonPath("$.data.promoBanners[0].title[0]").value("작은 변화가"))
+				.andExpect(jsonPath("$.data.promoBanners[0].title[1]").value("큰 안전을 만듭니다."))
+				.andExpect(jsonPath("$.data.promoBanners[0].description").value("안전맛집이 제안하는\n안전 솔루션을 경험해 보십시오."))
 				.andExpect(jsonPath("$.data.promoBanners[0].tone").value("dark"))
 				.andExpect(jsonPath("$.data.promoBanners[0].destination").value("/search?keyword=안전모"))
 				// 숨긴 혜택(benefit-3)은 빠지고, visible을 보내지 않은 혜택은 노출한다.
@@ -213,7 +218,8 @@ class HomeLayoutApiTests {
 				    "ctaLabel": "제품 둘러보기", "secondaryCta": {"label": "회사소개 보기", "destination": "/about"}
 				  }],
 				  "promoBanners": [{
-				    "id": "promo-1", "title": ["작은 변화가", "큰 안전을 만듭니다."], "description": "안전 솔루션",
+				    "id": "promo-1", "title": ["작은 변화가", "큰 안전을 만듭니다."],
+				    "description": "안전맛집이 제안하는\\n안전 솔루션을 경험해 보십시오.",
 				    "imageUrl": "/assets/web/promo-concrete-v2.webp", "tone": "dark", "destination": "/search?keyword=안전모"
 				  }],
 				  "serviceBenefits": [
