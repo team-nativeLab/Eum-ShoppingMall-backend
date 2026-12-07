@@ -149,7 +149,8 @@ public record HomeLayout(
 
 			@NotEmpty(message = "제목을 입력해 주세요.")
 			@Size(max = 3, message = "제목은 3줄까지입니다.")
-			@ArraySchema(arraySchema = @Schema(description = "제목을 줄 순서대로 담은 문자열 배열. 각 항목이 한 줄이다."))
+			@ArraySchema(arraySchema = @Schema(description = "제목을 줄 순서대로 담은 문자열 배열. 각 항목이 한 줄이다.",
+					example = "[\"현장을 위한\", \"맞춤 안전 솔루션\"]"))
 			List<@NotBlank(message = "빈 제목 줄은 넣을 수 없습니다.") @Size(max = 50, message = "제목 한 줄은 50자 이하여야 합니다.") String> title,
 
 			@Schema(description = "설명 문자열. 줄바꿈은 JSON의 \\n으로 표현하며 화면에서 줄을 나눈다.",
