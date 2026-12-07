@@ -95,6 +95,8 @@ class AuthApiTests {
 	void 영문_외_문자가_든_이메일로는_가입_로그인_인증번호_요청을_할_수_없다() throws Exception {
 		// MySQL은 악센트를 구분하지 않고 비교할 수 있어 'ádmin@…'이 'admin@…' 계정으로 잡힐 수 있다(#137).
 		String variant = "ádmin@example.com";
+		long matchingMembersBefore = jdbcTemplate.queryForObject(
+				"select count(*) from member where email = ?", Long.class, variant);
 
 		signup(variant, PASSWORD, "홍길동", null)
 				.andExpect(status().isBadRequest())
@@ -107,7 +109,8 @@ class AuthApiTests {
 					.andExpect(status().isBadRequest())
 					.andExpect(jsonPath("$.errors[0].field").value("email"));
 		}
-		assertThat(jdbcTemplate.queryForObject("select count(*) from member", Long.class)).isZero();
+		assertThat(jdbcTemplate.queryForObject("select count(*) from member where email = ?", Long.class, variant))
+				.isEqualTo(matchingMembersBefore);
 	}
 
 	@Test
