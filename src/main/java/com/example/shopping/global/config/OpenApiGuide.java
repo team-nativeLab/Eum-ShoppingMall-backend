@@ -149,7 +149,8 @@ final class OpenApiGuide {
 			- 교환은 품목마다 `exchangeSkuId`로 받을 옵션을 고를 수 있습니다(상품 상세 `skus` 중 가격이 같은 판매 중 옵션, 없으면 같은 옵션). \
 			맞지 않으면 400(`CLAIM_EXCHANGE_OPTION_INVALID`), 그 옵션의 재고가 모자라면 409(`CLAIM_EXCHANGE_OUT_OF_STOCK`)입니다.
 			- `refundAccountRequired`가 true인 주문의 반품과 결제 뒤 취소는 `refundAccount`를 함께 보냅니다(형식은 위 취소와 같음).
-			- 사진은 파일을 올리지 않고 `attachments`에 파일 이름·형식·크기만 보냅니다(5개, 하나 6MB까지).
+			- 실제 클레임 사진 업로드는 지원하지 않습니다. `attachments`는 이전 클라이언트 호환을 위한 파일 이름·형식·크기 메타데이터(최대 5개, 하나 6MB)만 저장하며, 파일 바이트·URL·다운로드는 없습니다. \
+			관리자 전용 `POST /api/v1/uploads`를 구매자 업로드에 재사용하지 마세요. 클레임 요청에는 CAPTCHA가 필요하지 않고 CAPTCHA challenge API도 없습니다.
 			- 직접 발송이면 보낸 뒤 `PUT /api/v1/me/claims/{claimId}/return-invoice`로 택배사·송장번호를 넣습니다. \
 			방문 회수 송장(`returnCourier`·`returnTrackingNumber`)과 교환 상품 송장(`exchangeCourier`·`exchangeTrackingNumber`)은 \
 			관리자가 넣고 신청 내역에 보입니다.
@@ -212,8 +213,9 @@ final class OpenApiGuide {
 			이름·가격 수정 `PATCH /api/v1/admin/products/{productId}/skus/{skuId}`, \
 			판매 중지 `DELETE /api/v1/admin/products/{productId}/skus/{skuId}`, \
 			재고 조정 `POST /api/v1/admin/products/{productId}/skus/{skuId}/stock-adjustments`
-			- **이미지 업로드:** 서버로 올리기 `POST /api/v1/uploads`, 또는 S3 직접 올리기 `POST /api/v1/uploads/presigned-url` → \
-			올린 뒤 `POST /api/v1/uploads/complete`
+			- **이미지 업로드:** 관리자 Bearer 인증 후 서버로 올리기 `POST /api/v1/uploads`, 또는 S3 직접 올리기 `POST /api/v1/uploads/presigned-url` → \
+			올린 뒤 `POST /api/v1/uploads/complete`. JPEG·PNG·GIF·WEBP만, 5 MiB 이하이며 서버가 파일 바이트 시그니처와 크기를 확인합니다. \
+			서버가 UUID 파일명·확장자를 정하고 공개 URL을 반환합니다. 구매자 클레임 사진 업로드는 지원하지 않으며 이 API를 재사용하지 않습니다.
 			- **카테고리:** 목록 `GET /api/v1/admin/categories`, 등록 `POST /api/v1/admin/categories`, \
 			수정 `PATCH /api/v1/admin/categories/{categoryId}`, 삭제 `DELETE /api/v1/admin/categories/{categoryId}`
 			- **브랜드:** 목록 `GET /api/v1/admin/brands`, 등록 `POST /api/v1/admin/brands`, 수정 `PUT /api/v1/admin/brands/{brandId}`, \
@@ -229,7 +231,7 @@ final class OpenApiGuide {
 			완료(취소·반품 환불·교환) `POST /api/v1/admin/claims/{claimId}/complete`
 			- **회원:** 목록 `GET /api/v1/admin/users`, 상세 `GET /api/v1/admin/users/{userId}`, \
 			정지·해제 `PATCH /api/v1/admin/users/{userId}/status`, 역할 변경 `PATCH /api/v1/admin/users/{userId}/role`, \
-			관리자 OTP 초기화 `DELETE /api/v1/admin/users/{userId}/mfa`
+			관리자 OTP 초기화 `DELETE /api/v1/admin/users/{userId}/mfa`(SUPER_ADMIN만 다른 ADMIN을 초기화, 자기 자신·USER·SUPER_ADMIN 대상 금지; Refresh·Access 세션 무효화; ADMIN_MFA_REQUIRED=true이면 다음 로그인에서 재등록)
 			- **1:1 문의:** 목록 `GET /api/v1/admin/inquiries`, 상세 `GET /api/v1/admin/inquiries/{inquiryId}`, \
 			답변·메모 `PATCH /api/v1/admin/inquiries/{inquiryId}`
 			- **상품 문의:** 목록 `GET /api/v1/admin/product-questions`, 상세 `GET /api/v1/admin/product-questions/{questionId}`, \
@@ -252,6 +254,10 @@ final class OpenApiGuide {
 			- **쿠폰:** 목록 `GET /api/v1/admin/coupons`, 등록 `POST /api/v1/admin/coupons`, \
 			수정(중지·재개 포함) `PUT /api/v1/admin/coupons/{couponId}`, 삭제 `DELETE /api/v1/admin/coupons/{couponId}`
 			- **적립금:** 내역(회원별 `memberId`) `GET /api/v1/admin/points`, 지급·차감 `POST /api/v1/admin/points`. \
+			POST는 `Idempotency-Key` 헤더(ASCII 영문·숫자·`._:-`, 1~128자)가 필수이며 원장 변경과 함께 저장하고 7일간 관리자 ID·이 API별로 보관합니다. \
+			최초 성공은 201과 `Idempotency-Replayed: false`, 같은 키·같은 요청을 7일 안에 재전송하면 원래 원장 결과를 201과 `Idempotency-Replayed: true`로 돌려줍니다. \
+			같은 키·다른 본문은 409 `IDEMPOTENCY_KEY_CONFLICT`입니다. 응답을 받지 못했으면 7일 안에 같은 키·본문으로 재시도하고, 새 작업에는 새 UUID 키를 씁니다. \
+			7일이 지나면 재전송 보호가 끝나 같은 키가 새 작업으로 처리될 수 있습니다. 보존 기록은 매일 04:35(Asia/Seoul)에 정리합니다.
 			회원의 지금 잔액은 회원 상세의 `pointBalance`
 			- **사업자 정보(푸터):** `GET /api/v1/admin/company`, `PUT /api/v1/admin/company`
 			- **약관·정책 문서(이용약관·개인정보 처리방침·이용안내·배송 안내):** 종류별 최신 `GET /api/v1/admin/legal-documents`, \
@@ -280,20 +286,32 @@ final class OpenApiGuide {
 
 			#### 가격·옵션·재고
 			- `basePrice`는 대표 판매가(목록·상세 표시, 가격순 정렬), `listPrice`는 정가(판매가보다 높으면 할인 표시)입니다. \
-			주문 단가는 옵션(SKU)의 `price`(최종 가격)입니다.
+			주문 단가는 옵션(SKU)의 `price`(기본가 대비 추가금이 아니라 최종 단가)입니다. `priceVisible`이 false면 고객 응답에서 가격은 null입니다.
 			- 옵션은 이름(`optionName`) 하나뿐이고 옵션 그룹은 없습니다. 사이즈·색상 조합은 "블랙 / L"처럼 이름에 씁니다.
+			- 고객 상세 `skus`에는 판매 중(`active`) 옵션만 나오며 `skus[].soldOut`은 해당 SKU 재고가 0 이하인지입니다. 상품 `soldOut`은 관리자가 품절로 지정했거나 판매 중 SKU가 전부 품절일 때 true입니다. \
+			주문 가능 여부는 서버가 다시 확인하고 주문 생성 시 재고를 예약 차감합니다. 결제 대기 만료·취소가 완료되면 재고를 복구합니다. 관리자는 비활성 옵션까지 볼 수 있고 `stock`은 현재 수량입니다.
+			- 상품별 배송 예정 문구는 `shippingEstimate`입니다. 배송비·방식은 `GET /api/v1/shipping-policy`가 기준이며, 상품별 구매 안내·배송비·배송 방식 필드는 없습니다.
 			- 옵션 추가는 `POST /api/v1/admin/products/{productId}/skus`, 이름·가격 수정은 `PATCH …/skus/{skuId}`, \
 			삭제는 `DELETE …/skus/{skuId}`입니다. 삭제는 주문 기록 때문에 지우지 않고 판매를 멈춥니다(`active: false`).
 			- 재고는 조정 API로만 바꿉니다: `POST /api/v1/admin/products/{productId}/skus/{skuId}/stock-adjustments`에 \
 			`delta`(입고는 양수, 파손·분실은 음수)와 `reason`. 목록에는 `skuCount`·`totalStock`, 옵션별 재고는 상세의 `skus[].stock`입니다.
 
 			#### 주문
-			- 상태 변경(`PATCH /api/v1/admin/orders/{orderId}`)은 `PREPARING`(상품 준비중), `SHIPPED`(배송중, 택배사·송장번호 필요), \
-			`DELIVERED`(배송완료)만 됩니다. 결제·입금·만료는 서버가 바꿉니다. \
-			순서는 `PAID` → `PREPARING` → `SHIPPED` → `DELIVERED` 한 단계씩이고, 건너뛰거나 되돌리면 409(`INVALID_ORDER_STATUS`)입니다. \
-			`SHIPPED`로 바꿀 때 송장이 없으면 같은 요청에 `courier`·`trackingNumber`를 함께 보냅니다(없으면 400 `INVOICE_REQUIRED`).
-			- 취소는 `cancellable`이 true일 때 `POST /api/v1/admin/orders/{orderId}/cancel`(`reason` 필수)입니다. \
-			결제된 주문은 전액 환불하고(쓴 쿠폰·적립금은 회원에게 돌려줌), 일부 상품만 취소할 수는 없습니다(반품은 아래 신청 처리). \
+			- 상태 변경(`PATCH /api/v1/admin/orders/{orderId}`)은 ADMIN·SUPER_ADMIN 전용입니다. 허용 전이와 영향은 아래와 같습니다.
+			| 현재 상태 | 허용 목표 상태 | 송장 | 환불·재고·혜택 영향 |
+			|---|---|---|---|
+			| PAID | PREPARING | 불필요 | 없음 |
+			| PREPARING | SHIPPED | 택배사·송장번호 필수 | 없음 |
+			| SHIPPED | DELIVERED | 불필요 | 없음 |
+			| 나머지 상태 | 없음 | 등록 불가 | 없음 |
+			PENDING·PAYMENT_PROCESSING·WAITING_DEPOSIT·CANCEL_REQUESTED·DELIVERED·CANCELED·EXPIRED는 이 API로 상태를 바꿀 수 없습니다. \
+			전이를 건너뛰거나 되돌리면 409(`INVALID_ORDER_STATUS`)이고, 고객 취소 신청 처리 중 배송을 시작하면 409(`ORDER_CANCEL_CLAIM_PENDING`)입니다. \
+			`SHIPPED` 전이에 필요한 송장이 없으면 400 `INVOICE_REQUIRED`입니다. 송장·메모 변경은 결제·재고에 영향을 주지 않습니다.
+			- 관리자 취소 `POST /api/v1/admin/orders/{orderId}/cancel`은 ADMIN·SUPER_ADMIN 전용이고 `reason`이 필요합니다. 허용 상태는 `PENDING`, `WAITING_DEPOSIT`, `PAID`, `PREPARING`뿐입니다. \
+			`PENDING`은 바로 `EXPIRED`, `WAITING_DEPOSIT`는 PG 취소 확인 뒤 `EXPIRED`, `PAID`·`PREPARING`은 PG 전액 환불 뒤 `CANCELED`가 됩니다. \
+			모두 주문 생성 때 예약한 재고와 쿠폰·사용 적립금을 복구하며, 결제 완료 주문은 판매 수량도 줄입니다. 일부 취소는 지원하지 않습니다. \
+			PG 응답이 불명확하면 `CANCEL_REQUESTED`로 유지하고 202 `CANCEL_PENDING_CONFIRMATION`으로 응답해 보정 작업이 조회·재시도합니다. \
+			PG가 확실히 거절하면 취소 전 상태를 복구하고 502 `CANCEL_FAILED`입니다. 그 밖의 상태는 409 `CANCEL_NOT_ALLOWED`, 없는 주문은 404입니다. \
 			주문 상세의 `discountAmount`는 쿠폰 할인, `pointsUsed`는 쓴 적립금, `memberCouponId`는 쓴 쿠폰입니다.
 			- 가상계좌로 입금까지 끝난 주문(`refundAccountRequired`가 true)은 고객에게 받은 환불 계좌를 `refundAccount`로 함께 \
 			보냅니다(은행 선택지는 `GET /api/v1/refund-banks`). 없으면 400 `REFUND_ACCOUNT_REQUIRED`입니다.
@@ -356,6 +374,7 @@ final class OpenApiGuide {
 			비우면 "관리자 지급"·"관리자 차감"입니다. 잔액보다 많이 빼면 409(`POINTS_INSUFFICIENT`)입니다.
 
 			#### 서버에 없는 기능 (real 모드에서는 메뉴를 숨깁니다)
+			구매 발주 주문 관리 API(발주서 전송·발주 이력·발주 상태 관리)는 없습니다. 발주처·상품 연결만 관리할 수 있습니다. \
 			발주(주문을 발주처로 보내기·발주 기록), 일부 상품 취소, 회수 택배 자동 접수(송장은 직접 입력), \
 			부분 반품으로 무료배송 기준 아래가 된 주문의 처음 배송비 다시 받기, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인 설정, \
 			상품·카테고리·회원 유형 지정 쿠폰과 쿠폰 함께 쓰기, 구매 적립·적립금 자동 소멸, \

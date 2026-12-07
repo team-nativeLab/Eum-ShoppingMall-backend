@@ -203,10 +203,16 @@ class AdminApiTests {
 	@Test
 	void 최고관리자만_역할을_바꾸고_변경된_회원의_토큰을_폐기한다() throws Exception {
 		long superAdminId = insertMember("super@example.com", "최고관리자", "SUPER_ADMIN");
+		long otherSuperAdminId = insertMember("other-super@example.com", "다른 최고관리자", "SUPER_ADMIN");
 		long memberId = insertMember("role-target@example.com", "대상 회원", "ADMIN");
 		String accessToken = JsonPath.read(adminLogin("role-target@example.com", PASSWORD)
 				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.accessToken");
 		refreshTokenService.issue(memberId, 0);
+		mockMvc.perform(patch("/api/v1/admin/users/{userId}/role", memberId).with(anonymous())
+				.contentType(MediaType.APPLICATION_JSON).content("""
+						{"role":"USER"}
+						"""))
+				.andExpect(status().isUnauthorized());
 
 		mockMvc.perform(patch("/api/v1/admin/users/{userId}/role", memberId).with(superAdmin(superAdminId))
 				.contentType(MediaType.APPLICATION_JSON).content("""
@@ -233,6 +239,12 @@ class AdminApiTests {
 						{"role":"USER"}
 						"""))
 				.andExpect(status().isForbidden());
+		mockMvc.perform(patch("/api/v1/admin/users/{userId}/role", otherSuperAdminId).with(superAdmin(superAdminId))
+				.contentType(MediaType.APPLICATION_JSON).content("""
+						{"role":"USER"}
+						"""))
+				.andExpect(status().isForbidden());
+		assertThat(roleOf("other-super@example.com")).isEqualTo("SUPER_ADMIN");
 		mockMvc.perform(patch("/api/v1/admin/users/{userId}/role", memberId).with(superAdmin(superAdminId))
 				.contentType(MediaType.APPLICATION_JSON).content("""
 						{"role":"SUPER_ADMIN"}
@@ -240,6 +252,14 @@ class AdminApiTests {
 				.andExpect(status().isBadRequest());
 
 		entityManager.flush();
+		assertThat(jdbcTemplate.queryForList("""
+				select concat(action, ':', response_status) from admin_audit_log
+				where actor_member_id = ? and target_type = 'users' and target_id in (?, ?, ?)
+				order by id
+				""", String.class, superAdminId, String.valueOf(memberId), String.valueOf(superAdminId),
+				String.valueOf(otherSuperAdminId)))
+				.contains("PATCH:200", "PATCH:403");
+
 		jdbcTemplate.update("update member set status = 'SUSPENDED' where id = ?", memberId);
 		entityManager.clear();
 		mockMvc.perform(patch("/api/v1/admin/users/{userId}/role", memberId).with(superAdmin(superAdminId))
@@ -1152,6 +1172,8 @@ class AdminApiTests {
 	void 이미지를_올리면_서버가_정한_이름으로_저장하고_누구나_내려받을_수_있다() throws Exception {
 		byte[] png = { (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4 };
 		MockMultipartFile file = new MockMultipartFile("file", "../../evil.jsp", "text/plain", png);
+		mockMvc.perform(multipart("/api/v1/uploads").file(file).with(anonymous()))
+				.andExpect(status().isUnauthorized());
 
 		String body = mockMvc.perform(multipart("/api/v1/uploads").file(file))
 				.andExpect(status().isOk())

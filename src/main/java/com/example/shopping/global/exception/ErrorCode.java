@@ -48,6 +48,7 @@ public enum ErrorCode {
 	ADMIN_MFA_LOCKED(HttpStatus.TOO_MANY_REQUESTS, "인증 코드를 여러 번 틀려 잠시 제한되었습니다. 15분 후 다시 시도해 주세요."),
 	ADMIN_MFA_SETUP_REQUIRED(HttpStatus.BAD_REQUEST, "OTP를 먼저 등록해 주세요."),
 	ADMIN_MFA_ALREADY_ENABLED(HttpStatus.CONFLICT, "이미 OTP를 등록했습니다. 기기를 바꾸려면 최고 관리자에게 초기화를 요청해 주세요."),
+	ADMIN_MFA_RESET_TARGET_INVALID(HttpStatus.CONFLICT, "OTP 초기화 대상은 일반 관리자여야 합니다."),
 	MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."),
 	ADDRESS_NOT_FOUND(HttpStatus.NOT_FOUND, "배송지를 찾을 수 없습니다."),
 	ADDRESS_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "배송지는 10개까지 저장할 수 있습니다. 쓰지 않는 배송지를 지워 주세요."),
@@ -139,6 +140,9 @@ public enum ErrorCode {
 	POINTS_INSUFFICIENT(HttpStatus.CONFLICT, "보유 적립금이 부족합니다."),
 	POINTS_EXCEED_ORDER(HttpStatus.BAD_REQUEST, "쿠폰 할인 후 상품 금액보다 많은 적립금을 쓸 수 없습니다."),
 	POINTS_ZERO_AMOUNT(HttpStatus.BAD_REQUEST, "0원은 지급하거나 차감할 수 없습니다."),
+	IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "Idempotency-Key 헤더를 보내 주세요."),
+	IDEMPOTENCY_KEY_INVALID(HttpStatus.BAD_REQUEST, "Idempotency-Key는 영문·숫자·._:-로 된 1~128자여야 합니다."),
+	IDEMPOTENCY_KEY_CONFLICT(HttpStatus.CONFLICT, "이미 다른 요청에 사용한 Idempotency-Key입니다. 새 키를 만들어 주세요."),
 
 	// 취소·반품·교환 신청(#258)
 	CLAIM_NOT_FOUND(HttpStatus.NOT_FOUND, "취소·반품·교환 신청을 찾을 수 없습니다."),

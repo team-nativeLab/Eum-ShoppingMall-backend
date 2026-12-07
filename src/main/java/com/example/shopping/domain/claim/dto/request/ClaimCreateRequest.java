@@ -35,7 +35,7 @@ import jakarta.validation.constraints.Size;
  *                      교환은 품목마다 받을 옵션(exchangeSkuId)을 고를 수 있다.
  * @param returnMethod  반품·교환 상품을 보내는 방법. PICKUP(방문 회수), DIRECT(직접 발송). 반품·교환에 필수, 취소는 보내지 않는다.
  * @param returnAddress 회수지(방문 회수할 곳, 직접 발송이면 보내는 사람). 반품·교환에 필수, 취소는 보내지 않는다.
- * @param attachments   첨부 파일 정보(5개 이하, 파일 하나 6,000,000바이트 이하). 파일은 올리지 않고 이름·형식·크기만 저장한다.
+	 * @param attachments   사진 업로드 기능은 없다. 호환 목적의 파일 메타데이터(최대 5개, 하나 6MB)만 저장하며 이미지 바이트·URL은 받지 않는다.
  * @param refundAccount 환불받을 계좌. 가상계좌로 입금까지 끝난 주문(주문 상세 refundAccountRequired가 true)의 반품과 결제 뒤
  *                      취소에 필수다. 다른 결제 수단이나 교환이면 보내지 않는다.
  */
@@ -124,7 +124,7 @@ public record ClaimCreateRequest(
 	}
 
 	/**
-	 * 첨부 파일 정보
+	 * 실제 파일이 아닌 호환용 첨부 메타데이터. 사진 업로드·URL·다운로드 기능은 제공하지 않는다.
 	 *
 	 * @param fileName  파일 이름(255자 이하)
 	 * @param mimeType  파일 형식(예: image/jpeg, 100자 이하)

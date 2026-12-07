@@ -33,7 +33,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param modelName         모델명. 없으면 null
  * @param summary           한 줄 요약. 없으면 null
  * @param countryOfOrigin   원산지. 없으면 null
- * @param shippingEstimate  배송 예정 안내. 없으면 null
+ * @param shippingEstimate  이 상품의 배송 예정 문구. 배송비·방식은 전역 배송 정책이 기준이며 없으면 null
  * @param descriptionFormat 상품 설명 서식. PLAIN(평문), RICH_V1(제한된 서식)
  * @param images            상세 갤러리. 첫 이미지가 대표 이미지(imageUrl)다.
  * @param specifications    사양 표(순서대로)
@@ -56,7 +56,7 @@ public record AdminProductDetailResponse(Long id, Long categoryId, String name, 
 	 * @param id         옵션(SKU) ID
 	 * @param optionName 옵션 이름(100자 이하). 옵션 그룹이 없어 조합은 이름에 쓴다(예: 블랙 / L)
 	 * @param price      옵션 판매가(원). 기본가에 더하는 금액이 아니라 장바구니·주문에 그대로 쓰는 최종 단가다.
-	 * @param stock      재고 수량
+	 * @param stock      해당 SKU의 현재 재고 수량. 주문 생성 때 예약 차감하고 결제 만료·취소 때 복구한다.
 	 * @param active     판매하는 옵션인지. 옵션을 삭제하면 false
 	 */
 	@Schema(name = "AdminProductSkuResponse")

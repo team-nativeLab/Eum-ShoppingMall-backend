@@ -26,6 +26,8 @@ import com.example.shopping.domain.member.service.AdminMfaService;
 import com.example.shopping.global.response.ApiResponse;
 import com.example.shopping.global.response.PageResponse;
 import com.example.shopping.global.security.CurrentMember;
+import com.example.shopping.global.exception.ApiErrorCodes;
+import com.example.shopping.global.exception.ErrorCode;
 
 import lombok.RequiredArgsConstructor;
 
@@ -64,22 +66,30 @@ public class AdminMemberController {
 	}
 
 	/**
-	 * 최고 관리자가 회원의 일반·관리자 역할을 바꾼다.
+	 * SUPER_ADMIN만 USER↔ADMIN으로 역할을 바꿀 수 있다. 자기 역할 변경은 금지하고 SUPER_ADMIN은 역할 변경 대상으로 받지 않는다.
+	 * 따라서 마지막 SUPER_ADMIN도 강등·변경될 수 없다. 실제 변경과 권한 없는 시도는 감사 로그에 actor·target·시각·결과를 남긴다.
+	 * 인증이 없으면 401, 권한·자기 대상·SUPER_ADMIN 대상은 403, 대상이 없으면 404다.
 	 *
 	 * @param userId 회원 ID
 	 */
 	@PatchMapping("/{userId}/role")
+	@ApiErrorCodes({ ErrorCode.FORBIDDEN, ErrorCode.MEMBER_NOT_FOUND, ErrorCode.ACCOUNT_SUSPENDED })
 	public ApiResponse<AdminMemberDetailResponse> changeRole(@AuthenticationPrincipal Jwt jwt,
 			@PathVariable Long userId, @Valid @RequestBody AdminMemberRoleUpdateRequest request) {
 		return ApiResponse.ok(adminMemberService.changeRole(CurrentMember.id(jwt), userId, request.role()));
 	}
 
 	/**
-	 * 최고 관리자가 관리자의 OTP를 지운다(기기 분실·교체, #164). 그 관리자는 다시 로그인해 새로 등록한다.
+	 * SUPER_ADMIN만 다른 ADMIN의 MFA를 초기화한다. 자기 자신과 USER·SUPER_ADMIN 대상은 금지한다.
+	 * MFA 비밀 키와 대기 로그인 challenge를 지우고 모든 Refresh 토큰과 기존 Access 세션을 무효화한다.
+	 * ADMIN_MFA_REQUIRED=true이면 다음 로그인에서 MFA 재등록을 요구하고, false이면 전역 설정대로 OTP 로그인을 요구하지 않는다.
+	 * 성공·403 거절은 actor·target·시각·결과를 감사 로그에 남긴다.
+	 * 인증이 없으면 401, 권한·자기 대상은 403, 대상이 없으면 404, ADMIN이 아닌 대상은 409(ADMIN_MFA_RESET_TARGET_INVALID)다.
 	 *
 	 * @param userId OTP를 초기화할 관리자의 회원 ID
 	 */
 	@DeleteMapping("/{userId}/mfa")
+	@ApiErrorCodes({ ErrorCode.FORBIDDEN, ErrorCode.MEMBER_NOT_FOUND, ErrorCode.ADMIN_MFA_RESET_TARGET_INVALID })
 	public ApiResponse<Void> resetMfa(@AuthenticationPrincipal Jwt jwt, @PathVariable Long userId) {
 		adminMfaService.reset(CurrentMember.id(jwt), userId);
 		return ApiResponse.ok(null);

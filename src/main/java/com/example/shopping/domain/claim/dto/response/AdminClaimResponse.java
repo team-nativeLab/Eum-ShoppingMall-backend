@@ -31,7 +31,7 @@ import com.example.shopping.domain.history.dto.StatusHistoryResponse;
  * @param returnTrackingNumber   회수 송장번호. 넣기 전이면 null
  * @param exchangeCourier        교환 상품을 보낸 택배사(교환만). 넣기 전이면 null
  * @param exchangeTrackingNumber 교환 상품 송장번호(교환만). 넣기 전이면 null
- * @param attachments         첨부 파일 정보(파일은 서버에 없다)
+	 * @param attachments         호환용 첨부 메타데이터만 반환한다. 파일 바이트와 URL은 저장·반환하지 않는다.
  * @param adminMemo           고객에게 보이지 않는 내부 메모
  * @param shippingFee         반품이면 환불에서 뺀 반품 배송비, 교환이면 고객이 낼 교환 배송비(원)
  * @param refundAmount        반품으로 결제 수단에 돌려준 금액(원). shippingFeeRefund가 들어 있다

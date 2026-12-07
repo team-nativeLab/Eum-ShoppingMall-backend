@@ -411,7 +411,9 @@ class CouponPointApiTests {
 
 	private ResultActions adjustPoints(long memberId, long amount, String reason, String description)
 			throws Exception {
-		return mockMvc.perform(post("/api/v1/admin/points").with(admin()).contentType(MediaType.APPLICATION_JSON)
+		return mockMvc.perform(post("/api/v1/admin/points").with(admin())
+				.header("Idempotency-Key", java.util.UUID.randomUUID())
+				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
 						{"memberId":%d,"amount":%d,"reason":"%s","description":%s}
 						""".formatted(memberId, amount, reason, description == null ? "null" : "\"" + description + "\"")));
