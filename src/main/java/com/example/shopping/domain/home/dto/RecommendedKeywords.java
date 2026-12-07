@@ -30,4 +30,14 @@ public record RecommendedKeywords(
 	public static RecommendedKeywords empty() {
 		return new RecommendedKeywords(List.of());
 	}
+
+	/** 저장된 값에서 비어 있거나 공백뿐인 검색어를 뺀다. 저장할 때는 검증이 이런 값을 거절한다. */
+	public RecommendedKeywords withoutBlank() {
+		if (keywords == null) {
+			return empty();
+		}
+		return new RecommendedKeywords(keywords.stream()
+				.filter(keyword -> keyword != null && !keyword.isBlank())
+				.toList());
+	}
 }

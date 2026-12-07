@@ -29,6 +29,9 @@ import com.example.shopping.domain.product.entity.ProductReview;
 import com.example.shopping.domain.product.entity.ProductStatus;
 import com.example.shopping.domain.product.repository.ProductRepository;
 import com.example.shopping.domain.product.repository.ProductReviewRepository;
+import com.example.shopping.domain.upload.entity.CustomerUpload;
+import com.example.shopping.domain.upload.entity.CustomerUploadUsage;
+import com.example.shopping.domain.upload.service.CustomerUploadService;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.PageResponse;
@@ -50,18 +53,22 @@ public class ProductReviewService {
 	private final ProductReviewRepository reviewRepository;
 	private final ProductRepository productRepository;
 	private final MemberRepository memberRepository;
+	private final CustomerUploadService customerUploadService;
 
 	/**
 	 * 보이는 리뷰 목록. 작성자 이름은 가린다.
 	 *
-	 * @param sort     latest(기본) | rating_high | rating_low
-	 * @param viewerId 로그인한 회원. 비회원이면 null
+	 * @param sort      latest(기본) | rating_high | rating_low
+	 * @param photoOnly true면 사진이 한 장 이상 있는 리뷰만
+	 * @param viewerId  로그인한 회원. 비회원이면 null
 	 */
-	public PageResponse<ProductReviewResponse> list(Long productId, String sort, Long viewerId, Pageable pageable) {
+	public PageResponse<ProductReviewResponse> list(Long productId, String sort, boolean photoOnly, Long viewerId,
+			Pageable pageable) {
 		visibleProduct(productId);
 		Pageable page = PageRequest.of(pageable.getPageNumber(), Math.min(pageable.getPageSize(), MAX_PAGE_SIZE),
 				ReviewSort.from(sort).sort);
-		Page<ProductReview> reviews = reviewRepository.findByProductIdAndVisibleTrue(productId, page);
+		Page<ProductReview> reviews = photoOnly ? reviewRepository.findPhotoReviews(productId, page)
+				: reviewRepository.findByProductIdAndVisibleTrue(productId, page);
 		Map<Long, Member> authors = AuthorNames.load(memberRepository, reviews.map(ProductReview::getMemberId).toSet());
 		return PageResponse.from(reviews.map(review -> ProductReviewResponse.of(review,
 				AuthorNames.masked(authors.get(review.getMemberId())), viewerId)));
@@ -80,7 +87,8 @@ public class ProductReviewService {
 		long total = counts.values().stream().mapToLong(Long::longValue).sum();
 		long ratingSum = counts.entrySet().stream().mapToLong(entry -> entry.getKey() * entry.getValue()).sum();
 		Double average = total == 0 ? null : Math.round(ratingSum * 10.0 / total) / 10.0;
-		return new ProductReviewSummaryResponse(productId, average, total, counts, 0);
+		return new ProductReviewSummaryResponse(productId, average, total, counts,
+				reviewRepository.countVisiblePhotoReviews(productId));
 	}
 
 	/**
@@ -101,10 +109,17 @@ public class ProductReviewService {
 		if (reviewRepository.existsByOrderItemId(item.getId())) {
 			throw new BusinessException(ErrorCode.REVIEW_ALREADY_WRITTEN);
 		}
+		// 사진은 내가 올렸고 아직 쓰지 않은 업로드만 붙인다(1-4). 리뷰 저장이 실패하면 사용 기록도 함께 되돌린다.
+		List<String> imageUrls = customerUploadService.use(memberId, request.imageKeys(), CustomerUploadUsage.REVIEW)
+				.stream()
+				.map(CustomerUpload::getUrl)
+				.toList();
 		ProductReview review;
 		try {
-			review = reviewRepository.saveAndFlush(ProductReview.create(product, memberId, item.getId(),
-					request.rating(), request.content().trim(), item.getOptionName()));
+			ProductReview created = ProductReview.create(product, memberId, item.getId(), request.rating(),
+					request.content().trim(), item.getOptionName());
+			created.attachImages(imageUrls);
+			review = reviewRepository.saveAndFlush(created);
 		} catch (DataIntegrityViolationException e) {
 			// 같은 품목으로 동시에 들어온 요청은 유니크 제약이 막는다.
 			throw new BusinessException(ErrorCode.REVIEW_ALREADY_WRITTEN);

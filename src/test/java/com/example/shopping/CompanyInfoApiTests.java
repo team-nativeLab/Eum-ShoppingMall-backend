@@ -42,10 +42,22 @@ class CompanyInfoApiTests {
 
 	@Test
 	@WithAnonymousUser
-	void 저장하지_않은_사업자_정보는_404다() throws Exception {
+	void 저장하지_않은_사업자_정보도_200이고_같은_모양의_빈_값이다() throws Exception {
+		// 3-4: 404를 주지 않는다. 문자열 항목은 빈 문자열, 없을 수 있는 값은 null이다.
 		mockMvc.perform(get("/api/v1/company"))
-				.andExpect(status().isNotFound())
-				.andExpect(jsonPath("$.code").value("CONTENT_NOT_FOUND"));
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.success").value(true))
+				.andExpect(jsonPath("$.data.companyName").value(""))
+				.andExpect(jsonPath("$.data.representative").value(""))
+				.andExpect(jsonPath("$.data.businessRegistrationNumber").value(""))
+				.andExpect(jsonPath("$.data.mailOrderSalesNumber").value(""))
+				.andExpect(jsonPath("$.data.address").value(""))
+				.andExpect(jsonPath("$.data.email").value(""))
+				.andExpect(jsonPath("$.data.privacyOfficer").value(""))
+				.andExpect(jsonPath("$.data.customerCenterPhone").value(""))
+				.andExpect(jsonPath("$.data.customerCenterHours").value(""))
+				.andExpect(jsonPath("$.data.quoteEmail").doesNotExist())
+				.andExpect(jsonPath("$.data.customerCenterTel").doesNotExist());
 	}
 
 	@Test

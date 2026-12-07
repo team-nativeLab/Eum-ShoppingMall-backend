@@ -36,6 +36,12 @@ public class UploadService {
 			"image/gif", "gif",
 			"image/webp", "webp");
 
+	private static final Map<String, String> CONTENT_TYPES = Map.of(
+			"jpg", "image/jpeg",
+			"png", "image/png",
+			"gif", "image/gif",
+			"webp", "image/webp");
+
 	private final FileStorage fileStorage;
 
 	// upload.storage=s3일 때만 있다.
@@ -43,6 +49,14 @@ public class UploadService {
 
 	/** JPG, PNG, GIF, WEBP 이미지만 받는다. */
 	public UploadResponse uploadImage(MultipartFile file) {
+		return new UploadResponse(storeImage(file).url());
+	}
+
+	/**
+	 * 관리자·고객 업로드가 함께 쓰는 저장. 5MB를 넘으면 413(FILE_TOO_LARGE), 파일 앞부분(시그니처)이 JPG·PNG·GIF·WEBP가 아니면
+	 * 400(INVALID_FILE)이다. 파일명과 브라우저가 보낸 형식은 믿지 않는다.
+	 */
+	public StoredImage storeImage(MultipartFile file) {
 		if (file.getSize() > MAX_FILE_BYTES) {
 			throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
 		}
@@ -52,11 +66,24 @@ public class UploadService {
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
 		}
+		if (content.length > MAX_FILE_BYTES) {
+			throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
+		}
 		String extension = detectImageExtension(content);
 		if (extension == null) {
 			throw new BusinessException(ErrorCode.INVALID_FILE);
 		}
-		return new UploadResponse(fileStorage.store(content, extension));
+		return new StoredImage(fileStorage.store(content, extension), CONTENT_TYPES.get(extension), content.length);
+	}
+
+	/**
+	 * 저장한 이미지
+	 *
+	 * @param url         공개 주소
+	 * @param contentType 실제 내용으로 판별한 형식(image/jpeg 등)
+	 * @param sizeBytes   크기(바이트)
+	 */
+	public record StoredImage(String url, String contentType, long sizeBytes) {
 	}
 
 	/**

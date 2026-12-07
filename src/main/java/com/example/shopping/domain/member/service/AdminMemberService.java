@@ -67,7 +67,8 @@ public class AdminMemberService {
 			throw new BusinessException(ErrorCode.FORBIDDEN);
 		}
 		if (actorId.equals(targetId)) {
-			throw new BusinessException(ErrorCode.FORBIDDEN);
+			// 자기 권한 변경은 잘못된 요청(400)이다. 권한이 없는 것과 구분해 화면이 안내 문구를 고르게 한다.
+			throw new BusinessException(ErrorCode.SELF_ROLE_CHANGE_NOT_ALLOWED);
 		}
 		Member target = memberRepository.findById(targetId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));

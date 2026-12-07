@@ -92,6 +92,9 @@ class ClaimApiTests {
 	@Autowired
 	private ClaimRefundScheduler claimRefundScheduler;
 
+	@Autowired
+	private com.example.shopping.domain.claim.repository.ClaimAttachmentImageReferences claimAttachmentImageReferences;
+
 	@MockitoBean
 	private PaymentGateway paymentGateway;
 
@@ -199,6 +202,51 @@ class ClaimApiTests {
 		mockMvc.perform(get("/api/v1/admin/claims/{claimId}", claimId + 10_000).with(admin()))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value("CLAIM_NOT_FOUND"));
+	}
+
+	@Test
+	void 고객이_올린_이미지를_fileKey로_신청에_붙이고_남의_이미지는_붙일_수_없다() throws Exception {
+		long sku = insertProductWithSku("사진 첨부 상품", 15000, 10);
+		String orderNo = orderAndPay(buyer, items(sku, 1), null, 0);
+		deliver(orderNo);
+		long itemId = orderItemIds(orderNo).get(0);
+		byte[] jpeg = { (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 16, 'J', 'F', 'I', 'F' };
+		String mine = uploadedFileKey(buyer, jpeg);
+		String others = uploadedFileKey(other, jpeg);
+		String myUrl = jdbcTemplate.queryForObject("select url from customer_upload where file_key = ?", String.class,
+				mine);
+		String attachments = """
+				"items":[{"orderItemId":%d,"quantity":1}],
+				"attachments":[{"fileName":"damage.jpg","mimeType":"image/jpeg","sizeBytes":10,"fileKey":"%s"},
+				               {"fileName":"memo.pdf","mimeType":"application/pdf","sizeBytes":20}]
+				""";
+
+		claimExpecting(orderNo, """
+				{"type":"RETURN","reason":"상품 불량","description":"흠집이 있어요",%s,%s}
+				""".formatted(RETURN_INFO, attachments.formatted(itemId, others)), 400, "UPLOAD_FILE_KEY_INVALID");
+		claim(buyer, orderNo, """
+				{"type":"RETURN","reason":"상품 불량","description":"흠집이 있어요",%s,%s}
+				""".formatted(RETURN_INFO, attachments.formatted(itemId, mine)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.attachments[0].fileName").value("damage.jpg"))
+				.andExpect(jsonPath("$.data.attachments[0].fileKey").value(mine))
+				.andExpect(jsonPath("$.data.attachments[0].url").value(myUrl))
+				// fileKey 없이 정보만 보낸 첨부는 예전처럼 저장하고 주소가 없다.
+				.andExpect(jsonPath("$.data.attachments[1].fileName").value("memo.pdf"))
+				.andExpect(jsonPath("$.data.attachments[1].url").doesNotExist());
+		entityManager.flush();
+		assertThat(jdbcTemplate.queryForObject("select used_for from customer_upload where file_key = ?", String.class,
+				mine)).isEqualTo("CLAIM");
+		assertThat(claimAttachmentImageReferences.findAllImageUrls()).contains(myUrl);
+	}
+
+	private String uploadedFileKey(long memberId, byte[] content) throws Exception {
+		String body = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+						.multipart("/api/v1/me/uploads")
+						.file(new org.springframework.mock.web.MockMultipartFile("file", "photo.jpg", "image/jpeg", content))
+						.with(member(memberId)))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		return JsonPath.read(body, "$.data.fileKey");
 	}
 
 	@Test

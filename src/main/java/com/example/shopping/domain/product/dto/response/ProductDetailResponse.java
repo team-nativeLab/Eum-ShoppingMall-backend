@@ -50,12 +50,14 @@ public record ProductDetailResponse(Long id, Long categoryId, String name, Strin
 		List<ProductDetailInfo.Specification> specifications, boolean featured, boolean todayDeal) {
 
 	/**
-	 * 상품 옵션
+	 * 상품 옵션(SKU). 고객 응답에는 재고 수량을 주지 않고 품절 여부(soldOut)만 준다. 판매를 멈춘(비활성) 옵션은 빠진다.
 	 *
 	 * @param id         옵션(SKU) ID. 장바구니 담기·주문에 보낸다.
 	 * @param optionName 옵션 이름
-	 * @param price      옵션 판매가(원). 기본가에 더하는 금액이 아니라 장바구니·주문에 그대로 쓰는 최종 단가다. 금액 미표시 상품이면 null
-	 * @param soldOut    해당 판매 SKU의 재고가 0 이하인지. 비활성 SKU는 응답에서 제외한다. 실제 주문 가능 여부는 서버가 다시 확인한다.
+	 * @param price      옵션 판매가(원). 최종 단가다. 상품 기본가(price)에 더하는 금액이 아니므로 기본가 + 옵션가로 계산하지 않는다.
+	 *                   장바구니·주문 금액은 이 값 × 수량이다. 금액 미표시 상품이면 null
+	 * @param soldOut    이 옵션의 재고가 0 이하인지(재고 수량 stock ≤ 0). 품절 옵션은 고를 수 없게 한다. 주문할 때 서버가 재고를 다시 확인해
+	 *                   부족하면 409(OUT_OF_STOCK)다.
 	 */
 	@Schema(name = "ProductSkuResponse")
 	public record SkuResponse(Long id, String optionName, Long price, boolean soldOut) {

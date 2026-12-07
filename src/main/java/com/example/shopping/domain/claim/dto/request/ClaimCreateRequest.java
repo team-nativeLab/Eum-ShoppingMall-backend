@@ -35,7 +35,8 @@ import jakarta.validation.constraints.Size;
  *                      교환은 품목마다 받을 옵션(exchangeSkuId)을 고를 수 있다.
  * @param returnMethod  반품·교환 상품을 보내는 방법. PICKUP(방문 회수), DIRECT(직접 발송). 반품·교환에 필수, 취소는 보내지 않는다.
  * @param returnAddress 회수지(방문 회수할 곳, 직접 발송이면 보내는 사람). 반품·교환에 필수, 취소는 보내지 않는다.
-	 * @param attachments   사진 업로드 기능은 없다. 호환 목적의 파일 메타데이터(최대 5개, 하나 6MB)만 저장하며 이미지 바이트·URL은 받지 않는다.
+	 * @param attachments   첨부 파일(최대 5개). 사진은 고객 이미지 업로드(POST /api/v1/me/uploads)로 먼저 올리고 받은 fileKey를 넣는다.
+	 *                      fileKey 없이 파일 정보(이름·형식·크기)만 보내는 예전 방식도 그대로 받는다(이 경우 이미지는 저장되지 않는다).
  * @param refundAccount 환불받을 계좌. 가상계좌로 입금까지 끝난 주문(주문 상세 refundAccountRequired가 true)의 반품과 결제 뒤
  *                      취소에 필수다. 다른 결제 수단이나 교환이면 보내지 않는다.
  */
@@ -124,11 +125,13 @@ public record ClaimCreateRequest(
 	}
 
 	/**
-	 * 실제 파일이 아닌 호환용 첨부 메타데이터. 사진 업로드·URL·다운로드 기능은 제공하지 않는다.
+	 * 첨부 파일. fileKey를 보내면 그 업로드 이미지를 신청에 붙이고(내가 올렸고 아직 쓰지 않은 이미지만, 아니면 400 UPLOAD_FILE_KEY_INVALID),
+	 * 신청 상세 attachments[].url로 볼 수 있다. fileKey 없이 보내면 예전처럼 파일 정보만 저장한다.
 	 *
 	 * @param fileName  파일 이름(255자 이하)
 	 * @param mimeType  파일 형식(예: image/jpeg, 100자 이하)
 	 * @param sizeBytes 크기(바이트, 0 이상 6,000,000 이하)
+	 * @param fileKey   고객 이미지 업로드(POST /api/v1/me/uploads)가 돌려준 fileKey. 없으면 파일 정보만 저장한다.
 	 */
 	@Schema(name = "ClaimAttachmentRequest")
 	public record Attachment(
@@ -143,6 +146,9 @@ public record ClaimCreateRequest(
 			@NotNull(message = "첨부 파일 크기를 확인해 주세요.")
 			@PositiveOrZero(message = "첨부 파일 크기를 확인해 주세요.")
 			@Max(value = OrderClaim.MAX_ATTACHMENT_BYTES, message = "첨부 파일은 하나에 6MB까지 붙일 수 있습니다.")
-			Long sizeBytes) {
+			Long sizeBytes,
+
+			@Size(max = 36, message = "첨부 파일 키를 확인해 주세요.")
+			String fileKey) {
 	}
 }

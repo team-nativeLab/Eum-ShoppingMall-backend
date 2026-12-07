@@ -140,9 +140,12 @@ public final class ApiPolicy {
 			"/api/v1/admin/product-questions",
 			"/api/v1/admin/product-questions/{questionId}",
 			"/api/v1/admin/reviews",
+			// 리뷰 신고(1-2)는 신고한 회원의 이름을 보여 준다.
+			"/api/v1/admin/review-reports",
 			"/api/v1/admin/suppliers",
 			"/api/v1/admin/quotes",
 			"/api/v1/admin/points",
+			"/api/v1/admin/points/idempotency-keys/{idempotencyKey}",
 			// 취소·반품·교환 신청(#258)은 회수지(이름·연락처·주소)를 보여 준다.
 			"/api/v1/admin/claims",
 			"/api/v1/admin/claims/{claimId}",
@@ -207,6 +210,10 @@ public final class ApiPolicy {
 			post("/api/v1/support/inquiries"),
 			// 회원만 쓰지만 공개 게시판이라 도배를 막는다.
 			post("/api/v1/products/*/questions"),
+			// 리뷰 신고(1-2)도 신고 도배를 막는다.
+			post("/api/v1/products/*/reviews/*/reports"),
+			// 고객 이미지 업로드(1-3)는 저장 공간을 쓰므로 도배를 막는다. 관리자 업로드와 같은 한도다.
+			post("/api/v1/me/uploads"),
 			post("/api/v1/orders"),
 			post("/api/v1/orders/*/cancel"),
 			// 취소·반품·교환 신청(#258)은 환불 계좌를 확인할 때 계좌인증 비용이 든다.

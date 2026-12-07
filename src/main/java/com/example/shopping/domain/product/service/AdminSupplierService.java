@@ -75,7 +75,8 @@ public class AdminSupplierService {
 		}
 		return new Supplier.Fields(request.companyName().trim(), request.contactName().trim(),
 				request.contactPhone().trim(), request.contactEmail().trim(), request.orderChannel(), orderEmail,
-				orderFax, text(request.address()), text(request.memo()));
+				orderFax, text(request.address()), text(request.memo()), request.orderDeadlineDays(),
+				request.autoOrderEnabled());
 	}
 
 	private static String text(String value) {

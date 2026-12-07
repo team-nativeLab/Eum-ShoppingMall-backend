@@ -1,6 +1,7 @@
 package com.example.shopping.domain.product.dto.response;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.product.entity.ProductReview;
@@ -22,6 +23,7 @@ import com.example.shopping.domain.product.entity.ProductReview;
  * @param adminReply     관리자 답글. 없으면 null
  * @param adminRepliedAt 답글 시각. 없으면 null
  * @param adminMemo      고객에게 보이지 않는 내부 메모(#223)
+ * @param images         사진(1-4). 사진이 없으면 빈 배열
  */
 public record AdminProductReviewResponse(
 		Long id,
@@ -37,13 +39,14 @@ public record AdminProductReviewResponse(
 		LocalDateTime createdAt,
 		String adminReply,
 		LocalDateTime adminRepliedAt,
-		String adminMemo) {
+		String adminMemo,
+		List<ReviewImageResponse> images) {
 
 	public static AdminProductReviewResponse of(ProductReview review, Member author) {
 		return new AdminProductReviewResponse(review.getId(), review.getProduct().getId(),
 				review.getProduct().getName(), review.getMemberId(), author == null ? null : author.getName(),
 				review.getOrderItemId(), review.getRating(), review.getContent(), review.getOptionLabel(),
 				review.isVisible(), review.getCreatedAt(), review.getAdminReply(), review.getAdminRepliedAt(),
-				review.getAdminMemo());
+				review.getAdminMemo(), ReviewImageResponse.of(review));
 	}
 }

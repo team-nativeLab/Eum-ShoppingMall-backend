@@ -113,13 +113,15 @@ public record ClaimResponse(Long id, String orderNo, ClaimType type, ClaimStatus
 	 * @param fileName  파일 이름
 	 * @param mimeType  파일 형식
 	 * @param sizeBytes 크기(바이트)
+	 * @param fileKey   고객 이미지 업로드의 fileKey. 파일 정보만 보낸 첨부면 null
+	 * @param url       올린 이미지의 공개 주소. 파일 정보만 보낸 첨부면 null
 	 */
 	@Schema(name = "ClaimAttachmentResponse")
-	public record AttachmentResponse(String fileName, String mimeType, long sizeBytes) {
+	public record AttachmentResponse(String fileName, String mimeType, long sizeBytes, String fileKey, String url) {
 
 		static AttachmentResponse from(ClaimAttachment attachment) {
 			return new AttachmentResponse(attachment.getFileName(), attachment.getMimeType(),
-					attachment.getSizeBytes());
+					attachment.getSizeBytes(), attachment.getFileKey(), attachment.getUrl());
 		}
 	}
 }

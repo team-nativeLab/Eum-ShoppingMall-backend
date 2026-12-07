@@ -2,7 +2,9 @@ package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.UUID;
@@ -67,6 +69,46 @@ class AdminPointIdempotencyTests {
 		assertThat(retry.getResponse().getHeader("Idempotency-Replayed")).isEqualTo("true");
 		assertThat(balance()).isEqualTo(125);
 		assertThat(ledgerCount()).isOne();
+	}
+
+	@Test
+	void 같은_키의_처리_결과를_GET으로_조회하고_조회는_아무것도_바꾸지_않는다() throws Exception {
+		String key = "grant:" + UUID.randomUUID();
+		MvcResult first = adjust(key, 300, "이벤트 보상").andExpect(status().isCreated()).andReturn();
+		Number firstId = JsonPath.read(first.getResponse().getContentAsString(), "$.data.id");
+
+		for (int i = 0; i < 2; i++) {
+			mockMvc.perform(get("/api/v1/admin/points/idempotency-keys/{key}", key).with(admin()))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.data.idempotencyKey").value(key))
+					.andExpect(jsonPath("$.data.result.id").value(firstId))
+					.andExpect(jsonPath("$.data.result.amount").value(300))
+					.andExpect(jsonPath("$.data.processedAt").exists())
+					.andExpect(jsonPath("$.data.expiresAt").exists());
+		}
+		assertThat(balance()).isEqualTo(300);
+		assertThat(ledgerCount()).isOne();
+
+		// 키 범위는 관리자마다다. 다른 관리자에게는 없는 키다.
+		long otherAdmin = insertMember("admin2-" + UUID.randomUUID() + "@example.test", "ADMIN");
+		mockMvc.perform(get("/api/v1/admin/points/idempotency-keys/{key}", key)
+						.with(jwt().jwt(token -> token.subject(String.valueOf(otherAdmin)))
+								.authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_NOT_FOUND"));
+		mockMvc.perform(get("/api/v1/admin/points/idempotency-keys/{key}", "never-used-" + UUID.randomUUID())
+						.with(admin()))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_NOT_FOUND"));
+		mockMvc.perform(get("/api/v1/admin/points/idempotency-keys/{key}", "bad key!").with(admin()))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_INVALID"));
+		// 키 없이 지급하면 400이고 아무것도 지급하지 않는다.
+		mockMvc.perform(post("/api/v1/admin/points").with(admin()).contentType(MediaType.APPLICATION_JSON)
+						.content(body(100, "키 없음")))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REQUIRED"));
+		assertThat(balance()).isEqualTo(300);
 	}
 
 	@Test

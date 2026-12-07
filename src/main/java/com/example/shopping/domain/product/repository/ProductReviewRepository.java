@@ -13,11 +13,34 @@ import com.example.shopping.domain.order.entity.OrderItem;
 import com.example.shopping.domain.order.entity.OrderItemStatus;
 import com.example.shopping.domain.order.entity.OrderStatus;
 import com.example.shopping.domain.product.entity.ProductReview;
+import com.example.shopping.domain.upload.service.ImageReferences;
 
-public interface ProductReviewRepository extends JpaRepository<ProductReview, Long> {
+public interface ProductReviewRepository extends JpaRepository<ProductReview, Long>, ImageReferences {
 
 	/** 고객에게 보이는 리뷰. 정렬은 서비스가 정한다. */
 	Page<ProductReview> findByProductIdAndVisibleTrue(Long productId, Pageable pageable);
+
+	/** 고객에게 보이는 사진 리뷰(사진이 한 장 이상). 정렬은 서비스가 정한다. */
+	@Query(value = """
+			select r from ProductReview r
+			where r.product.id = :productId and r.visible = true and r.images is not empty
+			""", countQuery = """
+			select count(r) from ProductReview r
+			where r.product.id = :productId and r.visible = true and r.images is not empty
+			""")
+	Page<ProductReview> findPhotoReviews(@Param("productId") Long productId, Pageable pageable);
+
+	/** 보이는 사진 리뷰 수 */
+	@Query("""
+			select count(r) from ProductReview r
+			where r.product.id = :productId and r.visible = true and r.images is not empty
+			""")
+	long countVisiblePhotoReviews(@Param("productId") Long productId);
+
+	/** 참조 없는 이미지 정리용. 숨긴 리뷰의 사진도 지우지 않는다. */
+	@Override
+	@Query("select distinct i.url from ProductReview r join r.images i")
+	List<String> findAllImageUrls();
 
 	/** 보이는 리뷰의 별점별 수. [별점, 수] */
 	@Query("""

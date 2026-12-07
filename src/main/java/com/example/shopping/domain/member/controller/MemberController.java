@@ -42,8 +42,12 @@ public class MemberController {
 		return ApiResponse.ok(memberService.getMe(CurrentMember.id(jwt)));
 	}
 
-	/** WEB-020 내 정보 수정 (이름·연락처) */
+	/**
+	 * WEB-020 내 정보 수정. 이름(name)만 받는다. 연락처(phone)를 보내면 400(PROFILE_PHONE_NOT_EDITABLE)이고 아무것도 바꾸지 않는다.
+	 * 본인인증·연락처 변경 API는 없다.
+	 */
 	@PatchMapping
+	@ApiErrorCodes({ ErrorCode.PROFILE_PHONE_NOT_EDITABLE, ErrorCode.INVALID_INPUT })
 	public ApiResponse<MeResponse> updateProfile(@AuthenticationPrincipal Jwt jwt,
 			@Valid @RequestBody ProfileUpdateRequest request) {
 		return ApiResponse.ok(memberService.updateProfile(CurrentMember.id(jwt), request));

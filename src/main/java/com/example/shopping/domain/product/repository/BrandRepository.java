@@ -3,7 +3,6 @@ package com.example.shopping.domain.product.repository;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -19,7 +18,8 @@ public interface BrandRepository extends JpaRepository<Brand, Long>, ImageRefere
 
 	List<Brand> findByVisibleTrueOrderBySortOrderAscNameAsc();
 
-	Optional<Brand> findFirstByVisibleTrueAndFeaturedTrueOrderBySortOrderAscIdAsc();
+	/** 보이는 대표 브랜드. 정렬 순서·ID 순 */
+	List<Brand> findByVisibleTrueAndFeaturedTrueOrderBySortOrderAscIdAsc();
 
 	boolean existsByName(String name);
 

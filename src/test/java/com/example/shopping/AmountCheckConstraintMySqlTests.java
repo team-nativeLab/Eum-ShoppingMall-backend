@@ -115,7 +115,9 @@ class AmountCheckConstraintMySqlTests {
 				"ck_order_claim_shipping_fee_refund", "ck_order_claim_item_quantity",
 				"ck_order_claim_attachment_size_bytes", "ck_order_item_returned_quantity",
 				// 리뷰 별점(1~5)과 상품의 리뷰 수·별점 합계(V28)
-				"ck_product_review_rating", "ck_product_review_count");
+				"ck_product_review_rating", "ck_product_review_count",
+				// 발주 수집 마감 기한(1~14일, V51)과 고객 업로드 크기(5MB 이하, V53)
+				"ck_supplier_order_deadline_days", "ck_customer_upload_size_bytes");
 	}
 
 	private long insertSku() {
