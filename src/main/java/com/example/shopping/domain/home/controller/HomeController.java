@@ -14,6 +14,8 @@ import com.example.shopping.domain.home.service.CompanyInfoService;
 import com.example.shopping.domain.home.service.HomeService;
 import com.example.shopping.global.response.ApiResponse;
 
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 
@@ -25,12 +27,35 @@ import lombok.RequiredArgsConstructor;
 @EnableConfigurationProperties(AppConfigResponse.class)
 public class HomeController {
 
+	private static final String HOME_EXAMPLE = """
+			{"success":true,"code":"SUCCESS","message":"OK","data":{
+			  "banners":[],"newProducts":[],"heroSlides":[],
+			  "promoBanners":[
+			    {"id":"mock-promo-1","title":["현장을 위한","맞춤 안전 솔루션"],
+			     "description":"공간과 환경에 맞는\\n최적의 솔루션을 제안합니다.",
+			     "imageUrl":"/assets/web/promo-blueprint-v2.webp","tone":"dark",
+			     "destination":"/category/respiratory-protection"},
+			    {"id":"mock-promo-2","title":["작은 변화가","큰 안전을 만듭니다."],
+			     "description":"안전맛집이 제안하는\\n안전 솔루션을 경험해 보십시오.",
+			     "imageUrl":"/assets/web/promo-concrete-v2.webp","tone":"light",
+			     "destination":"/category/hand-protection"},
+			    {"id":"mock-promo-3","title":["지속 가능한","안전의 가치"],
+			     "description":"지금도, 더 안전한 내일을 위해\\n안전맛집이 함께합니다.",
+			     "imageUrl":"/assets/web/promo-forest-v2.webp","tone":"dark",
+			     "destination":"/discounts"}
+			  ],"serviceBenefits":[],"featuredProducts":[]
+			},"timestamp":"2026-12-07T12:00:00+09:00"}
+			""";
+
 	private final HomeService homeService;
 	private final CompanyInfoService companyInfoService;
 	private final AppConfigResponse appConfig;
 
 	/** WEB-001, 002 메인 콘텐츠 (관리자 홈 편성, 노출 중인 배너, 신상품) */
 	@GetMapping("/home")
+	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true,
+			description = "프로모션 카드 제목은 줄 순서대로 title 배열에 담고, description은 줄바꿈을 포함한 문자열로 반환한다.",
+			content = @Content(mediaType = "application/json", examples = @ExampleObject(name = "프로모션 카드 포함 홈 응답", value = HOME_EXAMPLE)))
 	public ApiResponse<HomeResponse> home() {
 		return ApiResponse.ok(homeService.getHome());
 	}

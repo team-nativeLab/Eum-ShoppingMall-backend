@@ -7,6 +7,8 @@ import java.util.stream.Stream;
 import com.example.shopping.global.validation.ValidationPatterns;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -134,8 +136,8 @@ public record HomeLayout(
 	 * 홈 기획 배너 한 칸
 	 *
 	 * @param id          배너 구분 ID(영문·숫자·-·_ 50자 이내). 화면이 항목을 구분할 때 쓴다.
-	 * @param title       제목 줄(1~3줄)
-	 * @param description 설명. 줄바꿈(\n)으로 줄을 나눈다.
+	 * @param title       제목 줄(1~3줄). 표시할 줄 순서대로 문자열 배열에 넣는다.
+	 * @param description 설명. 한 문자열이며 JSON 줄바꿈(\n)을 그대로 화면 개행으로 표시한다.
 	 * @param imageUrl    업로드 API가 돌려준 주소나 웹의 정적 이미지(/assets/...)
 	 * @param tone        글자색 기준이 되는 배경 톤(dark, light)
 	 * @param destination 누르면 이동할 사이트 안 경로나 https 주소
@@ -147,8 +149,11 @@ public record HomeLayout(
 
 			@NotEmpty(message = "제목을 입력해 주세요.")
 			@Size(max = 3, message = "제목은 3줄까지입니다.")
+			@ArraySchema(arraySchema = @Schema(description = "제목을 줄 순서대로 담은 문자열 배열. 각 항목이 한 줄이다."))
 			List<@NotBlank(message = "빈 제목 줄은 넣을 수 없습니다.") @Size(max = 50, message = "제목 한 줄은 50자 이하여야 합니다.") String> title,
 
+			@Schema(description = "설명 문자열. 줄바꿈은 JSON의 \\n으로 표현하며 화면에서 줄을 나눈다.",
+					example = "공간과 환경에 맞는\\n최적의 솔루션을 제안합니다.")
 			@Size(max = 300, message = "설명은 300자 이하여야 합니다.")
 			String description,
 
