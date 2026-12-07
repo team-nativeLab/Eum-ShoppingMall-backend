@@ -24,7 +24,7 @@ import jakarta.validation.constraints.Size;
  * 하단 견적 문의 띠(ctaBand)는 견적 기능과 함께 화면에서 빠져 서버에서도 뺐다(#212). 이전에 저장한 편성이나 이전 화면이 보내는 ctaBand는 무시한다.
  *
  * @param heroSlides         히어로 슬라이드(최대 5개)
- * @param promoBanners       프로모션 배너(최대 6개)
+	 * @param promoBanners       프로모션 배너(최대 6개, 화면 표시 순서대로. 카드별 문구는 각 항목의 id로 식별)
  * @param serviceBenefits    배송·서비스 안내(최대 8개). 고객 홈에는 노출하는 안내만 나간다.
  * @param featuredProductIds 베스트 상품 ID(최대 100개). 겹치면 처음 것만 남긴다. 고객 홈에는 고객에게 보이는 상품만 나간다.
  *                           상품의 베스트 지정(featured)과 같은 목록이다(#219).
@@ -135,7 +135,7 @@ public record HomeLayout(
 	/**
 	 * 홈 기획 배너 한 칸
 	 *
-	 * @param id          배너 구분 ID(영문·숫자·-·_ 50자 이내). 화면이 항목을 구분할 때 쓴다.
+	 * @param id          카드 구분 ID(영문·숫자·-·_ 50자 이내). 해당 카드의 문구를 식별하며 문구 수정 때 유지한다.
 	 * @param title       제목 줄(1~3줄). 표시할 줄 순서대로 문자열 배열에 넣는다.
 	 * @param description 설명. 한 문자열이며 JSON 줄바꿈(\n)을 그대로 화면 개행으로 표시한다.
 	 * @param imageUrl    업로드 API가 돌려준 주소나 웹의 정적 이미지(/assets/...)
