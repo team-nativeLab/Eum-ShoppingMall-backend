@@ -114,11 +114,11 @@ class AdminOrderTransitionTests {
 						.andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("반품·교환")));
 				assertStatus(order, shipped);
 			}
-			for (String finished : List.of("CANCELED", "EXPIRED", "CANCEL_REQUESTED")) {
-				long order = insertOrder(finished);
+			for (String unavailable : List.of("PENDING", "CANCELED", "EXPIRED", "CANCEL_REQUESTED")) {
+				long order = insertOrder(unavailable);
 				cancel(order).andExpect(status().isConflict())
 						.andExpect(jsonPath("$.code").value("CANCEL_NOT_ALLOWED"));
-				assertStatus(order, finished);
+				assertStatus(order, unavailable);
 			}
 		} finally {
 			jdbcTemplate.update("delete from orders where member_id = ?", buyerId);

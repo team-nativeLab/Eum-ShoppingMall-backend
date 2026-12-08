@@ -409,7 +409,7 @@ class AdminApiTests {
 		long skuId = insertSku();
 		long productId = jdbcTemplate.queryForObject("select product_id from product_sku where id = ?", Long.class, skuId);
 
-		byte[] png = { (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4 };
+		byte[] png = com.example.shopping.support.TestImages.png();
 		mockMvc.perform(multipart("/api/v1/uploads").file(new MockMultipartFile("file", "a.png", "image/png", png))
 				.with(admin(adminId)))
 				.andExpect(status().isOk());
@@ -1183,7 +1183,7 @@ class AdminApiTests {
 
 	@Test
 	void 이미지를_올리면_서버가_정한_이름으로_저장하고_누구나_내려받을_수_있다() throws Exception {
-		byte[] png = { (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4 };
+		byte[] png = com.example.shopping.support.TestImages.png();
 		MockMultipartFile file = new MockMultipartFile("file", "../../evil.jsp", "text/plain", png);
 		mockMvc.perform(multipart("/api/v1/uploads").file(file).with(anonymous()))
 				.andExpect(status().isUnauthorized());

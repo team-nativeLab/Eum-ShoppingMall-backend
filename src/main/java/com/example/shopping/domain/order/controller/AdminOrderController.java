@@ -97,11 +97,12 @@ public class AdminOrderController {
 	}
 
 	/**
-	 * ADMIN·SUPER_ADMIN은 PENDING·WAITING_DEPOSIT·PAID·PREPARING을 취소할 수 있다. 배송이 시작된 SHIPPED·DELIVERED는
+	 * ADMIN·SUPER_ADMIN은 WAITING_DEPOSIT·PAID·PREPARING을 취소할 수 있다. PENDING은 이 API로 취소할 수 없다.
+	 * 배송이 시작된 SHIPPED·DELIVERED는
 	 * 409 CANCEL_NOT_ALLOWED_AFTER_SHIPPING이며 반품·교환 신청(POST /api/v1/orders/{orderNo}/claims, 관리자는 신청 관리)으로 처리한다.
 	 * CANCEL_REQUESTED·CANCELED·EXPIRED는 409 CANCEL_NOT_ALLOWED다.
 	 * 환불·쿠폰 복구·적립금 복구 규칙은 고객 취소(POST /api/v1/orders/{orderNo}/cancel)와 같은 처리를 쓴다.
-	 * PENDING은 바로 EXPIRED로 끝내며 주문 생성 때 예약한 재고·쿠폰·사용 적립금을 복구한다. WAITING_DEPOSIT는 PG 취소 확인 뒤 EXPIRED로 끝내고,
+	 * WAITING_DEPOSIT는 PG 취소 확인 뒤 EXPIRED로 끝내고,
 	 * PG 응답이 불명확하면 CANCEL_REQUESTED로 유지해 보정 작업이 조회·재시도한다. PAID·PREPARING은 전액 환불 승인 뒤 CANCELED로 끝내며
 	 * 재고·쿠폰·사용 적립금을 복구하고 판매 수량을 낮춘다. PG 결과가 불명확하면 202 CANCEL_PENDING_CONFIRMATION이며 보정 작업이 마무리한다.
 	 * PG가 확실히 거절하면 주문은 원래 상태로 돌아가고 502 CANCEL_FAILED다. 취소 사유는 필수이며, 일부 취소는 이 경로에서 지원하지 않는다.

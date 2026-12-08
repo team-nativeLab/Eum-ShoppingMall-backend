@@ -59,7 +59,7 @@ import jakarta.persistence.EntityManager;
  * 취소·반품·교환 신청(#258): 고객 신청 규칙, 관리자 처리(처리 중·거절·완료), 반품 부분 환불(쿠폰 할인·적립금 나눠 붙이기, 배송비),
  * 취소 신청 자동 완료, PG 결과를 모를 때 보정. 결제·취소까지 보려고 OrderPaymentTests와 같은 설정(가짜 PG)으로 띄운다.
  */
-@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:orders;MODE=MySQL",
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:claim-api-tests;MODE=MySQL",
 		"app.alert.emails=ops@eum-shopping.test, dev@eum-shopping.test"})
 @Import(RecordingEmailSender.Config.class)
 @AutoConfigureMockMvc
@@ -210,7 +210,7 @@ class ClaimApiTests {
 		String orderNo = orderAndPay(buyer, items(sku, 1), null, 0);
 		deliver(orderNo);
 		long itemId = orderItemIds(orderNo).get(0);
-		byte[] jpeg = { (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 16, 'J', 'F', 'I', 'F' };
+		byte[] jpeg = com.example.shopping.support.TestImages.jpeg();
 		String mine = uploadedFileKey(buyer, jpeg);
 		String others = uploadedFileKey(other, jpeg);
 		String myUrl = jdbcTemplate.queryForObject("select url from customer_upload where file_key = ?", String.class,

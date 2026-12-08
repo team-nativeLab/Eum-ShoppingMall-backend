@@ -27,9 +27,6 @@ public class UploadService {
 	/** 올릴 수 있는 최대 크기(5MB). 서버를 거치는 업로드의 multipart 설정과 같게 맞췄다. */
 	public static final long MAX_FILE_BYTES = 5L * 1024 * 1024;
 
-	// 이미지 종류를 판별하는 데 필요한 파일 앞부분의 길이 (WEBP가 가장 길다)
-	private static final int SIGNATURE_BYTES = 12;
-
 	private static final Map<String, String> EXTENSIONS = Map.of(
 			"image/jpeg", "jpg",
 			"image/png", "png",
@@ -70,7 +67,7 @@ public class UploadService {
 			throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
 		}
 		String extension = detectImageExtension(content);
-		if (extension == null) {
+		if (extension == null || !ImageContentValidator.isValid(extension, content)) {
 			throw new BusinessException(ErrorCode.INVALID_FILE);
 		}
 		return new StoredImage(fileStorage.store(content, extension), CONTENT_TYPES.get(extension), content.length);
@@ -97,17 +94,18 @@ public class UploadService {
 	}
 
 	/**
-	 * 직접 올린 파일을 확인하고 이미지 주소를 돌려준다. 서버가 파일 내용을 보지 못한 채 올라왔으므로
-	 * 서버를 거치는 업로드와 같은 기준(실제 이미지인지, 5MB 이하인지)으로 다시 검사하고, 통과하지 못하면 지운다.
+	 * 직접 올린 파일을 전부 읽어 이미지 디코더와 크기 제한으로 다시 검사하고, 통과하지 못하면 지운다.
 	 */
 	public UploadResponse completePresignedUpload(PresignedUploadCompleteRequest request) {
 		PresignedUploadStorage storage = presignedStorage();
 		String key = request.fileKey();
-		UploadedObject uploaded = storage.inspect(key, SIGNATURE_BYTES);
+		UploadedObject uploaded = storage.inspect(key, Math.toIntExact(MAX_FILE_BYTES));
 
-		String extension = detectImageExtension(uploaded.head());
+		String extension = detectImageExtension(uploaded.content());
 		// 경로의 확장자는 업로드 주소를 받을 때 고른 형식이다. 실제 내용이 그 형식과 달라도 거절한다.
-		if (uploaded.size() == 0 || uploaded.size() > MAX_FILE_BYTES || extension == null
+		if (uploaded.size() == 0 || uploaded.size() > MAX_FILE_BYTES
+				|| uploaded.size() != uploaded.content().length || extension == null
+				|| !ImageContentValidator.isValid(extension, uploaded.content())
 				|| !key.endsWith("." + extension)) {
 			storage.delete(key);
 			throw new BusinessException(ErrorCode.INVALID_FILE);
@@ -139,7 +137,7 @@ public class UploadService {
 	}
 
 	/**
-	 * 파일 내용의 앞부분(시그니처)으로 이미지 종류를 판별한다.
+	 * 파일 내용의 앞부분(시그니처)으로 이미지 종류를 판별한다. 실제 디코딩 검증은 ImageContentValidator가 맡는다.
 	 * 클라이언트가 보낸 파일명과 Content-Type은 얼마든지 꾸밀 수 있어 믿지 않는다.
 	 */
 	private String detectImageExtension(byte[] content) {

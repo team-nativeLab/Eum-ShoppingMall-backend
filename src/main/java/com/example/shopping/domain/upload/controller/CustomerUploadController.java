@@ -35,7 +35,7 @@ public class CustomerUploadController {
 
 	/**
 	 * 이미지 하나를 올리고 fileKey와 주소를 받는다. 로그인이 필요하다(없으면 401).
-	 * multipart/form-data의 file 필드에 JPEG·PNG·GIF·WEBP 이미지 하나를 담는다. 서버가 파일 앞부분(시그니처)으로 형식을 판별하므로
+	 * multipart/form-data의 file 필드에 JPEG·PNG·GIF·WEBP 이미지 하나를 담는다. 서버가 실제 이미지 형식을 판별하고 디코딩하므로
 	 * 파일명·Content-Type을 바꿔도 다른 형식은 400(INVALID_FILE)이고, 5MB(5,242,880바이트)를 넘으면 413(FILE_TOO_LARGE)이다.
 	 * 받은 fileKey는 리뷰 작성의 imageKeys나 신청의 attachments[].fileKey로 보낸다. IP당 분당 요청 수를 제한한다(429).
 	 *
@@ -44,7 +44,7 @@ public class CustomerUploadController {
 	@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@ApiErrorCodes({ ErrorCode.INVALID_FILE, ErrorCode.FILE_TOO_LARGE, ErrorCode.UPLOAD_FAILED })
 	public ApiResponse<CustomerUploadResponse> upload(@AuthenticationPrincipal Jwt jwt,
-			@Parameter(description = "JPEG·PNG·GIF·WEBP 이미지 파일, 최대 5MB. 서버가 실제 바이트 시그니처를 검사합니다.",
+			@Parameter(description = "JPEG·PNG·GIF·WEBP 이미지 파일, 최대 5MB. 서버가 실제 이미지 형식과 디코딩을 검사합니다.",
 					schema = @Schema(type = "string", format = "binary"))
 			@RequestPart("file") MultipartFile file) {
 		return ApiResponse.ok(customerUploadService.upload(CurrentMember.id(jwt), file));

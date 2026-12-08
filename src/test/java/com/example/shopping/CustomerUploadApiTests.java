@@ -38,8 +38,8 @@ import com.jayway.jsonpath.JsonPath;
 @Transactional
 class CustomerUploadApiTests {
 
-	private static final byte[] PNG = { (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 'I', 'H', 'D', 'R' };
-	private static final byte[] JPEG = { (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 16, 'J', 'F', 'I', 'F' };
+	private static final byte[] PNG = com.example.shopping.support.TestImages.png();
+	private static final byte[] JPEG = com.example.shopping.support.TestImages.jpeg();
 
 	@Autowired
 	private MockMvc mockMvc;

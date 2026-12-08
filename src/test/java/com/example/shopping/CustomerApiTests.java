@@ -233,6 +233,19 @@ class CustomerApiTests {
 	}
 
 	@Test
+	void 관리자_재입력_표시가_있는_상품_설명은_고객_상세에서_숨긴다() throws Exception {
+		long skuId = insertProductWithSku("설명 재입력 상품", 1000, true, "ON_SALE", 1);
+		long productId = productIdOf(skuId);
+		jdbcTemplate.update("update product set description = ? where id = ?",
+				"[관리자 재입력 필요] 기존 상품 설명이 손상되어 관리자 재입력이 필요합니다.", productId);
+		entityManager.clear();
+
+		mockMvc.perform(get("/api/v1/products/{productId}", productId))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.description").doesNotExist());
+	}
+
+	@Test
 	void 장바구니_결제예정금액은_무료배송_경계와_주문_계산을_따르고_할인은_없다() throws Exception {
 		long[] itemAmounts = { 99_999, 100_000, 100_001 };
 		long[] shippingFees = { 5_000, 0, 0 };

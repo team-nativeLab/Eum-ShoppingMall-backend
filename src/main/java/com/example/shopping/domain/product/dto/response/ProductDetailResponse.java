@@ -21,7 +21,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param categoryId        카테고리 ID. 없으면 null
  * @param name              상품명
  * @param brand             브랜드 이름. 없으면 null
- * @param description       상품 설명. 서식은 descriptionFormat
+ * @param description       상품 설명. 재입력이 필요한 손상 설명은 고객에게 노출하지 않아 null로 준다. 서식은 descriptionFormat
  * @param imageUrl          대표 이미지. 없으면 null. 갤러리가 있으면 첫 이미지와 같다.
  * @param price             대표 판매가(원). 주문 단가는 고른 옵션의 가격(skus[].price)이다. 금액 미표시 상품이면 null
  * @param listPrice         정가. 없으면 null
@@ -74,12 +74,16 @@ public record ProductDetailResponse(Long id, Long categoryId, String name, Strin
 				.toList();
 		Long categoryId = product.getCategory() == null ? null : product.getCategory().getId();
 		return new ProductDetailResponse(product.getId(), categoryId, product.getName(), product.getBrand(),
-				product.getDescription(), product.getImageUrl(), product.getDisplayPrice(),
+				customerDescription(product.getDescription()), product.getImageUrl(), product.getDisplayPrice(),
 				product.getDisplayListPrice(), product.isPriceVisible(),
 				CertificationResponse.listOf(product.getCertifications()), product.getStatus(), product.isSoldOut(),
 				skus, product.getRating(), product.getReviewCount(), product.getModelName(), product.getSummary(),
 				product.getCountryOfOrigin(), product.getShippingEstimate(), product.getDescriptionFormat(),
 				ProductDetailInfo.images(product), ProductDetailInfo.specifications(product), product.isFeatured(),
 				product.isTodayDeal());
+	}
+
+	private static String customerDescription(String description) {
+		return description != null && description.startsWith("[관리자 재입력 필요]") ? null : description;
 	}
 }

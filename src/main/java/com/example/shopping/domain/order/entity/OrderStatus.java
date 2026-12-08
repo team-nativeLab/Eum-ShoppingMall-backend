@@ -15,7 +15,7 @@ public enum OrderStatus {
 	 * 모두 이 표로 확인하므로, 새 흐름을 만들면 여기에 먼저 추가해야 한다.
 	 */
 	private static final Map<OrderStatus, Set<OrderStatus>> ALLOWED = Map.of(
-			// 결제 시작, 결제 기한 만료, 관리자 취소
+			// 결제 시작, 결제 기한 만료, 취소 요청
 			PENDING, Set.of(PAYMENT_PROCESSING, EXPIRED, CANCEL_REQUESTED),
 			// 승인, 가상계좌 발급, 승인 실패·보정으로 결제 전 되돌림
 			PAYMENT_PROCESSING, Set.of(PAID, WAITING_DEPOSIT, PENDING),
@@ -37,8 +37,8 @@ public enum OrderStatus {
 	/** 고객이 직접 취소할 수 있는 상태(결제 완료, 상품 준비중). 결제 전·입금 대기 주문은 기한이 지나면 만료된다(#231). */
 	public static final Set<OrderStatus> CUSTOMER_CANCELLABLE = EnumSet.of(PAID, PREPARING);
 
-	/** 관리자가 취소할 수 있는 상태. 결제 전·입금 대기 주문도 취소한다(#231). */
-	public static final Set<OrderStatus> ADMIN_CANCELLABLE = EnumSet.of(PENDING, WAITING_DEPOSIT, PAID, PREPARING);
+	/** 관리자가 취소할 수 있는 상태. WAITING_DEPOSIT은 PG 취소 확인 뒤 만료한다(#231). PENDING은 관리자 취소를 받지 않는다. */
+	public static final Set<OrderStatus> ADMIN_CANCELLABLE = EnumSet.of(WAITING_DEPOSIT, PAID, PREPARING);
 
 	public boolean canTransitTo(OrderStatus next) {
 		return ALLOWED.getOrDefault(this, Set.of()).contains(next);

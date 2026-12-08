@@ -229,7 +229,7 @@ final class OpenApiGuide {
 			판매 중지 `DELETE /api/v1/admin/products/{productId}/skus/{skuId}`, \
 			재고 조정 `POST /api/v1/admin/products/{productId}/skus/{skuId}/stock-adjustments`
 			- **이미지 업로드:** 관리자 Bearer 인증 후 서버로 올리기 `POST /api/v1/uploads`, 또는 S3 직접 올리기 `POST /api/v1/uploads/presigned-url` → \
-			올린 뒤 `POST /api/v1/uploads/complete`. JPEG·PNG·GIF·WEBP만, 5 MiB 이하이며 서버가 파일 바이트 시그니처와 크기를 확인합니다. \
+			올린 뒤 `POST /api/v1/uploads/complete`. JPEG·PNG·GIF·WEBP만, 5 MiB 이하이며 서버가 실제 이미지 형식·디코딩·크기를 확인합니다. \
 			서버가 UUID 파일명·확장자를 정하고 공개 URL을 반환합니다. 이 API는 관리자 토큰만 받습니다. \
 			구매자 사진(리뷰·취소·반품·교환 신청)은 고객 API `POST /api/v1/me/uploads`(회원 토큰)로 따로 올립니다.
 			- **카테고리:** 목록 `GET /api/v1/admin/categories`, 등록 `POST /api/v1/admin/categories`, \
@@ -333,8 +333,8 @@ final class OpenApiGuide {
 			고객 취소 신청 처리 중 배송을 시작하면 409(`ORDER_CANCEL_CLAIM_PENDING`)이니 취소·신청을 먼저 끝냅니다. \
 			현재 상태와 같은 `status`는 아무것도 바꾸지 않고 200입니다. \
 			`SHIPPED` 전이에 필요한 송장이 없으면 400 `INVOICE_REQUIRED`입니다. 송장·메모 변경은 결제·재고에 영향을 주지 않습니다.
-			- 관리자 취소 `POST /api/v1/admin/orders/{orderId}/cancel`은 ADMIN·SUPER_ADMIN 전용이고 `reason`이 필요합니다. 허용 상태는 `PENDING`, `WAITING_DEPOSIT`, `PAID`, `PREPARING`뿐입니다. \
-			`PENDING`은 바로 `EXPIRED`, `WAITING_DEPOSIT`는 PG 취소 확인 뒤 `EXPIRED`, `PAID`·`PREPARING`은 PG 전액 환불 뒤 `CANCELED`가 됩니다. \
+			- 관리자 취소 `POST /api/v1/admin/orders/{orderId}/cancel`은 ADMIN·SUPER_ADMIN 전용이고 `reason`이 필요합니다. 허용 상태는 `WAITING_DEPOSIT`, `PAID`, `PREPARING`뿐이며 `PENDING`은 409 `CANCEL_NOT_ALLOWED`입니다. \
+			`WAITING_DEPOSIT`는 PG 취소 확인 뒤 `EXPIRED`, `PAID`·`PREPARING`은 PG 전액 환불 뒤 `CANCELED`가 됩니다. \
 			모두 주문 생성 때 예약한 재고와 쿠폰·사용 적립금을 복구하며, 결제 완료 주문은 판매 수량도 줄입니다. 일부 취소는 지원하지 않습니다. \
 			PG 응답이 불명확하면 `CANCEL_REQUESTED`로 유지하고 202 `CANCEL_PENDING_CONFIRMATION`으로 응답해 보정 작업이 조회·재시도합니다. \
 			PG가 확실히 거절하면 취소 전 상태를 복구하고 502 `CANCEL_FAILED`입니다. 배송이 시작된 `SHIPPED`·`DELIVERED`는 \
@@ -372,6 +372,8 @@ final class OpenApiGuide {
 			- `GET /api/v1/admin/purchase-orders`는 결제가 끝난 주문(`paid`·`preparing`·`shipping`·`delivered`)의 품목을 지금 상품에 연결된 \
 			발주처별로 묶어 줍니다. 발주처가 없는 상품의 품목은 `supplierId`가 null인 "발주처 미지정" 묶음에 들어갑니다. \
 			결제 전·취소 처리 중·취소·만료 주문과 취소한 품목은 들어오지 않습니다.
+			요청 필터·페이지 매김은 지원하지 않으며, 발주처별 전체 수집 목록의 `lines[]`가 주문 품목 상세입니다. 별도 단건 상세 경로는 없습니다. \
+			목록과 전송 표시 모두 ADMIN·SUPER_ADMIN 전용이고, 서버가 발주처에 메일·팩스를 직접 보내지는 않습니다.
 			- 라인 키는 `orderId`·`lineIndex`(주문 안의 품목 순서, 0부터)입니다. `purchaseStage`는 `waiting`(결제완료·상품준비중이고 \
 			아직 보내지 않음), `sent`(보냄), `shipping`(배송중), `delivered`(배송완료)이고, `sentAt`은 보내기 전이면 null입니다.
 			- 수집 창은 수집 대상(`waiting`) 라인 중 가장 이른 주문 시각(`windowStartedAt`)부터 발주처의 `orderDeadlineDays`일 뒤 \

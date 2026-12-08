@@ -138,19 +138,19 @@ public class S3FileStorage implements FileStorage, PresignedUploadStorage {
 	}
 
 	@Override
-	public UploadedObject inspect(String key, int headBytes) {
+	public UploadedObject inspect(String key, int maxBytes) {
 		if (!OWN_KEY.matcher(key).matches()) {
 			throw new BusinessException(ErrorCode.UPLOAD_NOT_FOUND);
 		}
 		try {
 			long size = s3Client.headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build())
 					.contentLength();
-			if (size == 0) {
-				return new UploadedObject(0, new byte[0]);
+			if (size == 0 || size > maxBytes) {
+				return new UploadedObject(size, new byte[0]);
 			}
-			byte[] head = s3Client.getObjectAsBytes(GetObjectRequest.builder()
-					.bucket(bucket).key(key).range("bytes=0-" + (headBytes - 1)).build()).asByteArray();
-			return new UploadedObject(size, head);
+			byte[] content = s3Client.getObjectAsBytes(GetObjectRequest.builder()
+					.bucket(bucket).key(key).build()).asByteArray();
+			return new UploadedObject(size, content);
 		} catch (S3Exception e) {
 			if (e.statusCode() == 404) {
 				throw new BusinessException(ErrorCode.UPLOAD_NOT_FOUND);

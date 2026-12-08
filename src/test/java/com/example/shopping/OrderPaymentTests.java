@@ -76,7 +76,7 @@ import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManager;
 
 /** 주문·결제·취소 흐름. 실제 PG 대신 가짜 PaymentGateway를 끼워 PG의 응답 상황별 처리를 검증한다. */
-@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:orders;MODE=MySQL",
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:order-payment-tests;MODE=MySQL",
 		"app.alert.emails=ops@eum-shopping.test, dev@eum-shopping.test"})
 @Import(RecordingEmailSender.Config.class)
 @AutoConfigureMockMvc
@@ -927,7 +927,7 @@ class OrderPaymentTests {
 
 	@Test
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
-	void 관리자는_결제대기_주문을_환불없이_만료하고_재고를_복구한다() throws Exception {
+	void 관리자는_Pending_결제대기_주문을_취소할_수_없다() throws Exception {
 		long skuId = insertProductWithSku("관리자 주문 만료 상품", 30000, true, 5);
 		String orderNo = createOrder(buyer, skuId, 2);
 		long orderId = orderId(orderNo);
@@ -936,12 +936,10 @@ class OrderPaymentTests {
 				.contentType(MediaType.APPLICATION_JSON).content("""
 						{"reason":"고객 요청"}
 						"""))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.data.status").value("EXPIRED"))
-				.andExpect(jsonPath("$.data.cancelReason").value("고객 요청"))
-				.andExpect(jsonPath("$.data.items[0].status").value("CANCELED"));
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("CANCEL_NOT_ALLOWED"));
 
-		assertThat(stockOf(skuId)).isEqualTo(5);
+		assertThat(statusOf(orderNo)).isEqualTo("PENDING");
 		verify(paymentGateway, never()).cancel(anyString(), anyString(), anyString());
 		cleanupAdminCancellation(orderId, skuId);
 	}

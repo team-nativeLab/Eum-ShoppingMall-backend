@@ -21,7 +21,7 @@ import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
 
 /**
- * 고객 이미지 업로드(1-3). 관리자 업로드와 같은 검사(5MB, JPG·PNG·GIF·WEBP 시그니처)를 거쳐 같은 저장소에 두고,
+ * 고객 이미지 업로드(1-3). 관리자 업로드와 같은 검사(5MB, JPG·PNG·GIF·WEBP 실제 이미지 디코딩)를 거쳐 같은 저장소에 두고,
  * 올린 회원과 fileKey를 기록한다. 리뷰·신청에는 올린 회원만, 한 번만, 정리 작업이 지우기 전에만 붙일 수 있다.
  */
 @Service

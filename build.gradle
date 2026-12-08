@@ -37,6 +37,7 @@ dependencies {
 	developmentOnly 'org.springframework.boot:spring-boot-devtools'
 	runtimeOnly 'com.mysql:mysql-connector-j'
 	runtimeOnly 'org.flywaydb:flyway-mysql'
+	runtimeOnly 'com.github.usefulness:webp-imageio:0.11.0'
 	annotationProcessor 'org.projectlombok:lombok'
 	annotationProcessor 'com.github.therapi:therapi-runtime-javadoc-scribe:0.15.0'
 	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
