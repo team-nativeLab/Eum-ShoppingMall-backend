@@ -32,6 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 import com.jayway.jsonpath.JsonPath;
 import com.example.shopping.domain.member.service.RefreshTokenService;
 
+import jakarta.persistence.EntityManager;
+
 /** 로그인한 회원이 쓰는 API (내 정보, 장바구니, 문의, 견적)와 공개 콘텐츠 API */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -53,10 +55,13 @@ class CustomerApiTests {
 	@Autowired
 	private RefreshTokenService refreshTokenService;
 
+	@Autowired
+	private EntityManager entityManager;
+
 	// ───────── 내 정보 ─────────
 
 	@Test
-	void 내_정보를_조회하고_이름과_연락처를_수정한다() throws Exception {
+	void 내_정보를_조회하고_이름만_수정하며_연락처는_거절한다() throws Exception {
 		long memberId = insertMember("hong@example.com", "ACTIVE");
 
 		mockMvc.perform(get("/api/v1/me").with(member(memberId)))
@@ -64,23 +69,31 @@ class CustomerApiTests {
 				.andExpect(jsonPath("$.data.email").value("hong@example.com"))
 				.andExpect(content().string(not(containsString("password"))));
 
+		String phoneBefore = jdbcTemplate.queryForObject("select phone from member where id = ?", String.class,
+				memberId);
+		// 5: 이름(name)만 받는다.
 		mockMvc.perform(patch("/api/v1/me").with(member(memberId)).contentType(MediaType.APPLICATION_JSON)
 						.content("""
-								{"name":"홍길순","phone":"010-9999-8888"}
+								{"name":"홍길순"}
 								"""))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.name").value("홍길순"))
-				.andExpect(jsonPath("$.data.phone").value("01099998888"))
 				.andExpect(jsonPath("$.data.email").value("hong@example.com"));
+		// 연락처를 보내면 아무것도 바꾸지 않고 400이다(이름을 함께 보내도 마찬가지).
+		for (String body : new String[] { "{\"name\":\"홍길동2\",\"phone\":\"010-9999-8888\"}", "{\"phone\":\"\"}" }) {
+			mockMvc.perform(patch("/api/v1/me").with(member(memberId)).contentType(MediaType.APPLICATION_JSON)
+							.content(body))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("PROFILE_PHONE_NOT_EDITABLE"));
+		}
+		entityManager.flush();
+		assertThat(jdbcTemplate.queryForObject("select name from member where id = ?", String.class, memberId))
+				.isEqualTo("홍길순");
+		assertThat(jdbcTemplate.queryForObject("select phone from member where id = ?", String.class, memberId))
+				.isEqualTo(phoneBefore);
 		mockMvc.perform(patch("/api/v1/me").with(member(memberId)).contentType(MediaType.APPLICATION_JSON)
 						.content("""
-								{"phone":""}
-								"""))
-				.andExpect(jsonPath("$.data.name").value("홍길순"))
-				.andExpect(jsonPath("$.data.phone").doesNotExist());
-		mockMvc.perform(patch("/api/v1/me").with(member(memberId)).contentType(MediaType.APPLICATION_JSON)
-						.content("""
-								{"name":"  ","phone":"abc"}
+								{"name":"  "}
 								"""))
 				.andExpect(status().isBadRequest());
 	}
@@ -217,6 +230,19 @@ class CustomerApiTests {
 					.with(admin))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+	}
+
+	@Test
+	void 관리자_재입력_표시가_있는_상품_설명은_고객_상세에서_숨긴다() throws Exception {
+		long skuId = insertProductWithSku("설명 재입력 상품", 1000, true, "ON_SALE", 1);
+		long productId = productIdOf(skuId);
+		jdbcTemplate.update("update product set description = ? where id = ?",
+				"[관리자 재입력 필요] 기존 상품 설명이 손상되어 관리자 재입력이 필요합니다.", productId);
+		entityManager.clear();
+
+		mockMvc.perform(get("/api/v1/products/{productId}", productId))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.description").doesNotExist());
 	}
 
 	@Test
@@ -440,10 +466,15 @@ class CustomerApiTests {
 	}
 
 	@Test
-	void 회사소개는_등록돼_있으면_내려주고_없으면_404다() throws Exception {
+	void 회사소개는_등록돼_있으면_내려주고_없으면_빈_값으로_200이다() throws Exception {
+		// 3-4: 등록 전에도 404가 아니라 같은 모양의 빈 값이다.
 		mockMvc.perform(get("/api/v1/contents/company"))
-				.andExpect(status().isNotFound())
-				.andExpect(jsonPath("$.code").value("CONTENT_NOT_FOUND"));
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.code").value("company"))
+				.andExpect(jsonPath("$.data.title").value(""))
+				.andExpect(jsonPath("$.data.body").value(""))
+				.andExpect(jsonPath("$.data.updatedAt").doesNotExist());
+		mockMvc.perform(get("/api/v1/contents/unknown")).andExpect(status().isBadRequest());
 
 		jdbcTemplate.update("""
 				insert into site_content (code, title, body, created_at, updated_at)

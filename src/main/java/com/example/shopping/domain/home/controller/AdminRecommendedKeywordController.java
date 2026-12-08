@@ -29,7 +29,10 @@ public class AdminRecommendedKeywordController {
 		return ApiResponse.ok(recommendedKeywordService.get());
 	}
 
-	/** 추천 검색어 전체를 바꾼다. 앞뒤 공백을 지우고 겹치면 처음 것만 남긴다. */
+	/**
+	 * 추천 검색어 전체를 바꾼다. 앞뒤 공백을 지우고 겹치면 처음 것만 남긴다.
+	 * 빈 문자열이나 공백뿐인 검색어가 하나라도 있으면 저장하지 않고 400(INVALID_INPUT)이다.
+	 */
 	@PutMapping
 	public ApiResponse<RecommendedKeywords> save(@Valid @RequestBody RecommendedKeywords keywords) {
 		return ApiResponse.ok(recommendedKeywordService.save(keywords));

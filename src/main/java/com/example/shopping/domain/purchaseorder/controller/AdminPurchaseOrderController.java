@@ -1,0 +1,56 @@
+package com.example.shopping.domain.purchaseorder.controller;
+
+import java.util.List;
+
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.example.shopping.domain.purchaseorder.dto.request.PurchaseOrderMarkSentRequest;
+import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderGroupResponse;
+import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderMarkSentResponse;
+import com.example.shopping.domain.purchaseorder.service.AdminPurchaseOrderService;
+import com.example.shopping.global.exception.ApiErrorCodes;
+import com.example.shopping.global.exception.ErrorCode;
+import com.example.shopping.global.response.ApiResponse;
+
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+
+/**
+ * 관리자 발주 관리(1-1). ADMIN·SUPER_ADMIN만 부른다. 결제가 끝난 주문(paid·preparing·shipping·delivered)의 품목을 발주처별로 모아 보고,
+ * 발주를 보낸 라인을 기록한다. 발주처는 지금 상품에 연결된 발주처이며, 서버가 발주처에 메일·팩스를 보내지는 않는다.
+ */
+@Tag(name = "발주 관리")
+@RestController
+@RequestMapping("/api/v1/admin/purchase-orders")
+@RequiredArgsConstructor
+public class AdminPurchaseOrderController {
+
+	private final AdminPurchaseOrderService adminPurchaseOrderService;
+
+	/**
+	 * 발주처별 수집 묶음. 발주처 목록의 모든 발주처(최근 등록 순)를 주고, 수집 대상이 없는 발주처는 windowState empty다.
+	 * 상품에 발주처가 없는 라인이 있으면 supplierId null인 '발주처 미지정' 묶음을 마지막에 붙인다.
+	 * 결제 전·취소 처리 중·취소·만료 주문과 취소한 품목은 들어오지 않는다.
+	 */
+	@GetMapping
+	public ApiResponse<List<PurchaseOrderGroupResponse>> purchaseOrders() {
+		return ApiResponse.ok(adminPurchaseOrderService.collection());
+	}
+
+	/**
+	 * 발주 전송 표시. 보낸 라인 키 중 수집 대상(waiting: 결제완료·상품준비중이고 아직 보내지 않음)인 라인만 sentAt을 기록한다.
+	 * 이미 보낸 라인(sentAt이 있음)은 다시 기록하지 않고 skipped(ALREADY_SENT)로 돌려주므로, 같은 요청을 다시 보내도 두 번 보내지 않는다.
+	 * 다른 이유로 건너뛴 라인도 skippedLines에 이유와 함께 넣는다. 없는 발주처를 supplierId로 보내면 404(SUPPLIER_NOT_FOUND)
+	 */
+	@PostMapping("/mark-sent")
+	@ApiErrorCodes({ ErrorCode.SUPPLIER_NOT_FOUND, ErrorCode.INVALID_INPUT })
+	public ApiResponse<PurchaseOrderMarkSentResponse> markSent(
+			@Valid @RequestBody PurchaseOrderMarkSentRequest request) {
+		return ApiResponse.ok(adminPurchaseOrderService.markSent(request));
+	}
+}

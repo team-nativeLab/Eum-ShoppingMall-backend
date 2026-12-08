@@ -1,5 +1,6 @@
 package com.example.shopping.domain.order.service;
 
+import java.util.Map;
 import java.util.Set;
 
 import org.springframework.data.domain.Pageable;
@@ -43,6 +44,15 @@ public class AdminOrderService {
 	private static final Set<OrderStatus> FULFILLMENT_STATUSES = Set.of(
 			OrderStatus.PREPARING, OrderStatus.SHIPPED, OrderStatus.DELIVERED);
 
+	/**
+	 * 관리자 상태 변경의 전이표(현재 상태 → 바꿀 수 있는 다음 상태). 한 단계씩만 앞으로 간다.
+	 * OrderStatus의 전이표는 결제·취소 보정 같은 서버 내부 흐름(예: 취소 요청 → 상품 준비중 되돌림)도 담고 있어 이 API에 그대로 쓰지 않는다.
+	 */
+	private static final Map<OrderStatus, OrderStatus> ADMIN_NEXT_STATUS = Map.of(
+			OrderStatus.PAID, OrderStatus.PREPARING,
+			OrderStatus.PREPARING, OrderStatus.SHIPPED,
+			OrderStatus.SHIPPED, OrderStatus.DELIVERED);
+
 	private static final Set<String> SORTABLE = Set.of("id", "createdAt", "paidAt", "totalAmount");
 
 	private final OrderRepository orderRepository;
@@ -79,7 +89,11 @@ public class AdminOrderService {
 			}
 			// 이미 그 상태면 그대로 둔다. 상태 전이표에 없는 변경은 409, 송장 없이 배송중은 400. 확인한 뒤에 바꾼다.
 			if (order.getStatus() != request.status()) {
-				if (!order.getStatus().canTransitTo(request.status())) {
+				if (order.getStatus() == OrderStatus.CANCEL_REQUESTED && request.status() == OrderStatus.SHIPPED) {
+					// 취소를 처리하고 있는 주문은 보내지 않는다. 취소가 끝나거나 거절된 뒤에 다시 시도한다.
+					throw new BusinessException(ErrorCode.ORDER_CANCEL_CLAIM_PENDING);
+				}
+				if (ADMIN_NEXT_STATUS.get(order.getStatus()) != request.status()) {
 					throw new BusinessException(ErrorCode.INVALID_ORDER_STATUS);
 				}
 				requireInvoiceForShipping(order, request);

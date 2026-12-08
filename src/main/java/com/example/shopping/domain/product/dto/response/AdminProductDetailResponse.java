@@ -51,13 +51,15 @@ public record AdminProductDetailResponse(Long id, Long categoryId, String name, 
 		Long supplierId) {
 
 	/**
-	 * 관리자 상품 옵션
+	 * 관리자 상품 옵션(SKU)
 	 *
 	 * @param id         옵션(SKU) ID
 	 * @param optionName 옵션 이름(100자 이하). 옵션 그룹이 없어 조합은 이름에 쓴다(예: 블랙 / L)
-	 * @param price      옵션 판매가(원). 기본가에 더하는 금액이 아니라 장바구니·주문에 그대로 쓰는 최종 단가다.
-	 * @param stock      해당 SKU의 현재 재고 수량. 주문 생성 때 예약 차감하고 결제 만료·취소 때 복구한다.
-	 * @param active     판매하는 옵션인지. 옵션을 삭제하면 false
+	 * @param price      옵션 판매가(원). 최종 단가다. 상품 기본가(basePrice)에 더하는 금액이 아니며 장바구니·주문에 그대로 쓴다.
+	 * @param stock      지금 주문할 수 있는 재고 수량(0~1,000,000,000). 주문을 만들 때 바로 차감하고(결제 전 예약 포함),
+	 *                   결제 기한 만료·주문 취소 때 되돌리며, 재입고 처리한 반품 완료와 교환으로도 바뀐다. 0이면 고객 화면에서 품절(soldOut)이다.
+	 *                   바꿀 때는 재고 조정 API(POST /api/v1/admin/products/{productId}/skus/{skuId}/stock-adjustments)를 쓴다.
+	 * @param active     판매하는 옵션인지. 옵션을 삭제하면 false이고 고객 응답에서 빠진다.
 	 */
 	@Schema(name = "AdminProductSkuResponse")
 	public record SkuResponse(Long id, String optionName, long price, int stock, boolean active) {

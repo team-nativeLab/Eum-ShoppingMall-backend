@@ -97,7 +97,8 @@ public class AdminClaimController {
 	 * 신청 완료. 본문 없이 보내면 모두 기본값이다(요청 본문 설명 참고).
 	 * <ul>
 	 * <li>취소: 주문 전체를 취소(환불)한다. 관리자 주문 취소와 같아서 PG 결과를 모르면 202(CANCEL_PENDING_CONFIRMATION)이고
-	 * 신청은 처리 중으로 남았다가 취소가 끝나면 완료된다. 배송이 시작된 주문이면 409(CANCEL_NOT_ALLOWED)이니 거절한다.</li>
+	 * 신청은 처리 중으로 남았다가 취소가 끝나면 완료된다. 배송이 시작된 주문이면 409(CANCEL_NOT_ALLOWED_AFTER_SHIPPING)이니 거절하고
+	 * 반품·교환으로 안내한다.</li>
 	 * <li>반품: 반품 상품 금액에서 쿠폰 할인·적립금 몫을 뺀 금액을 결제 수단으로, 적립금 몫을 적립금으로 돌려준다. 고객 사유면 반품 배송비를
 	 * 빼고, 판매자 사유로 남은 상품을 모두 반품하면 처음 배송비도 돌려준다. PG 결과를 모르면 202(CLAIM_REFUND_PENDING_CONFIRMATION)이고
 	 * 보정 작업이 마무리한다. PG가 거절하면 502(CLAIM_REFUND_FAILED)이고 다시 완료할 수 있다.</li>

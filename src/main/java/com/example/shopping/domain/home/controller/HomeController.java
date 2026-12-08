@@ -47,6 +47,20 @@ public class HomeController {
 			},"timestamp":"2026-12-07T12:00:00+09:00"}
 			""";
 
+	private static final String COMPANY_EMPTY_EXAMPLE = """
+			{"success":true,"code":"SUCCESS","message":"OK","data":{
+			  "companyName":"","representative":"","businessRegistrationNumber":"","mailOrderSalesNumber":"",
+			  "address":"","email":"","quoteEmail":null,"privacyOfficer":"","customerCenterPhone":"",
+			  "customerCenterTel":null,"customerCenterHours":""
+			},"timestamp":"2026-12-07T12:00:00+09:00"}
+			""";
+
+	private static final String CONTENT_EMPTY_EXAMPLE = """
+			{"success":true,"code":"SUCCESS","message":"OK",
+			 "data":{"code":"company","title":"","body":"","updatedAt":null},
+			 "timestamp":"2026-12-07T12:00:00+09:00"}
+			""";
+
 	private final HomeService homeService;
 	private final CompanyInfoService companyInfoService;
 	private final AppConfigResponse appConfig;
@@ -60,17 +74,30 @@ public class HomeController {
 		return ApiResponse.ok(homeService.getHome());
 	}
 
-	/** 푸터의 사업자·고객센터 정보. 관리자가 아직 저장하지 않았으면 404(CONTENT_NOT_FOUND) */
+	/**
+	 * 푸터의 사업자·고객센터 정보. 관리자가 아직 저장하지 않았어도 200이며, 같은 모양으로 문자열 항목은 빈 문자열,
+	 * quoteEmail·customerCenterTel은 null을 준다(companyName이 빈 문자열이면 저장 전이다). 404를 주지 않는다.
+	 */
 	@GetMapping("/company")
+	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true,
+			description = "저장한 사업자 정보. 저장 전이면 문자열 항목은 빈 문자열, quoteEmail·customerCenterTel은 null이다.",
+			content = @Content(mediaType = "application/json", examples = {
+					@ExampleObject(name = "저장 전", value = COMPANY_EMPTY_EXAMPLE) }))
 	public ApiResponse<CompanyInfo> company() {
 		return ApiResponse.ok(companyInfoService.get());
 	}
 
 	/**
 	 * WEB-025 회사소개(company)·이용약관(terms)·개인정보처리방침(privacy-policy) 등 서버가 허용한 고정 콘텐츠.
+	 * 아직 등록하지 않은 콘텐츠도 200이며 title·body는 빈 문자열, updatedAt은 null이다(404를 주지 않는다).
+	 * 서버가 허용하지 않는 code는 400(INVALID_INPUT)이다.
 	 *
 	 * @param code 콘텐츠 코드(company, terms, privacy-policy)
 	 */
+	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", useReturnTypeSchema = true,
+			description = "등록한 콘텐츠. 등록 전이면 title·body가 빈 문자열이고 updatedAt이 null이다.",
+			content = @Content(mediaType = "application/json", examples = {
+					@ExampleObject(name = "등록 전", value = CONTENT_EMPTY_EXAMPLE) }))
 	@GetMapping("/contents/{code}")
 	public ApiResponse<ContentResponse> content(@PathVariable String code) {
 		return ApiResponse.ok(homeService.getContent(code));

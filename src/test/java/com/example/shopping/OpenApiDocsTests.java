@@ -140,9 +140,16 @@ class OpenApiDocsTests {
 				.andExpect(jsonPath("$.paths['/api/v1/uploads'].post.description").value(containsString("5 MiB")))
 				.andExpect(jsonPath("$.paths['/api/v1/uploads'].post.responses['413']").exists())
 				.andExpect(jsonPath("$.info.description").value(containsString("| PAID | PREPARING |")))
+				.andExpect(jsonPath("$.info.description").value(containsString("CANCEL_NOT_ALLOWED_AFTER_SHIPPING")))
+				// 발주 관리(1-1)는 있고, 서버가 발주처에 직접 보내는 발주서 전송은 없다고 안내한다.
+				.andExpect(jsonPath("$.info.description").value(containsString("#### 발주 관리")))
+				.andExpect(jsonPath("$.info.description").value(containsString("auto_target")))
 				.andExpect(jsonPath("$.info.description").value(containsString("발주서 전송")));
 		mockMvc.perform(get("/v3/api-docs/web"))
-				.andExpect(jsonPath("$.info.description").value(containsString("실제 클레임 사진 업로드는 지원하지 않습니다")))
+				// 1-3: 구매자 사진은 고객 업로드로 올리고 fileKey를 붙인다(관리자 업로드는 쓰지 않는다).
+				.andExpect(jsonPath("$.info.description").value(containsString("`attachments[].fileKey`")))
+				.andExpect(jsonPath("$.info.description").value(containsString("관리자 전용 `POST /api/v1/uploads`는 쓰지 않습니다")))
+				.andExpect(jsonPath("$.info.description").value(not(containsString("사진 리뷰,"))))
 				.andExpect(jsonPath("$.info.description").value(containsString("CAPTCHA가 필요하지 않고")));
 	}
 
@@ -247,9 +254,12 @@ class OpenApiDocsTests {
 		assertThat(preview).doesNotContainKey("403").containsEntry("404", List.of("SKU_NOT_FOUND", "COUPON_NOT_FOUND"));
 		assertThat(preview.get("409")).contains("COUPON_NOT_APPLICABLE", "POINTS_INSUFFICIENT")
 				.doesNotContain("CONCURRENT_UPDATE");
-		assertThat(errorCodes(web, "post", "/api/v1/cart/items"))
-				.containsEntry("404", List.of("PRODUCT_NOT_FOUND"))
-				.containsEntry("409", List.of("OUT_OF_STOCK"));
+		// 3-6: 담기 실패 코드(선택 Idempotency-Key 포함)가 모두 문서에 있다.
+		assertThat(errorCodes(web, "post", "/api/v1/cart/items")).containsAllEntriesOf(Map.of(
+				"400", List.of("INVALID_INPUT", "CART_LIMIT_EXCEEDED", "IDEMPOTENCY_KEY_INVALID"),
+				"401", List.of("UNAUTHORIZED", "TOKEN_EXPIRED"),
+				"404", List.of("PRODUCT_NOT_FOUND"),
+				"409", List.of("OUT_OF_STOCK", "IDEMPOTENCY_KEY_CONFLICT")));
 		// 경로 변수로 짐작한 404(NOT_FOUND) 대신 실제 코드
 		assertThat(errorCodes(web, "delete", "/api/v1/cart/items/{skuId}"))
 				.containsEntry("404", List.of("CART_ITEM_NOT_FOUND"));
@@ -573,8 +583,9 @@ class OpenApiDocsTests {
 			Map<String, Object> voidData = JsonPath.read(json, "$.components.schemas.ApiResponseVoid.properties.data");
 			assertThat(allowsNull(voidData)).as("%s ApiResponseVoid.data", group).isTrue();
 		}
-		assertThat(checked).contains("web GET /api/v1/brands/featured", "app GET /api/v1/brands/featured",
-				"admin GET /api/v1/admin/company");
+		// 대표 브랜드(GET /api/v1/brands/featured)는 2-4부터 없으면 빈 배열이라 여기서 빠진다.
+		assertThat(checked).contains("admin GET /api/v1/admin/company")
+				.doesNotContain("web GET /api/v1/brands/featured", "app GET /api/v1/brands/featured");
 		assertThat(missing).isEmpty();
 	}
 
@@ -590,9 +601,11 @@ class OpenApiDocsTests {
 		Set<String> detailFields = ((Map<String, Object>) JsonPath.read(json, "$.components.schemas.Detail.properties"))
 				.keySet();
 
+		// 2-4: 대표 브랜드가 없으면 data는 null이 아니라 빈 배열이다.
 		Map<String, Object> absent = JsonPath.read(json, ok + ".examples['대표 브랜드 없음'].value");
-		assertThat(absent).containsEntry("success", true).containsEntry("code", "SUCCESS").containsEntry("data", null);
-		Map<String, Object> present = JsonPath.read(json, ok + ".examples['대표 브랜드 있음'].value.data");
+		assertThat(absent).containsEntry("success", true).containsEntry("code", "SUCCESS");
+		assertThat((List<Object>) absent.get("data")).isEmpty();
+		Map<String, Object> present = JsonPath.read(json, ok + ".examples['대표 브랜드 있음'].value.data[0]");
 		assertThat(present.keySet()).containsExactlyInAnyOrderElementsOf(detailFields);
 
 		// 같은 Detail을 돌려주는 브랜드 상세는 data가 늘 있다(없으면 404).
@@ -609,7 +622,7 @@ class OpenApiDocsTests {
 				""");
 		String body = mockMvc.perform(get("/api/v1/brands/featured")).andExpect(status().isOk()).andReturn()
 				.getResponse().getContentAsString(StandardCharsets.UTF_8);
-		assertThat(((Map<String, Object>) JsonPath.read(body, "$.data")).keySet())
+		assertThat(((Map<String, Object>) JsonPath.read(body, "$.data[0]")).keySet())
 				.containsExactlyInAnyOrderElementsOf(detailFields);
 	}
 

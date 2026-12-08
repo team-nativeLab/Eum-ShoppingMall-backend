@@ -24,6 +24,8 @@ import com.example.shopping.domain.product.dto.response.ProductReviewResponse;
 import com.example.shopping.domain.product.dto.response.ProductReviewSummaryResponse;
 import com.example.shopping.domain.product.dto.response.ReviewableItemResponse;
 import com.example.shopping.domain.product.service.ProductReviewService;
+import com.example.shopping.global.exception.ApiErrorCodes;
+import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.ApiResponse;
 import com.example.shopping.global.response.PageResponse;
 import com.example.shopping.global.security.CurrentMember;
@@ -42,15 +44,19 @@ public class ProductReviewController {
 	private final ProductReviewService productReviewService;
 
 	/**
-	 * 리뷰 목록. sort = latest(기본) | rating_high | rating_low, size는 50까지
+	 * 리뷰 목록. sort = latest(기본) | rating_high | rating_low, size는 50까지. 리뷰마다 사진(images[])을 함께 준다.
 	 *
 	 * @param productId 상품 ID
+	 * @param sort      latest(기본) | rating_high | rating_low
+	 * @param photoOnly true면 사진이 한 장 이상 있는 리뷰(사진 리뷰)만. 기본 false
 	 */
 	@GetMapping("/products/{productId}/reviews")
 	public ApiResponse<PageResponse<ProductReviewResponse>> reviews(@PathVariable Long productId,
-			@RequestParam(required = false) String sort, @AuthenticationPrincipal Jwt jwt,
+			@RequestParam(required = false) String sort,
+			@RequestParam(defaultValue = "false") boolean photoOnly, @AuthenticationPrincipal Jwt jwt,
 			@PageableDefault(size = 10) Pageable pageable) {
-		return ApiResponse.ok(productReviewService.list(productId, sort, CurrentMember.idOrNull(jwt), pageable));
+		return ApiResponse.ok(productReviewService.list(productId, sort, photoOnly, CurrentMember.idOrNull(jwt),
+				pageable));
 	}
 
 	/**
@@ -64,12 +70,16 @@ public class ProductReviewController {
 	}
 
 	/**
-	 * 리뷰 작성. 주문 품목(orderItemId)마다 하나
+	 * 리뷰 작성. 주문 품목(orderItemId)마다 하나. 사진은 고객 이미지 업로드(POST /api/v1/me/uploads)로 먼저 올리고 받은 fileKey를
+	 * imageKeys로 5개까지 보낸다. 남이 올렸거나 이미 쓴 키, 오래된 키, 같은 키를 두 번 보내면 400(UPLOAD_FILE_KEY_INVALID)이다.
+	 * 사진은 쓸 때 정하고, 리뷰 수정(PATCH)으로는 바꾸지 않는다.
 	 *
 	 * @param productId 상품 ID
 	 */
 	@PostMapping("/products/{productId}/reviews")
 	@ResponseStatus(HttpStatus.CREATED)
+	@ApiErrorCodes({ ErrorCode.REVIEW_NOT_ALLOWED, ErrorCode.REVIEW_ALREADY_WRITTEN, ErrorCode.UPLOAD_FILE_KEY_INVALID,
+			ErrorCode.PRODUCT_NOT_FOUND })
 	public ApiResponse<ProductReviewResponse> create(@PathVariable Long productId, @AuthenticationPrincipal Jwt jwt,
 			@Valid @RequestBody ProductReviewCreateRequest request) {
 		return ApiResponse.ok(productReviewService.create(productId, CurrentMember.id(jwt), request));

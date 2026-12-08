@@ -1,5 +1,7 @@
 package com.example.shopping.domain.order.entity;
 
+import java.time.LocalDateTime;
+
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -65,6 +67,11 @@ public class OrderItem {
 	@ColumnDefault("0")
 	@Column(name = "returned_quantity", nullable = false)
 	private int returnedQuantity;
+
+	// 발주처에 발주를 보낸 시각(발주 관리). 보내기 전이면 null이다. 한 번 정하면 다시 바꾸지 않으며,
+	// 값은 조건부 갱신(PurchaseOrderLineRepository.markSent)으로만 넣어 같은 품목을 두 번 보내지 않게 한다.
+	@Column(name = "purchase_sent_at")
+	private LocalDateTime purchaseSentAt;
 
 	static OrderItem create(Order order, Long skuId, String productName, String optionName, long orderPrice,
 			int quantity) {

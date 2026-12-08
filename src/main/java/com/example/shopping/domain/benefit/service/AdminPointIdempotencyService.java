@@ -88,6 +88,23 @@ public class AdminPointIdempotencyService {
 		}
 	}
 
+	/**
+	 * 같은 관리자가 이 키로 처리한 지급·차감 결과. 재전송 응답과 같은 원장 행을 돌려준다.
+	 * 처리한 적이 없거나 보존 기간(7일)이 지났으면 404, 키 형식이 틀리면 400
+	 */
+	public Stored find(Long adminId, String key) {
+		if (!StringUtils.hasText(key) || !KEY.matcher(key).matches()) {
+			throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_INVALID);
+		}
+		AdminPointIdempotencyRecord record = idempotencyRepository.findByAdminIdAndIdempotencyKey(adminId, key)
+				.filter(r -> !r.getCreatedAt().isBefore(LocalDateTime.now().minus(RETENTION)))
+				.orElseThrow(() -> new BusinessException(ErrorCode.IDEMPOTENCY_KEY_NOT_FOUND));
+		var history = pointHistoryRepository.findById(record.getPointHistoryId())
+				.orElseThrow(() -> new IllegalStateException("Idempotent point ledger row is missing"));
+		return new Stored(record.getIdempotencyKey(), AdminPointResponse.from(history), record.getCreatedAt(),
+				record.getCreatedAt().plus(RETENTION));
+	}
+
 	private Optional<Result> existing(Long adminId, String key, String requestHash) {
 		return idempotencyRepository.findByAdminIdAndIdempotencyKey(adminId, key)
 				.filter(record -> !record.getCreatedAt().isBefore(LocalDateTime.now().minus(RETENTION)))
@@ -128,5 +145,10 @@ public class AdminPointIdempotencyService {
 	}
 
 	public record Result(AdminPointResponse response, boolean replayed) {
+	}
+
+	/** 저장한 처리 결과 */
+	public record Stored(String idempotencyKey, AdminPointResponse response, LocalDateTime processedAt,
+			LocalDateTime expiresAt) {
 	}
 }

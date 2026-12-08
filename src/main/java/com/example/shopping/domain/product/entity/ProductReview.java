@@ -1,12 +1,17 @@
 package com.example.shopping.domain.product.entity;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
+import org.hibernate.annotations.BatchSize;
 import org.springframework.util.StringUtils;
 
 import com.example.shopping.global.entity.BaseTimeEntity;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
@@ -14,6 +19,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -68,6 +74,15 @@ public class ProductReview extends BaseTimeEntity {
 	@Column(columnDefinition = "TEXT")
 	private String adminMemo;
 
+	// 사진 리뷰의 사진(1-4, 5장까지). 쓸 때 정하고 바꾸지 않는다. 목록 한 쪽의 사진을 한 번에 읽도록 묶어서 읽는다.
+	@ElementCollection
+	@CollectionTable(name = "product_review_image", joinColumns = @JoinColumn(name = "review_id"))
+	@OrderColumn(name = "sort_order")
+	@BatchSize(size = 50)
+	private List<ReviewImage> images = new ArrayList<>();
+
+	public static final int MAX_IMAGES = 5;
+
 	public static ProductReview create(Product product, Long memberId, Long orderItemId, int rating, String content,
 			String optionLabel) {
 		if (rating < MIN_RATING || rating > MAX_RATING) {
@@ -118,5 +133,17 @@ public class ProductReview extends BaseTimeEntity {
 
 	public void changeAdminMemo(String adminMemo) {
 		this.adminMemo = StringUtils.hasText(adminMemo) ? adminMemo : null;
+	}
+
+	/** 리뷰를 쓸 때 사진을 붙인다(보낸 순서대로). 5장을 넘으면 프로그래밍 오류다(요청 검증이 먼저 막는다). */
+	public void attachImages(List<String> urls) {
+		if (images.size() + urls.size() > MAX_IMAGES) {
+			throw new IllegalArgumentException("리뷰 사진은 5장까지입니다.");
+		}
+		urls.forEach(url -> images.add(new ReviewImage(url)));
+	}
+
+	public boolean hasImages() {
+		return !images.isEmpty();
 	}
 }

@@ -20,7 +20,6 @@ import com.example.shopping.domain.order.repository.OrderRepository;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.security.MemberTokenStateCache;
-import com.example.shopping.global.validation.ContactFormats;
 
 import lombok.RequiredArgsConstructor;
 
@@ -52,11 +51,14 @@ public class MemberService {
 		return MeResponse.of(findActive(memberId), consentService.marketingAgreed(memberId));
 	}
 
+	/** 이름만 바꾼다. 연락처는 이 API로 바꾸지 않는다(본인인증 없이 바꾸지 않도록 2026-12-01에 뺐다). */
 	public MeResponse updateProfile(Long memberId, ProfileUpdateRequest request) {
+		if (request.phone() != null) {
+			throw new BusinessException(ErrorCode.PROFILE_PHONE_NOT_EDITABLE);
+		}
 		Member member = findActive(memberId);
 		String name = request.name() == null ? null : request.name().trim();
-		String phone = ContactFormats.phone(request.phone());
-		member.updateProfile(name, phone);
+		member.updateProfile(name, null);
 		return MeResponse.of(memberRepository.save(member), consentService.marketingAgreed(memberId));
 	}
 

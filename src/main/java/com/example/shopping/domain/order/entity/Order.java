@@ -28,6 +28,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
@@ -149,7 +150,9 @@ public class Order extends BaseTimeEntity {
 	@Version
 	private long version;
 
+	// 품목은 등록 순(ID 순)으로 읽는다. 발주 관리의 라인 번호(lineIndex)가 주문 상세의 품목 순서와 같아야 한다.
 	@OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
+	@OrderBy("id ASC")
 	private List<OrderItem> items = new ArrayList<>();
 
 	public static Order create(Long memberId, String orderNo, ShippingAddress shippingAddress,

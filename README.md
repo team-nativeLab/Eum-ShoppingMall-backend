@@ -5,6 +5,8 @@
 
 MySQL 스키마는 Flyway로 관리합니다. 빈 데이터베이스는 Hibernate가 엔티티 매핑을 검증하기 전에 `src/main/resources/db/migration`의 버전별 스크립트를 적용합니다. 이미 적용한 마이그레이션은 고치지 않습니다. 엔티티를 바꾸는 변경에 다음 번호의 `V<number>__description.sql` 파일을 함께 추가합니다.
 
+V56은 2026-12-07 공개 응답 스냅샷에서 확인된 손상 콘텐츠를 고객 화면에서 격리하고 관리자 재입력 표시를 남깁니다. 복구 대상 ID와 원본 문구가 없어 복원하지 않은 약관 본문은 [운영 데이터 복구 내역](docs/data-repair-v56.md)을 참고하세요. 운영에서는 API 배포와 별도로 마이그레이션 전용 작업을 실행해야 합니다.
+
 재고·수량·가격·금액 컬럼에는 CHECK 제약(`ck_<테이블>_<컬럼>`, 재고·금액은 0 이상, 수량은 1 이상)을 둡니다. 새로 만드는 같은 종류의 컬럼에도 붙입니다. 앱 코드가 제약을 어기면 `409 CONCURRENT_UPDATE`가 됩니다.
 
 `test` 프로파일은 마이그레이션 스크립트가 MySQL 전용이므로 H2 스키마 자동 생성을 쓰고 Flyway를 끕니다. CI는 빈 MySQL 8.4 데이터베이스에서 `ddl-auto: validate`로 애플리케이션을 띄웁니다. 마이그레이션이 실패하거나 엔티티와 맞지 않으면 필수 검사인 `Validate database migrations`에서 막힙니다.
@@ -20,7 +22,7 @@ MySQL 스키마는 Flyway로 관리합니다. 빈 데이터베이스는 Hibernat
 - **내부 메모(#223):** 관리자 주문(`PATCH /api/v1/admin/orders/{orderId}`)과 1:1 문의(`PATCH /api/v1/admin/inquiries/{inquiryId}`)에 `adminMemo`(2,000자)를 보내면 저장하고, 빈 문자열이면 지웁니다. 고객 응답에는 없고, 개인정보 보관 기간이 지나면 다른 개인정보와 함께 지웁니다.
 - **상태 변경 이력(#223):** 관리자 주문·1:1 문의·상품 문의 상세에 `statusHistory`(`status`, `occurredAt`, `note`)가 오래된 것부터 있습니다. 주문은 접수·결제·입금·만료·취소처럼 시스템이 바꾼 상태와 관리자 상태 변경을 모두 남기고, 문의는 접수·답변 등록·답변 취소를 남깁니다. `note`는 정해 둔 문구만 씁니다. 이력이 생기기 전의 데이터는 남아 있던 시각(접수·결제·취소·답변)으로 채웠습니다. 상품 문의 목록에는 이력을 싣지 않습니다.
 - **주문 상태 변경:** `PATCH /api/v1/admin/orders/{orderId}`는 `PAID→PREPARING→SHIPPED→DELIVERED`를 한 단계씩만 허용합니다. `SHIPPED`로 바꿀 때 택배사·송장번호가 이미 있거나 같은 요청에 있어야 합니다(없으면 400 `INVOICE_REQUIRED`). 결제 전·입금·취소·만료 상태는 이 경로에서 바꾸지 않습니다. 상태·송장 변경은 환불·재고·쿠폰·적립금에 영향을 주지 않습니다.
-- **관리자 주문 취소:** `POST /api/v1/admin/orders/{orderId}/cancel`은 `PENDING`, `WAITING_DEPOSIT`, `PAID`, `PREPARING`에서만 됩니다. 결제 대기 주문은 `EXPIRED`, 결제 완료 주문은 PG 전액 환불 뒤 `CANCELED`가 됩니다. 주문 생성 때 예약한 재고·쿠폰·사용 적립금을 복구하고 결제 주문의 판매 수량도 줄입니다. PG 응답이 불명확하면 `CANCEL_REQUESTED` 상태로 202 `CANCEL_PENDING_CONFIRMATION`을 주고 보정 작업이 확인합니다. 일부 취소는 지원하지 않습니다.
+- **관리자 주문 취소:** `POST /api/v1/admin/orders/{orderId}/cancel`은 `WAITING_DEPOSIT`, `PAID`, `PREPARING`에서만 됩니다. `PENDING`은 이 경로로 취소할 수 없어 409 `CANCEL_NOT_ALLOWED`이며, 만료 작업이 처리합니다. 입금 대기 주문은 `EXPIRED`, 결제 완료 주문은 PG 전액 환불 뒤 `CANCELED`가 됩니다. 주문 생성 때 예약한 재고·쿠폰·사용 적립금을 복구하고 결제 주문의 판매 수량도 줄입니다. PG 응답이 불명확하면 `CANCEL_REQUESTED` 상태로 202 `CANCEL_PENDING_CONFIRMATION`을 주고 보정 작업이 확인합니다. 일부 취소는 지원하지 않습니다.
 - **내 1:1 문의:** 고객은 `GET /api/v1/support/inquiries`(목록)와 `GET /api/v1/support/inquiries/{inquiryId}`(하나, #234)로 답변을 봅니다. 남의 문의나 비회원으로 접수한 문의는 404입니다.
 - **1:1 문의 수정:** 보낸 항목만 바꿉니다. `answer`를 보내면 답변완료로 바꾸고 고객에게 알리며, 빈 문자열이면 답변을 지우고 접수 상태로 되돌립니다(상품 문의와 같습니다).
 
@@ -87,8 +89,8 @@ S3를 쓰려면 `UPLOAD_STORAGE=s3`, `AWS_REGION`, `UPLOAD_S3_BUCKET`, `UPLOAD_C
 
 - **저장 방식:** S3에 올린 파일은 `products/YYYY/MM/{UUID}.{extension}` 경로에, 파일 내용으로 판별한 이미지 MIME 타입과 1년 불변 캐시 헤더를 붙여 저장합니다. 클라이언트에는 CDN 주소를 돌려줍니다.
 - **이미지 주소:** 상품과 배너의 `imageUrl`은 업로드 API가 돌려준 주소여야 합니다.
-- **직접 업로드:** S3에서는 관리자가 직접 올릴 수도 있습니다. `POST /api/v1/uploads/presigned-url`은 Presigned PUT URL과 함께 보낼 헤더를 돌려주고, `POST /api/v1/uploads/complete`는 올린 파일을 다시 검사(이미지 시그니처, 5MB)한 뒤 CDN 주소를 돌려줍니다.
-- **서버 업로드 계약:** `POST /api/v1/uploads`도 관리자 Bearer 인증이 필요합니다. JPEG·PNG·GIF·WEBP만 받고 파일은 5 MiB(5,242,880바이트)까지입니다. 브라우저 MIME과 파일명·확장자는 저장에 사용하지 않고 실제 바이트 시그니처와 크기를 확인합니다. 서버가 UUID 이름과 확장자를 정합니다. `/files/{UUID}.{ext}` 주소는 공개 읽기이므로 개인 사진을 올리지 않습니다.
+- **직접 업로드:** S3에서는 관리자가 직접 올릴 수도 있습니다. `POST /api/v1/uploads/presigned-url`은 Presigned PUT URL과 함께 보낼 헤더를 돌려주고, `POST /api/v1/uploads/complete`는 올린 파일을 다시 검사(이미지 디코딩, 5 MiB)한 뒤 CDN 주소를 돌려줍니다.
+- **서버 업로드 계약:** `POST /api/v1/uploads`도 관리자 Bearer 인증이 필요합니다. JPEG·PNG·GIF·WEBP만 받고 파일은 5 MiB(5,242,880바이트)까지입니다. 브라우저 MIME과 파일명·확장자는 저장에 사용하지 않고 실제 이미지 형식과 크기를 확인한 뒤 디코딩합니다. 서버가 UUID 이름과 확장자를 정합니다. `/files/{UUID}.{ext}` 주소는 공개 읽기이므로 개인 사진을 올리지 않습니다.
 - **정리 작업:** 매일 한 번(`UPLOAD_CLEANUP_CRON`, 기본 04:30) 올린 지 24시간이 지났고 어떤 상품이나 배너도 쓰지 않는 이미지를 지웁니다.
 - **인프라:** 버킷, CloudFront OAC, 업로드 IAM 사용자와 정책, 버전 관리는 `terraform/modules/photo-storage/s3.tf`에 정의되어 있습니다. `scripts/migrate-local-uploads-to-s3.sh`는 기존 로컬 파일을 복사합니다(`docs/deployment-aws.md` 참고).
 
@@ -279,7 +281,7 @@ IP별 요청 제한과 로그인 잠금은 같은 Redis 카운터 구현(`Shared
 - **관리자 화면 주소:** 관리자 재발급·로그아웃은 `CORS_ADMIN_ORIGINS`(Terraform `cors_admin_origins`)에서 온 요청만 받습니다. 그래서 고객 사이트에 스크립트 삽입 같은 문제가 생겨도 같은 브라우저의 관리자 세션으로 관리자 토큰을 받을 수 없습니다. 이 주소는 `CORS_ALLOWED_ORIGINS`에도 넣습니다. 관리자 화면을 웹과 같은 주소에서 띄우면 그 주소를 넣고, 이때는 고객 화면과 주소가 같아 이 분리 효과가 줄어듭니다. 비어 있으면 관리자는 Access 토큰이 끝날 때마다(15분) 다시 로그인해야 합니다.
 - **감사 로그:** 관리자 계정의 로그인 성공·실패는 감사 로그(`kind=LOGIN`)에 남습니다.
 
-관리자 OTP(TOTP, #164)는 보류 중입니다(`ADMIN_MFA_REQUIRED` 기본 `false`). 보류 중에는 OTP를 등록한 관리자에게도 묻지 않습니다. 「개인정보의 안전성 확보조치 기준」 제6조(접근통제)는 외부에서 개인정보처리시스템에 접속할 때 안전한 인증수단을 요구하므로, 운영 전에 다시 켜는 것을 권장합니다. 켜면 모든 관리자가 다음 순서로 로그인합니다.
+관리자 OTP(TOTP, #164)는 애플리케이션 기본값이 `ADMIN_MFA_REQUIRED=false`입니다. 운영 태스크의 환경 변수나 Secret Manager가 값을 덮어쓸 수 있으므로, 실제 운영값은 배포 설정에서 확인해야 합니다. `false`이면 등록된 관리자에게도 OTP를 묻지 않습니다. 「개인정보의 안전성 확보조치 기준」 제6조(접근통제)는 외부에서 개인정보처리시스템에 접속할 때 안전한 인증수단을 요구하므로, 운영 전에 `true`로 설정하는 것을 권장합니다. 켜면 모든 관리자가 다음 순서로 로그인합니다.
 
 1. `POST /api/v1/auth/login`이 비밀번호를 확인하면 쿠키 없이 `mfaRequired: true`와 `mfaToken`(5분, 1회용)을 줍니다. `mfaSetupRequired`가 `true`면 아직 OTP를 등록하지 않은 관리자입니다.
 2. 등록할 때만: `POST /api/v1/admin/auth/mfa/setup`(`{"mfaToken":"..."}`)이 OTP 앱에 넣을 `secret`과 QR 코드용 `otpauthUri`를 줍니다. Google OTP·Microsoft Authenticator 같은 TOTP 앱(30초, 6자리)을 씁니다.
@@ -454,7 +456,7 @@ DB·Redis에는 원래 값 대신 해시를 저장합니다(#136).
 - **교환(`EXCHANGE`):** 품목마다 받을 옵션을 고를 수 있습니다(`exchange_sku_id`, 같은 상품의 가격이 같은 판매 중 옵션. 차액은 주고받지 않음). 완료하면 보낼 옵션의 재고를 빼고 `restock`이면 돌려받은 상품을 재고로 되돌립니다(옵션 ID 순서로 바꾸고, 보낼 재고가 모자라면 409이고 아무것도 바꾸지 않음). 결제는 그대로이고 고객 사유면 교환 배송비를 `shipping_fee`에 남깁니다.
 - **송장:** 회수 송장은 직접 발송이면 고객이(`PUT /api/v1/me/claims/{claimId}/return-invoice`), 방문 회수면 관리자가(`PATCH`) 넣고, 교환 상품 발송 송장은 관리자가 넣습니다. 고객 신청 내역에 보입니다. 회수 택배 자동 접수는 없습니다.
 - **가상계좌:** 입금까지 끝난 가상계좌 주문의 반품과 결제 뒤 취소는 신청할 때 환불 계좌를 받아 암호화해 둡니다(`order_refund_account`, 완료·거절·철회하면 지움). 관리자는 완료 요청의 `refundAccount`로 다른 계좌를 쓸 수 있습니다.
-- **첨부 파일:** 구매자 사진 업로드·첨부 URL은 지원하지 않습니다. 기존 `attachments`는 이전 클라이언트 호환용 이름·형식·크기 메타데이터만 저장합니다(최대 5개, 하나 6MB까지). 관리자 업로드를 재사용하지 않으며 클레임 요청에 CAPTCHA도 요구하지 않습니다.
+- **첨부 파일:** 로그인한 회원은 JPEG·PNG·GIF·WEBP(각 5MB 이하)를 `POST /api/v1/me/uploads`로 올리고 받은 `fileKey`를 클레임의 `attachments[].fileKey`로 보냅니다. 본인이 올린 미사용 키만 23시간 안에 한 번 붙일 수 있고, 접수 결과의 `attachments[].url`로 사진을 조회합니다. `fileKey`가 없는 이전 요청은 파일 이름·형식·크기 메타데이터(최대 5개, 하나 6MB까지)만 저장하며 URL은 `null`입니다. 관리자 업로드를 재사용하지 않으며 클레임 요청에 CAPTCHA도 요구하지 않습니다.
 
 ## 상품 조회 캐시
 

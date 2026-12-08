@@ -17,10 +17,10 @@ public interface PresignedUploadStorage {
 	PresignedUpload presign(String extension, String contentType, long contentLength);
 
 	/**
-	 * 직접 올린 파일의 크기와 앞부분(최대 headBytes)을 읽는다.
+	 * 직접 올린 파일의 크기와 전체 내용(최대 maxBytes)을 읽는다. 더 큰 파일은 크기만 돌려주고 내용은 읽지 않아도 된다.
 	 * 이 서버가 발급한 경로 형식이 아니거나 파일이 없으면 UPLOAD_NOT_FOUND.
 	 */
-	UploadedObject inspect(String key, int headBytes);
+	UploadedObject inspect(String key, int maxBytes);
 
 	/** 확인에 실패한 파일을 지운다. 이 서버가 발급한 경로 형식이 아니면 아무것도 하지 않는다. */
 	void delete(String key);
@@ -37,6 +37,6 @@ public interface PresignedUploadStorage {
 	record PresignedUpload(String url, String key, Map<String, String> headers, Instant expiresAt) {
 	}
 
-	record UploadedObject(long size, byte[] head) {
+	record UploadedObject(long size, byte[] content) {
 	}
 }

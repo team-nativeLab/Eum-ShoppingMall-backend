@@ -1,0 +1,115 @@
+package com.example.shopping.domain.purchaseorder.service;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.example.shopping.domain.product.repository.SupplierRepository;
+import com.example.shopping.domain.purchaseorder.dto.request.PurchaseOrderMarkSentRequest;
+import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderGroupResponse;
+import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderMarkSentResponse;
+import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderMarkSentResponse.SentLine;
+import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderMarkSentResponse.SkipReason;
+import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderMarkSentResponse.SkippedLine;
+import com.example.shopping.domain.purchaseorder.entity.PurchaseOrderStatus;
+import com.example.shopping.domain.purchaseorder.entity.PurchaseStage;
+import com.example.shopping.domain.purchaseorder.repository.PurchaseOrderLineRepository;
+import com.example.shopping.global.exception.BusinessException;
+import com.example.shopping.global.exception.ErrorCode;
+
+import lombok.RequiredArgsConstructor;
+
+/**
+ * 관리자 발주 관리(1-1). 결제가 끝난 주문의 품목을 발주처별로 모아 보여 주고, 발주를 보낸 라인을 기록한다.
+ * 서버는 발주처에 메일·팩스를 보내지 않는다. 발주를 보낸 사실(sentAt)만 남기며, 한 번 기록한 라인은 다시 기록하지 않는다.
+ */
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class AdminPurchaseOrderService {
+
+	private final PurchaseOrderLineRepository lineRepository;
+	private final SupplierRepository supplierRepository;
+
+	/** 발주처별 수집 묶음. 발주처 목록 순서(최근 등록 순)이고 미지정 묶음이 마지막이다. */
+	public List<PurchaseOrderGroupResponse> collection() {
+		List<PurchaseOrderGrouping.SupplierInfo> suppliers = supplierRepository.findAllByOrderByIdDesc().stream()
+				.map(s -> new PurchaseOrderGrouping.SupplierInfo(s.getId(), s.getCompanyName(),
+						s.getOrderDeadlineDays(), s.isAutoOrderEnabled()))
+				.toList();
+		List<PurchaseOrderGrouping.Line> lines = PurchaseOrderGrouping
+				.index(lineRepository.findLinesByOrderStatus(PurchaseOrderStatus.ORDER_STATUSES))
+				.values().stream()
+				.filter(Objects::nonNull)
+				.toList();
+		return PurchaseOrderGrouping.group(suppliers, lines, LocalDateTime.now());
+	}
+
+	/**
+	 * 수집 대상(waiting) 라인만 보낸 것으로 기록한다. 이미 보낸 라인은 ALREADY_SENT로 건너뛰므로 같은 요청을 다시 보내도 두 번 기록하지 않는다.
+	 * 기록은 "아직 보내지 않은 품목만" 조건으로 갱신해, 같은 라인에 동시에 들어온 요청 중 하나만 기록한다.
+	 */
+	@Transactional
+	public PurchaseOrderMarkSentResponse markSent(PurchaseOrderMarkSentRequest request) {
+		Long supplierId = request.supplierId();
+		if (supplierId != null && !supplierRepository.existsById(supplierId)) {
+			throw new BusinessException(ErrorCode.SUPPLIER_NOT_FOUND);
+		}
+		Set<Long> orderIds = request.lineKeys().stream()
+				.map(PurchaseOrderMarkSentRequest.LineKey::orderId)
+				.collect(Collectors.toSet());
+		Map<String, PurchaseOrderGrouping.Line> lines = PurchaseOrderGrouping
+				.index(lineRepository.findLinesByOrderIds(orderIds));
+		LocalDateTime sentAt = LocalDateTime.now();
+		List<SentLine> updated = new ArrayList<>();
+		List<SkippedLine> skipped = new ArrayList<>();
+		for (PurchaseOrderMarkSentRequest.LineKey key : request.lineKeys()) {
+			String lineKey = PurchaseOrderGrouping.key(key.orderId(), key.lineIndex());
+			SkipReason reason;
+			if (!lines.containsKey(lineKey)) {
+				reason = SkipReason.NOT_FOUND;
+			} else {
+				reason = skipReason(lines.get(lineKey), supplierId);
+				if (reason == null && lineRepository.markSent(lines.get(lineKey).itemId(), sentAt) == 0) {
+					// 같은 요청에 같은 키가 두 번 있거나 다른 요청이 먼저 기록했다.
+					reason = SkipReason.ALREADY_SENT;
+				}
+			}
+			if (reason == null) {
+				updated.add(new SentLine(key.orderId(), key.lineIndex()));
+			} else {
+				skipped.add(new SkippedLine(key.orderId(), key.lineIndex(), reason));
+			}
+		}
+		return new PurchaseOrderMarkSentResponse(updated.size(), skipped.size(),
+				updated.isEmpty() ? null : PurchaseOrderGrouping.offset(sentAt), updated, skipped);
+	}
+
+	/** 기록할 수 있으면 null */
+	private static SkipReason skipReason(PurchaseOrderGrouping.Line line, Long supplierId) {
+		if (line == null) {
+			// 발주 관리 대상이 아닌 주문(결제 전·취소 처리 중·취소·만료)이거나 취소한 품목
+			return SkipReason.NOT_WAITING;
+		}
+		if (line.sentAt() != null) {
+			return SkipReason.ALREADY_SENT;
+		}
+		if (line.stage() != PurchaseStage.WAITING) {
+			return SkipReason.NOT_WAITING;
+		}
+		if (line.supplierId() == null) {
+			return SkipReason.SUPPLIER_UNASSIGNED;
+		}
+		if (supplierId != null && !supplierId.equals(line.supplierId())) {
+			return SkipReason.SUPPLIER_MISMATCH;
+		}
+		return null;
+	}
+}

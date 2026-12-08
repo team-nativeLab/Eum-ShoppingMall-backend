@@ -8,6 +8,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.shopping.domain.benefit.dto.request.AdminPointRequest;
+import com.example.shopping.domain.benefit.dto.response.AdminPointIdempotencyResponse;
 import com.example.shopping.domain.benefit.dto.response.AdminPointResponse;
 import com.example.shopping.domain.benefit.service.PointService;
 import com.example.shopping.domain.benefit.service.AdminPointIdempotencyService;
@@ -79,5 +81,21 @@ public class AdminPointController {
 		return ResponseEntity.status(HttpStatus.CREATED)
 				.header("Idempotency-Replayed", Boolean.toString(result.replayed()))
 				.body(ApiResponse.ok(result.response()));
+	}
+
+	/**
+	 * Idempotency-Key로 처리 결과 조회(3-5). POST /api/v1/admin/points에 보낸 키로 처음 성공한 지급·차감 결과를 돌려준다.
+	 * 응답 시간 초과 등으로 결과를 모를 때, 다시 보내기 전에 이 API로 처리 여부를 확인할 수 있다. 조회는 아무것도 바꾸지 않는다.
+	 * 키 범위는 POST와 같다(이 API를 부른 관리자). 다른 관리자가 같은 키로 처리한 결과는 보이지 않는다.
+	 * 처리한 적이 없거나 보존 기간(7일)이 지났으면 404(IDEMPOTENCY_KEY_NOT_FOUND), 키 형식이 틀리면 400(IDEMPOTENCY_KEY_INVALID)
+	 *
+	 * @param idempotencyKey POST /api/v1/admin/points에 보낸 Idempotency-Key 헤더 값(1~128자 ASCII 영문·숫자·._:-)
+	 */
+	@GetMapping("/idempotency-keys/{idempotencyKey}")
+	@ApiErrorCodes({ ErrorCode.IDEMPOTENCY_KEY_INVALID, ErrorCode.IDEMPOTENCY_KEY_NOT_FOUND })
+	public ApiResponse<AdminPointIdempotencyResponse> idempotencyResult(@AuthenticationPrincipal Jwt jwt,
+			@PathVariable String idempotencyKey) {
+		return ApiResponse.ok(AdminPointIdempotencyResponse.from(
+				idempotencyService.find(CurrentMember.id(jwt), idempotencyKey)));
 	}
 }

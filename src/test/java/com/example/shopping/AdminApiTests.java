@@ -234,11 +234,14 @@ class AdminApiTests {
 						{"role":"USER"}
 						"""))
 				.andExpect(status().isForbidden());
+		// 자기 권한 변경은 잘못된 요청(400)이다(4-1).
 		mockMvc.perform(patch("/api/v1/admin/users/{userId}/role", superAdminId).with(superAdmin(superAdminId))
 				.contentType(MediaType.APPLICATION_JSON).content("""
 						{"role":"USER"}
 						"""))
-				.andExpect(status().isForbidden());
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("SELF_ROLE_CHANGE_NOT_ALLOWED"));
+		assertThat(roleOf("super@example.com")).isEqualTo("SUPER_ADMIN");
 		mockMvc.perform(patch("/api/v1/admin/users/{userId}/role", otherSuperAdminId).with(superAdmin(superAdminId))
 				.contentType(MediaType.APPLICATION_JSON).content("""
 						{"role":"USER"}
@@ -258,7 +261,14 @@ class AdminApiTests {
 				order by id
 				""", String.class, superAdminId, String.valueOf(memberId), String.valueOf(superAdminId),
 				String.valueOf(otherSuperAdminId)))
-				.contains("PATCH:200", "PATCH:403");
+				// 바꾼 역할(200)과 권한 없는 시도(403, 다른 최고 관리자 대상)는 남고, 입력 오류(자기 자신 대상·SUPER_ADMIN 지정 400)는
+				// 다른 관리자 API처럼 남지 않는다(감사 로그 정책은 바꾸지 않았다).
+				.containsExactly("PATCH:200", "PATCH:403");
+		// 일반 관리자의 역할 변경 시도(403)도 그 관리자를 actor로 남는다.
+		assertThat(jdbcTemplate.queryForList("""
+				select concat(action, ':', response_status) from admin_audit_log
+				where actor_member_id = ? and target_type = 'users' and target_id = ?
+				""", String.class, adminId, String.valueOf(memberId))).containsExactly("PATCH:403");
 
 		jdbcTemplate.update("update member set status = 'SUSPENDED' where id = ?", memberId);
 		entityManager.clear();
@@ -399,7 +409,7 @@ class AdminApiTests {
 		long skuId = insertSku();
 		long productId = jdbcTemplate.queryForObject("select product_id from product_sku where id = ?", Long.class, skuId);
 
-		byte[] png = { (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4 };
+		byte[] png = com.example.shopping.support.TestImages.png();
 		mockMvc.perform(multipart("/api/v1/uploads").file(new MockMultipartFile("file", "a.png", "image/png", png))
 				.with(admin(adminId)))
 				.andExpect(status().isOk());
@@ -969,9 +979,12 @@ class AdminApiTests {
 				{"title":"알 수 없는 코드","body":"내용"}
 				"""))
 				.andExpect(status().isBadRequest());
+		// 등록하지 않은 콘텐츠도 고객 API는 404 대신 같은 모양의 빈 값을 준다(3-4).
 		mockMvc.perform(get("/api/v1/contents/company"))
-				.andExpect(status().isNotFound())
-				.andExpect(jsonPath("$.code").value("CONTENT_NOT_FOUND"));
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.code").value("company"))
+				.andExpect(jsonPath("$.data.title").value(""))
+				.andExpect(jsonPath("$.data.body").value(""));
 	}
 
 	@Test
@@ -1170,7 +1183,7 @@ class AdminApiTests {
 
 	@Test
 	void 이미지를_올리면_서버가_정한_이름으로_저장하고_누구나_내려받을_수_있다() throws Exception {
-		byte[] png = { (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4 };
+		byte[] png = com.example.shopping.support.TestImages.png();
 		MockMultipartFile file = new MockMultipartFile("file", "../../evil.jsp", "text/plain", png);
 		mockMvc.perform(multipart("/api/v1/uploads").file(file).with(anonymous()))
 				.andExpect(status().isUnauthorized());

@@ -11,7 +11,8 @@ import jakarta.validation.constraints.Size;
 /**
  * 관리자 주문 상태 변경·송장 등록. 보낸 항목만 처리한다(#248).
  * 상태는 PAID(결제완료) → PREPARING → SHIPPED → DELIVERED 순서로 한 단계씩만 바꾼다. 이미 그 상태면 그대로 두고,
- * 건너뛰거나(PAID → SHIPPED) 되돌리면 409(INVALID_ORDER_STATUS)이다. 결제·입금·만료·취소 상태는 서버가 바꾸고, 취소는
+ * 건너뛰거나(PAID → SHIPPED) 되돌리면 409(INVALID_ORDER_STATUS)이다. 취소 처리 중(CANCEL_REQUESTED)인 주문을 SHIPPED로 바꾸면
+ * 409(ORDER_CANCEL_CLAIM_PENDING)이다. 결제·입금·만료·취소 상태는 서버가 바꾸고, 취소는
  * POST /api/v1/admin/orders/{orderId}/cancel이다. 송장만 고칠 때는 status 없이 courier·trackingNumber를 보낸다
  * (상품 준비중·배송중·배송완료 주문만, 아니면 409).
  *

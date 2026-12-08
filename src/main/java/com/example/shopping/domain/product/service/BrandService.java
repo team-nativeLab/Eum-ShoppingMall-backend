@@ -41,11 +41,13 @@ public class BrandService {
 		return detail(brand);
 	}
 
-	/** 대표 브랜드. 보이는 대표 브랜드 중 정렬 순서가 앞선 하나이고, 없으면 null */
-	public BrandResponse.Detail featured() {
-		return brandRepository.findFirstByVisibleTrueAndFeaturedTrueOrderBySortOrderAscIdAsc()
-				.map(this::detail)
-				.orElse(null);
+	/** 대표 브랜드 목록. 보이는 대표 브랜드를 정렬 순서·ID 순으로 모두 주고, 없으면 빈 목록이다(null을 주지 않는다). */
+	public List<BrandResponse.Detail> featured() {
+		List<Brand> brands = brandRepository.findByVisibleTrueAndFeaturedTrueOrderBySortOrderAscIdAsc();
+		Map<String, Long> counts = productCounts(brandRepository, brands);
+		return brands.stream()
+				.map(brand -> BrandResponse.Detail.of(brand, counts.getOrDefault(brand.getName(), 0L)))
+				.toList();
 	}
 
 	private BrandResponse.Detail detail(Brand brand) {

@@ -86,6 +86,14 @@ public record CompanyInfo(
 		customerCenterHours = trim(customerCenterHours);
 	}
 
+	/**
+	 * 관리자가 아직 저장하지 않았을 때 고객 화면에 주는 값. 응답 모양은 같고, 문자열은 빈 문자열이며
+	 * 없을 수 있는 값(quoteEmail, customerCenterTel)은 null이다.
+	 */
+	public static CompanyInfo empty() {
+		return new CompanyInfo("", "", "", "", "", "", null, "", "", null, "");
+	}
+
 	private static String trim(String value) {
 		return value == null ? null : value.trim();
 	}

@@ -66,14 +66,18 @@ public class AdminMemberController {
 	}
 
 	/**
-	 * SUPER_ADMIN만 USER↔ADMIN으로 역할을 바꿀 수 있다. 자기 역할 변경은 금지하고 SUPER_ADMIN은 역할 변경 대상으로 받지 않는다.
-	 * 따라서 마지막 SUPER_ADMIN도 강등·변경될 수 없다. 실제 변경과 권한 없는 시도는 감사 로그에 actor·target·시각·결과를 남긴다.
-	 * 인증이 없으면 401, 권한·자기 대상·SUPER_ADMIN 대상은 403, 대상이 없으면 404다.
+	 * SUPER_ADMIN만 USER↔ADMIN으로 역할을 바꿀 수 있다(서버가 호출한 관리자의 역할을 확인한다). SUPER_ADMIN은 역할 변경 대상으로 받지 않으므로
+	 * 마지막 SUPER_ADMIN도 강등·변경될 수 없다. 역할 변경(200)과 권한 없는 시도(403)는 감사 로그에 actor·target·시각·결과(응답 코드)를
+	 * 남긴다. 자기 자신 대상(400)·없는 대상(404) 같은 입력 오류는 다른 관리자 API처럼 감사 로그에 남기지 않는다.
+	 * 역할을 바꾸면 대상의 모든 로그인(Refresh 토큰)을 끊는다.
+	 * 인증이 없으면 401, ADMIN이 부르거나 SUPER_ADMIN·탈퇴 회원이 대상이면 403(FORBIDDEN), 자기 자신이 대상이면
+	 * 400(SELF_ROLE_CHANGE_NOT_ALLOWED), 대상이 없으면 404, 정지한 회원을 ADMIN으로 바꾸면 403(ACCOUNT_SUSPENDED)이다.
 	 *
 	 * @param userId 회원 ID
 	 */
 	@PatchMapping("/{userId}/role")
-	@ApiErrorCodes({ ErrorCode.FORBIDDEN, ErrorCode.MEMBER_NOT_FOUND, ErrorCode.ACCOUNT_SUSPENDED })
+	@ApiErrorCodes({ ErrorCode.FORBIDDEN, ErrorCode.SELF_ROLE_CHANGE_NOT_ALLOWED, ErrorCode.MEMBER_NOT_FOUND,
+			ErrorCode.ACCOUNT_SUSPENDED })
 	public ApiResponse<AdminMemberDetailResponse> changeRole(@AuthenticationPrincipal Jwt jwt,
 			@PathVariable Long userId, @Valid @RequestBody AdminMemberRoleUpdateRequest request) {
 		return ApiResponse.ok(adminMemberService.changeRole(CurrentMember.id(jwt), userId, request.role()));

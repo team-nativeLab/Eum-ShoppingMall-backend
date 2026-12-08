@@ -87,10 +87,12 @@ class BrandApiTests {
 				""");
 		Long id = jdbcTemplate.queryForObject("select id from brand where name = '하이세이프'", Long.class);
 
+		// 2-4: 대표 브랜드는 배열로 준다.
 		mockMvc.perform(get("/api/v1/brands/featured"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.data.id").value(id))
-				.andExpect(jsonPath("$.data.story.title").value("우리 이야기"));
+				.andExpect(jsonPath("$.data.length()").value(1))
+				.andExpect(jsonPath("$.data[0].id").value(id))
+				.andExpect(jsonPath("$.data[0].story.title").value("우리 이야기"));
 		mockMvc.perform(get("/api/v1/brands/{id}", id))
 				.andExpect(jsonPath("$.data.englishName").value("HighSafe"))
 				.andExpect(jsonPath("$.data.mainField").value("추락 방지"))
@@ -108,8 +110,8 @@ class BrandApiTests {
 
 	@Test
 	@WithAnonymousUser
-	void 대표_브랜드가_없으면_로그인_없이_불러도_data를_빼지_않고_null로_보낸다() throws Exception {
-		// 대표로 지정했지만 숨긴 브랜드와, 보이지만 대표가 아닌 브랜드만 있다(#263).
+	void 대표_브랜드가_없으면_로그인_없이_불러도_data를_null이_아닌_빈_배열로_보낸다() throws Exception {
+		// 대표로 지정했지만 숨긴 브랜드와, 보이지만 대표가 아닌 브랜드만 있다(#263, 2-4).
 		insertBrand("숨긴 대표 브랜드", false, true);
 		insertBrand("워크핏", true, false);
 
@@ -118,7 +120,23 @@ class BrandApiTests {
 				.andExpect(jsonPath("$.success").value(true))
 				.andExpect(jsonPath("$.code").value("SUCCESS"))
 				.andExpect(jsonPath("$", hasKey("data")))
-				.andExpect(jsonPath("$.data").value(nullValue()));
+				.andExpect(jsonPath("$.data").isArray())
+				.andExpect(jsonPath("$.data.length()").value(0));
+	}
+
+	@Test
+	@WithAnonymousUser
+	void 대표_브랜드가_여럿이면_정렬_순서대로_모두_준다() throws Exception {
+		jdbcTemplate.update("""
+				insert into brand (name, visible, featured, sort_order, created_at, updated_at)
+				values ('둘째', true, true, 20, now(), now()), ('첫째', true, true, 10, now(), now()),
+				       ('숨김', false, true, 0, now(), now())
+				""");
+
+		mockMvc.perform(get("/api/v1/brands/featured"))
+				.andExpect(jsonPath("$.data.length()").value(2))
+				.andExpect(jsonPath("$.data[0].name").value("첫째"))
+				.andExpect(jsonPath("$.data[1].name").value("둘째"));
 	}
 
 	@Test

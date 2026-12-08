@@ -1,9 +1,12 @@
 package com.example.shopping.domain.product.dto.request;
 
+import com.example.shopping.domain.product.entity.Supplier;
 import com.example.shopping.domain.product.entity.SupplierOrderChannel;
 import com.example.shopping.global.validation.ValidationPatterns;
 
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -21,6 +24,9 @@ import jakarta.validation.constraints.Size;
  * @param orderFax     주문을 받을 팩스 번호. 수신 방식이 FAX가 아니면 저장하지 않는다.
  * @param address      주소. 없으면 빈 문자열
  * @param memo         관리자 메모. 없으면 빈 문자열
+ * @param orderDeadlineDays 발주 수집 마감 기한(일, 정수 1~14). 보내지 않으면 새 발주처는 2일, 수정은 지금 값 그대로
+ * @param autoOrderEnabled  수집 창이 닫히면 발주 관리에서 자동 발주 대상(auto_target)으로 표시할지. 실제로 발주를 보내지는 않는다.
+ *                          보내지 않으면 새 발주처는 false, 수정은 지금 값 그대로
  */
 public record SupplierRequest(
 		@NotBlank(message = "회사명을 입력해 주세요.")
@@ -56,5 +62,11 @@ public record SupplierRequest(
 		String address,
 
 		@Size(max = 1000, message = "메모는 1,000자 이하여야 합니다.")
-		String memo) {
+		String memo,
+
+		@Min(value = Supplier.MIN_ORDER_DEADLINE_DAYS, message = "발주 마감 기한은 1~14일 사이의 정수로 입력해 주세요.")
+		@Max(value = Supplier.MAX_ORDER_DEADLINE_DAYS, message = "발주 마감 기한은 1~14일 사이의 정수로 입력해 주세요.")
+		Integer orderDeadlineDays,
+
+		Boolean autoOrderEnabled) {
 }

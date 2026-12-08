@@ -21,7 +21,8 @@ final class OpenApiGuide {
 			고객 화면이 쓰는 API는 모두 여기 있습니다(웹·앱 로그인은 위 로그인 안내). 화면에 맞는 API가 안 보이면 없다고 판단하기 전에 \
 			같은 일을 하는 다른 흐름(예: 이메일 찾기)과 맨 아래 "서버에 없는 기능"을 확인합니다.
 
-			- **공통(헤더·푸터·팝업):** 전체 메뉴 카테고리 `GET /api/v1/categories`, 푸터 사업자·고객센터 정보 `GET /api/v1/company`, \
+			- **공통(헤더·푸터·팝업):** 전체 메뉴 카테고리 `GET /api/v1/categories`, \
+			푸터 사업자·고객센터 정보 `GET /api/v1/company`(등록 전에는 200과 빈 값), \
 			노출 중인 팝업 `GET /api/v1/popups`
 			- **메인(홈):** 홈 편성·배너·신상품 `GET /api/v1/home`, 대표 브랜드 `GET /api/v1/brands/featured`, \
 			베스트·오늘의 상품·할인 상품은 `GET /api/v1/products`의 `collection`(`featured`·`today`·`discounted`)
@@ -33,7 +34,9 @@ final class OpenApiGuide {
 			- **상품 상세:** 상품·옵션 `GET /api/v1/products/{productId}`, \
 			함께 구매하면 좋은 제품 `GET /api/v1/products/{productId}/related`, 배송비 `GET /api/v1/shipping-policy`, \
 			구매 안내(배송·교환·반품) `GET /api/v1/legal-documents/{type}`의 `shipping`, \
-			리뷰 요약 `GET /api/v1/products/{productId}/reviews/summary`, 리뷰 목록 `GET /api/v1/products/{productId}/reviews`, \
+			리뷰 요약 `GET /api/v1/products/{productId}/reviews/summary`, \
+			리뷰 목록(사진 리뷰만 보려면 `photoOnly=true`) `GET /api/v1/products/{productId}/reviews`, \
+			리뷰 신고(로그인 필요) `POST /api/v1/products/{productId}/reviews/{reviewId}/reports`, \
 			상품 문의 목록 `GET /api/v1/products/{productId}/questions`, 작성 `POST /api/v1/products/{productId}/questions`, \
 			삭제(답변 전 내 문의만) `DELETE /api/v1/products/{productId}/questions/{questionId}`, \
 			장바구니 담기 `POST /api/v1/cart/items`. 금액 미표시 상품(`priceVisible` false)은 견적 문의 `POST /api/v1/quotes`로 보냅니다.
@@ -48,7 +51,7 @@ final class OpenApiGuide {
 			- **주문 내역·상세·취소:** 목록 `GET /api/v1/orders`, 주문 완료·상세(가상계좌 입금 정보 포함) `GET /api/v1/orders/{orderNo}`, \
 			취소 `POST /api/v1/orders/{orderNo}/cancel`, 환불 계좌 은행 `GET /api/v1/refund-banks`, \
 			환불 계좌 확인 `POST /api/v1/orders/{orderNo}/refund-account/verify`
-			- **취소·반품·교환 신청:** 신청 `POST /api/v1/orders/{orderNo}/claims`, \
+			- **취소·반품·교환 신청:** 사진 올리기(선택) `POST /api/v1/me/uploads` → 신청 `POST /api/v1/orders/{orderNo}/claims`, \
 			내 신청 내역(주문별은 `orderNo`) `GET /api/v1/me/claims`, 철회 `POST /api/v1/me/claims/{claimId}/withdraw`, \
 			직접 발송 송장 `PUT /api/v1/me/claims/{claimId}/return-invoice`
 			- **회원가입:** 이메일 인증번호 보내기 `POST /api/v1/auth/email-verifications` → \
@@ -58,7 +61,7 @@ final class OpenApiGuide {
 			응답은 계정이 있든 없든 같습니다(화면에는 "보냈습니다"만). 문자 인증번호나 휴대폰 본인인증으로 찾는 방식은 없으므로 \
 			인증번호 칸·본인인증 버튼은 두지 않습니다.
 			- **비밀번호 찾기:** 이메일 인증번호 `POST /api/v1/auth/password-reset` → `POST /api/v1/auth/password-reset/confirm`
-			- **마이페이지·내 정보:** 조회 `GET /api/v1/me`, 이름·연락처 수정 `PATCH /api/v1/me`, \
+			- **마이페이지·내 정보:** 조회 `GET /api/v1/me`, 이름 수정 `PATCH /api/v1/me`(연락처는 바꿀 수 없음), \
 			비밀번호 변경 `PATCH /api/v1/me/password`, \
 			마케팅 수신 동의 `PUT /api/v1/me/marketing-consent`, 연결한 카카오·구글 `GET /api/v1/me/social-accounts`, \
 			연결하기 `POST /api/v1/me/social-accounts/{provider}`, 연결 끊기 `DELETE /api/v1/me/social-accounts/{provider}`
@@ -68,13 +71,14 @@ final class OpenApiGuide {
 			- **배송지 관리:** 목록 `GET /api/v1/me/addresses`, 등록 `POST /api/v1/me/addresses`, \
 			수정 `PUT /api/v1/me/addresses/{addressId}`, 삭제 `DELETE /api/v1/me/addresses/{addressId}`
 			- **회원 탈퇴:** 탈퇴할 수 있는지 확인 `GET /api/v1/me/withdrawal-check` → 탈퇴 `DELETE /api/v1/me`
-			- **리뷰 쓰기·관리:** 쓸 수 있는 주문 상품 `GET /api/v1/me/reviewable-items` → 작성 `POST /api/v1/products/{productId}/reviews`, \
+			- **리뷰 쓰기·관리:** 쓸 수 있는 주문 상품 `GET /api/v1/me/reviewable-items` → 사진 올리기(선택) `POST /api/v1/me/uploads` → \
+			작성 `POST /api/v1/products/{productId}/reviews`, \
 			수정 `PATCH /api/v1/products/{productId}/reviews/{reviewId}`, 삭제 `DELETE /api/v1/products/{productId}/reviews/{reviewId}`
 			- **고객센터:** 공지 `GET /api/v1/notices`, `GET /api/v1/notices/{noticeId}`, FAQ `GET /api/v1/faqs`, \
 			1:1 문의 접수 `POST /api/v1/support/inquiries`, 내 문의 목록 `GET /api/v1/support/inquiries`, \
 			내 문의 하나 `GET /api/v1/support/inquiries/{inquiryId}`
 			- **견적 문의:** 접수(로그인 없이도) `POST /api/v1/quotes`, 내 견적 내역 `GET /api/v1/quotes`
-			- **회사소개·약관·정책:** 회사소개 `GET /api/v1/contents/{code}`(`company`), \
+			- **회사소개·약관·정책:** 회사소개 `GET /api/v1/contents/{code}`(`company`, 등록 전에는 200과 빈 `title`·`body`), \
 			약관·정책 문서 `GET /api/v1/legal-documents/{type}`(`terms` 이용약관, `privacy` 개인정보 처리방침, `guide` 이용안내, \
 			`shipping` 배송 안내), 이전 버전 목록 `GET /api/v1/legal-documents/{type}/versions`
 			""";
@@ -122,7 +126,9 @@ final class OpenApiGuide {
 
 			#### 장바구니 → 주문 → 결제 → 취소
 			1. 장바구니는 서버에 저장합니다(로그인 필요): `GET /api/v1/cart`, `POST /api/v1/cart/items`(같은 옵션을 다시 담으면 \
-			수량을 더함), `PATCH`·`DELETE /api/v1/cart/items/{skuId}`. 응답은 바뀐 장바구니 전체입니다.
+			수량을 더함), `PATCH`·`DELETE /api/v1/cart/items/{skuId}`. 응답은 바뀐 장바구니 전체입니다. \
+			담기는 `Idempotency-Key` 헤더(선택)를 받습니다. 담기 버튼을 누를 때마다 새 UUID를 넣으면 응답을 못 받아 다시 보내도 \
+			24시간 안에는 수량을 한 번만 더하고 지금 장바구니를 돌려줍니다(`Idempotency-Replayed: true`).
 			2. 주문: `POST /api/v1/orders`에 품목(`skuId`, `quantity`)과 배송지, 쓸 쿠폰(`memberCouponId`)·적립금(`pointsToUse`)을 \
 			보냅니다. 주문 버튼을 누를 때마다 새 UUID를 `Idempotency-Key` 헤더에 넣습니다. 금액은 서버가 계산합니다.
 			3. 결제: 응답의 `orderNo`·`orderName`·`amount`를 토스페이먼츠 결제창의 `orderId`·`orderName`·`amount`에 그대로 넣습니다. \
@@ -149,8 +155,12 @@ final class OpenApiGuide {
 			- 교환은 품목마다 `exchangeSkuId`로 받을 옵션을 고를 수 있습니다(상품 상세 `skus` 중 가격이 같은 판매 중 옵션, 없으면 같은 옵션). \
 			맞지 않으면 400(`CLAIM_EXCHANGE_OPTION_INVALID`), 그 옵션의 재고가 모자라면 409(`CLAIM_EXCHANGE_OUT_OF_STOCK`)입니다.
 			- `refundAccountRequired`가 true인 주문의 반품과 결제 뒤 취소는 `refundAccount`를 함께 보냅니다(형식은 위 취소와 같음).
-			- 실제 클레임 사진 업로드는 지원하지 않습니다. `attachments`는 이전 클라이언트 호환을 위한 파일 이름·형식·크기 메타데이터(최대 5개, 하나 6MB)만 저장하며, 파일 바이트·URL·다운로드는 없습니다. \
-			관리자 전용 `POST /api/v1/uploads`를 구매자 업로드에 재사용하지 마세요. 클레임 요청에는 CAPTCHA가 필요하지 않고 CAPTCHA challenge API도 없습니다.
+			- 사진은 먼저 고객 업로드 `POST /api/v1/me/uploads`(로그인 필요, JPEG·PNG·GIF·WEBP, 5MB 이하)로 한 장씩 올리고, \
+			받은 `fileKey`를 `attachments[].fileKey`에 `fileName`·`mimeType`·`sizeBytes`와 함께 넣습니다(첨부는 최대 5개). \
+			내가 올렸고 아직 다른 리뷰·신청에 쓰지 않은 `fileKey`만 올린 뒤 23시간(기본값) 안에 붙일 수 있고, 아니면 400 \
+			`UPLOAD_FILE_KEY_INVALID`이니 다시 올립니다. 신청 내역의 `attachments[].url`로 사진을 보여 줍니다. \
+			`fileKey` 없이 보낸 첨부는 예전처럼 파일 정보만 저장하고 `url`은 null입니다. \
+			관리자 전용 `POST /api/v1/uploads`는 쓰지 않습니다. 클레임 요청에는 CAPTCHA가 필요하지 않고 CAPTCHA challenge API도 없습니다.
 			- 직접 발송이면 보낸 뒤 `PUT /api/v1/me/claims/{claimId}/return-invoice`로 택배사·송장번호를 넣습니다. \
 			방문 회수 송장(`returnCourier`·`returnTrackingNumber`)과 교환 상품 송장(`exchangeCourier`·`exchangeTrackingNumber`)은 \
 			관리자가 넣고 신청 내역에 보입니다.
@@ -185,13 +195,18 @@ final class OpenApiGuide {
 			- 이메일 중복 확인 API는 없습니다(계정이 있는지 드러내지 않습니다). 가입 요청이 `409 EMAIL_ALREADY_EXISTS`면 그때 안내합니다.
 			- 탈퇴: `GET /api/v1/me/withdrawal-check`로 탈퇴할 수 있는지 확인한 뒤 `DELETE /api/v1/me`(비밀번호, 사유)를 보냅니다.
 			- 리뷰는 `GET /api/v1/me/reviewable-items`의 `orderItemId`로 쓰고, 내 리뷰는 고치거나 지울 수 있습니다. \
+			사진 리뷰는 `POST /api/v1/me/uploads`로 올린 `fileKey`를 작성 요청의 `imageKeys`(최대 5장)로 보내고, 응답·목록의 `images[]`로 \
+			보여 줍니다(수정 요청으로는 사진을 바꾸지 않음). 사진 리뷰 수는 리뷰 요약의 `photoReviewCount`입니다. \
+			다른 사람의 리뷰는 `POST /api/v1/products/{productId}/reviews/{reviewId}/reports`(`reason`, `detail`)로 신고합니다. \
+			같은 리뷰를 다시 신고하면 409 `REVIEW_REPORT_DUPLICATED`, 내 리뷰는 400 `REVIEW_REPORT_OWN_REVIEW`입니다. \
 			상품 문의는 답변 전에만 지울 수 있습니다. 1:1 문의는 목록과 하나씩 보기(`GET /api/v1/support/inquiries/{inquiryId}`)가 있습니다.
 
 			#### 서버에 없는 기능 (real 모드에서는 숨깁니다)
-			일부 상품만 취소(받은 뒤 반품으로 신청), 반품·교환 사진 파일 업로드(파일 정보만 저장), \
+			일부 상품만 취소(받은 뒤 반품으로 신청), \
 			사업자·첫 구매 할인 같은 쇼핑몰 공통 할인, \
 			상품·카테고리 지정 쿠폰과 쿠폰 여러 장 함께 쓰기, 구매 적립·적립금 자동 소멸, 전액을 쿠폰·적립금으로 내는 0원 결제, \
-			옵션 그룹(다중 옵션), 상품별 배송비·구매 안내(공통 안내는 위 배송 문서), 평점순 정렬, 사진 리뷰, 내가 쓴 리뷰·상품 문의만 모아 보기, 문자 인증번호·휴대폰 본인인증으로 계정 찾기. 찜·최근 본 상품은 서버에 저장하지 않으므로 \
+			옵션 그룹(다중 옵션), 상품별 배송비·구매 안내(공통 안내는 위 배송 문서), 평점순 정렬, 리뷰 사진 바꾸기, 내가 쓴 리뷰·상품 문의만 모아 보기, \
+			연락처 변경·본인인증, 문자 인증번호·휴대폰 본인인증으로 계정 찾기. 찜·최근 본 상품은 서버에 저장하지 않으므로 \
 			화면 저장소에 둡니다. 없는 값을 만들어 보여 주지 않습니다.
 			""";
 
@@ -214,14 +229,18 @@ final class OpenApiGuide {
 			판매 중지 `DELETE /api/v1/admin/products/{productId}/skus/{skuId}`, \
 			재고 조정 `POST /api/v1/admin/products/{productId}/skus/{skuId}/stock-adjustments`
 			- **이미지 업로드:** 관리자 Bearer 인증 후 서버로 올리기 `POST /api/v1/uploads`, 또는 S3 직접 올리기 `POST /api/v1/uploads/presigned-url` → \
-			올린 뒤 `POST /api/v1/uploads/complete`. JPEG·PNG·GIF·WEBP만, 5 MiB 이하이며 서버가 파일 바이트 시그니처와 크기를 확인합니다. \
-			서버가 UUID 파일명·확장자를 정하고 공개 URL을 반환합니다. 구매자 클레임 사진 업로드는 지원하지 않으며 이 API를 재사용하지 않습니다.
+			올린 뒤 `POST /api/v1/uploads/complete`. JPEG·PNG·GIF·WEBP만, 5 MiB 이하이며 서버가 실제 이미지 형식·디코딩·크기를 확인합니다. \
+			서버가 UUID 파일명·확장자를 정하고 공개 URL을 반환합니다. 이 API는 관리자 토큰만 받습니다. \
+			구매자 사진(리뷰·취소·반품·교환 신청)은 고객 API `POST /api/v1/me/uploads`(회원 토큰)로 따로 올립니다.
 			- **카테고리:** 목록 `GET /api/v1/admin/categories`, 등록 `POST /api/v1/admin/categories`, \
 			수정 `PATCH /api/v1/admin/categories/{categoryId}`, 삭제 `DELETE /api/v1/admin/categories/{categoryId}`
 			- **브랜드:** 목록 `GET /api/v1/admin/brands`, 등록 `POST /api/v1/admin/brands`, 수정 `PUT /api/v1/admin/brands/{brandId}`, \
 			삭제 `DELETE /api/v1/admin/brands/{brandId}`
 			- **발주처:** 목록 `GET /api/v1/admin/suppliers`, 등록 `POST /api/v1/admin/suppliers`, \
-			수정 `PUT /api/v1/admin/suppliers/{supplierId}`, 삭제 `DELETE /api/v1/admin/suppliers/{supplierId}`
+			수정 `PUT /api/v1/admin/suppliers/{supplierId}`, 삭제 `DELETE /api/v1/admin/suppliers/{supplierId}`. \
+			수집 마감 기한·자동 발주 표시는 발주처의 `orderDeadlineDays`(1~14일, 기본 2)·`autoOrderEnabled`입니다.
+			- **발주 관리:** 발주처별 수집 묶음 `GET /api/v1/admin/purchase-orders`, \
+			발주 전송 표시 `POST /api/v1/admin/purchase-orders/mark-sent`
 			- **주문:** 목록 `GET /api/v1/admin/orders`, 상세 `GET /api/v1/admin/orders/{orderId}`, \
 			상태 변경·송장 등록 `PATCH /api/v1/admin/orders/{orderId}`, 취소 `POST /api/v1/admin/orders/{orderId}/cancel` \
 			(환불 계좌 은행 목록은 고객 API `GET /api/v1/refund-banks`)
@@ -236,7 +255,10 @@ final class OpenApiGuide {
 			답변·메모 `PATCH /api/v1/admin/inquiries/{inquiryId}`
 			- **상품 문의:** 목록 `GET /api/v1/admin/product-questions`, 상세 `GET /api/v1/admin/product-questions/{questionId}`, \
 			답변·메모 `PATCH /api/v1/admin/product-questions/{questionId}`
-			- **리뷰:** 목록 `GET /api/v1/admin/reviews`, 숨기기·답변·메모 `PATCH /api/v1/admin/reviews/{reviewId}`
+			- **리뷰:** 목록 `GET /api/v1/admin/reviews`, 숨기기·답변·메모 `PATCH /api/v1/admin/reviews/{reviewId}`, \
+			신고 목록(`status`: `RECEIVED` 접수, `RESOLVED` 처리 완료, `REJECTED` 반려) `GET /api/v1/admin/review-reports`, \
+			신고 처리 상태·메모 `PATCH /api/v1/admin/review-reports/{reportId}`. 신고만으로 리뷰가 숨겨지지 않으니 \
+			숨길 리뷰는 리뷰 `PATCH`로 숨깁니다.
 			- **견적 문의:** 목록 `GET /api/v1/admin/quotes`, 처리 상태 변경 `PATCH /api/v1/admin/quotes/{quoteId}`
 			- **공지:** 목록 `GET /api/v1/admin/notices`, 등록 `POST /api/v1/admin/notices`, 수정 `PATCH /api/v1/admin/notices/{noticeId}`, \
 			삭제 `DELETE /api/v1/admin/notices/{noticeId}`
@@ -257,7 +279,9 @@ final class OpenApiGuide {
 			POST는 `Idempotency-Key` 헤더(ASCII 영문·숫자·`._:-`, 1~128자)가 필수이며 원장 변경과 함께 저장하고 7일간 관리자 ID·이 API별로 보관합니다. \
 			최초 성공은 201과 `Idempotency-Replayed: false`, 같은 키·같은 요청을 7일 안에 재전송하면 원래 원장 결과를 201과 `Idempotency-Replayed: true`로 돌려줍니다. \
 			같은 키·다른 본문은 409 `IDEMPOTENCY_KEY_CONFLICT`입니다. 응답을 받지 못했으면 7일 안에 같은 키·본문으로 재시도하고, 새 작업에는 새 UUID 키를 씁니다. \
-			7일이 지나면 재전송 보호가 끝나 같은 키가 새 작업으로 처리될 수 있습니다. 보존 기록은 매일 04:35(Asia/Seoul)에 정리합니다.
+			7일이 지나면 재전송 보호가 끝나 같은 키가 새 작업으로 처리될 수 있습니다. 보존 기록은 매일 04:35(Asia/Seoul)에 정리합니다. \
+			결과를 모를 때 다시 보내기 전에 키로 처리 여부를 확인하려면 `GET /api/v1/admin/points/idempotency-keys/{idempotencyKey}` \
+			(내가 보낸 키만, 없거나 7일이 지났으면 404 `IDEMPOTENCY_KEY_NOT_FOUND`)입니다.
 			회원의 지금 잔액은 회원 상세의 `pointBalance`
 			- **사업자 정보(푸터):** `GET /api/v1/admin/company`, `PUT /api/v1/admin/company`
 			- **약관·정책 문서(이용약관·개인정보 처리방침·이용안내·배송 안내):** 종류별 최신 `GET /api/v1/admin/legal-documents`, \
@@ -305,13 +329,17 @@ final class OpenApiGuide {
 			| SHIPPED | DELIVERED | 불필요 | 없음 |
 			| 나머지 상태 | 없음 | 등록 불가 | 없음 |
 			PENDING·PAYMENT_PROCESSING·WAITING_DEPOSIT·CANCEL_REQUESTED·DELIVERED·CANCELED·EXPIRED는 이 API로 상태를 바꿀 수 없습니다. \
-			전이를 건너뛰거나 되돌리면 409(`INVALID_ORDER_STATUS`)이고, 고객 취소 신청 처리 중 배송을 시작하면 409(`ORDER_CANCEL_CLAIM_PENDING`)입니다. \
+			전이를 건너뛰거나 되돌리면 409(`INVALID_ORDER_STATUS`)입니다. 취소 처리 중(`CANCEL_REQUESTED`)인 주문을 `SHIPPED`로 바꾸거나 \
+			고객 취소 신청 처리 중 배송을 시작하면 409(`ORDER_CANCEL_CLAIM_PENDING`)이니 취소·신청을 먼저 끝냅니다. \
+			현재 상태와 같은 `status`는 아무것도 바꾸지 않고 200입니다. \
 			`SHIPPED` 전이에 필요한 송장이 없으면 400 `INVOICE_REQUIRED`입니다. 송장·메모 변경은 결제·재고에 영향을 주지 않습니다.
-			- 관리자 취소 `POST /api/v1/admin/orders/{orderId}/cancel`은 ADMIN·SUPER_ADMIN 전용이고 `reason`이 필요합니다. 허용 상태는 `PENDING`, `WAITING_DEPOSIT`, `PAID`, `PREPARING`뿐입니다. \
-			`PENDING`은 바로 `EXPIRED`, `WAITING_DEPOSIT`는 PG 취소 확인 뒤 `EXPIRED`, `PAID`·`PREPARING`은 PG 전액 환불 뒤 `CANCELED`가 됩니다. \
+			- 관리자 취소 `POST /api/v1/admin/orders/{orderId}/cancel`은 ADMIN·SUPER_ADMIN 전용이고 `reason`이 필요합니다. 허용 상태는 `WAITING_DEPOSIT`, `PAID`, `PREPARING`뿐이며 `PENDING`은 409 `CANCEL_NOT_ALLOWED`입니다. \
+			`WAITING_DEPOSIT`는 PG 취소 확인 뒤 `EXPIRED`, `PAID`·`PREPARING`은 PG 전액 환불 뒤 `CANCELED`가 됩니다. \
 			모두 주문 생성 때 예약한 재고와 쿠폰·사용 적립금을 복구하며, 결제 완료 주문은 판매 수량도 줄입니다. 일부 취소는 지원하지 않습니다. \
 			PG 응답이 불명확하면 `CANCEL_REQUESTED`로 유지하고 202 `CANCEL_PENDING_CONFIRMATION`으로 응답해 보정 작업이 조회·재시도합니다. \
-			PG가 확실히 거절하면 취소 전 상태를 복구하고 502 `CANCEL_FAILED`입니다. 그 밖의 상태는 409 `CANCEL_NOT_ALLOWED`, 없는 주문은 404입니다. \
+			PG가 확실히 거절하면 취소 전 상태를 복구하고 502 `CANCEL_FAILED`입니다. 배송이 시작된 `SHIPPED`·`DELIVERED`는 \
+			409 `CANCEL_NOT_ALLOWED_AFTER_SHIPPING`이니 반품·교환 신청으로 처리합니다. 그 밖의 상태(`CANCEL_REQUESTED`·`CANCELED`·`EXPIRED` 등)는 \
+			409 `CANCEL_NOT_ALLOWED`, 없는 주문은 404입니다. 환불·쿠폰·적립금 복구 규칙은 고객 취소와 같습니다. \
 			주문 상세의 `discountAmount`는 쿠폰 할인, `pointsUsed`는 쓴 적립금, `memberCouponId`는 쓴 쿠폰입니다.
 			- 가상계좌로 입금까지 끝난 주문(`refundAccountRequired`가 true)은 고객에게 받은 환불 계좌를 `refundAccount`로 함께 \
 			보냅니다(은행 선택지는 `GET /api/v1/refund-banks`). 없으면 400 `REFUND_ACCOUNT_REQUIRED`입니다.
@@ -323,7 +351,7 @@ final class OpenApiGuide {
 			`adminMemo`(고객에게 안 보임)를 남깁니다. 완료는 `POST /api/v1/admin/claims/{claimId}/complete`로만 합니다. \
 			고객이 접수 상태에서 철회하면 `WITHDRAWN`입니다. 한 주문의 신청은 `GET /api/v1/admin/claims?orderNo=`로 봅니다.
 			- 취소 신청 완료는 관리자 주문 취소와 같습니다(주문 전체 환불, 쿠폰·적립금 반환). 고객이 바로 취소하거나 주문이 만료돼도 \
-			신청이 완료됩니다. 배송이 시작된 주문이면 409(`CANCEL_NOT_ALLOWED`)이니 거절합니다. 취소 신청이 처리 중인 주문은 \
+			신청이 완료됩니다. 배송이 시작된 주문이면 409(`CANCEL_NOT_ALLOWED_AFTER_SHIPPING`)이니 거절하고 반품·교환으로 안내합니다. 취소 신청이 처리 중인 주문은 \
 			배송중(`SHIPPED`)으로 바꿀 수 없습니다(409 `ORDER_CANCEL_CLAIM_PENDING`).
 			- 반품 완료는 결제 수단으로 부분 환불합니다. 쿠폰 할인·적립금은 상품 금액 비율로 반품 상품에 나눠 붙이고(여러 번 반품하면 \
 			마지막 반품이 나머지), 적립금 몫은 적립금으로, 쿠폰 할인 몫은 돌려주지 않습니다. 모두 반품하면 쓴 쿠폰을 되돌립니다. \
@@ -339,6 +367,22 @@ final class OpenApiGuide {
 			결제는 그대로이고 고객 사유면 `shippingFee`(교환 배송비)를 받습니다.
 			- 송장은 `PATCH`의 `returnCourier`·`returnTrackingNumber`(회수, 반품·교환)와 `exchangeCourier`·`exchangeTrackingNumber` \
 			(교환 상품 발송, 교환만)로 넣습니다. 직접 발송 신청은 고객이 회수 송장을 넣습니다. 고객 신청 내역에도 보입니다.
+
+			#### 발주 관리
+			- `GET /api/v1/admin/purchase-orders`는 결제가 끝난 주문(`paid`·`preparing`·`shipping`·`delivered`)의 품목을 지금 상품에 연결된 \
+			발주처별로 묶어 줍니다. 발주처가 없는 상품의 품목은 `supplierId`가 null인 "발주처 미지정" 묶음에 들어갑니다. \
+			결제 전·취소 처리 중·취소·만료 주문과 취소한 품목은 들어오지 않습니다.
+			요청 필터·페이지 매김은 지원하지 않으며, 발주처별 전체 수집 목록의 `lines[]`가 주문 품목 상세입니다. 별도 단건 상세 경로는 없습니다. \
+			목록과 전송 표시 모두 ADMIN·SUPER_ADMIN 전용이고, 서버가 발주처에 메일·팩스를 직접 보내지는 않습니다.
+			- 라인 키는 `orderId`·`lineIndex`(주문 안의 품목 순서, 0부터)입니다. `purchaseStage`는 `waiting`(결제완료·상품준비중이고 \
+			아직 보내지 않음), `sent`(보냄), `shipping`(배송중), `delivered`(배송완료)이고, `sentAt`은 보내기 전이면 null입니다.
+			- 수집 창은 수집 대상(`waiting`) 라인 중 가장 이른 주문 시각(`windowStartedAt`)부터 발주처의 `orderDeadlineDays`일 뒤 \
+			(`windowClosesAt`)까지입니다. `windowState`는 마감 전 `waiting`, 마감 뒤 `autoOrderEnabled`면 `auto_target` 아니면 `closed`, \
+			수집 대상이 없으면 `empty`입니다.
+			- 발주를 보냈으면 `POST /api/v1/admin/purchase-orders/mark-sent`에 라인 키(500개까지)와 `supplierId`를 보내 발주 전송 표시를 합니다. \
+			`waiting` 라인만 `sentAt`을 기록하고(`updated`), 이미 보낸 라인은 다시 기록하지 않고 `skippedLines`에 `ALREADY_SENT`로 돌려주므로 \
+			응답을 받지 못했으면 같은 요청을 다시 보내도 됩니다. 그 밖에 건너뛴 이유는 `NOT_WAITING`·`SUPPLIER_UNASSIGNED`·\
+			`SUPPLIER_MISMATCH`·`NOT_FOUND`입니다.
 
 			#### 이벤트
 			- 진행 상태(`ONGOING`·`UPCOMING`·`ENDED`)는 직접 입력하지 않습니다. 서버가 기간(`startAt`·`endAt`)으로 계산하고, \
@@ -374,8 +418,8 @@ final class OpenApiGuide {
 			비우면 "관리자 지급"·"관리자 차감"입니다. 잔액보다 많이 빼면 409(`POINTS_INSUFFICIENT`)입니다.
 
 			#### 서버에 없는 기능 (real 모드에서는 메뉴를 숨깁니다)
-			구매 발주 주문 관리 API(발주서 전송·발주 이력·발주 상태 관리)는 없습니다. 발주처·상품 연결만 관리할 수 있습니다. \
-			발주(주문을 발주처로 보내기·발주 기록), 일부 상품 취소, 회수 택배 자동 접수(송장은 직접 입력), \
+			서버가 발주처에 직접 하는 발주서 전송(메일·팩스)과 자동 발주(보낸 사실은 발주 관리의 발주 전송 표시로 기록), \
+			일부 상품 취소, 회수 택배 자동 접수(송장은 직접 입력), \
 			부분 반품으로 무료배송 기준 아래가 된 주문의 처음 배송비 다시 받기, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인 설정, \
 			상품·카테고리·회원 유형 지정 쿠폰과 쿠폰 함께 쓰기, 구매 적립·적립금 자동 소멸, \
 			옵션 그룹, 상품별 구매 안내, \
@@ -453,7 +497,8 @@ final class OpenApiGuide {
 
 			### 응답 형식
 			- 성공: `{"success": true, "code": "SUCCESS", "message": "OK", "data": …}`. `data` 키는 늘 있고, 값이 없으면 `null`입니다. \
-			예: 대표 브랜드가 없을 때, 돌려줄 값이 없는 API(`ApiResponseVoid`, 삭제 등). 값이 없을 수 있는 API는 설명에 "data가 null"이라고 적었습니다.
+			예: 돌려줄 값이 없는 API(`ApiResponseVoid`, 삭제 등). 값이 없을 수 있는 API는 설명에 "data가 null"이라고 적었습니다. \
+			대표 브랜드 `GET /api/v1/brands/featured`는 배열이고, 대표 브랜드가 없으면 null 대신 빈 배열(`[]`)입니다.
 			- 실패: `{"success": false, "code": "오류 코드", "message": "안내 문구", "errors": [{"field": "…", "reason": "…"}]}`. \
 			화면은 `code`로 분기합니다. `errors`는 입력값 검증 실패(400 INVALID_INPUT)일 때만 채웁니다.
 			- API마다 성공 응답 아래에 일어날 수 있는 실패 응답(400·401·403·404·429)을 적어 두었습니다.

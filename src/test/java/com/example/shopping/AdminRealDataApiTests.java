@@ -153,6 +153,7 @@ class AdminRealDataApiTests {
 		insertOrder("CANCEL-PAID", buyerId, "PAID", LocalDateTime.now());
 		insertOrder("CANCEL-PREPARING", buyerId, "PREPARING", LocalDateTime.now());
 		insertOrder("CANCEL-PENDING", buyerId, "PENDING", null);
+		insertOrder("CANCEL-WAITING-DEPOSIT", buyerId, "WAITING_DEPOSIT", null);
 		insertOrder("CANCEL-SHIPPED", buyerId, "SHIPPED", LocalDateTime.now());
 
 		// 고객은 결제 완료·상품 준비중일 때만 취소할 수 있다.
@@ -161,9 +162,11 @@ class AdminRealDataApiTests {
 		expectCustomerCancellable("CANCEL-PENDING", buyerId, false);
 		expectCustomerCancellable("CANCEL-SHIPPED", buyerId, false);
 
-		// 관리자는 결제 전 주문도 취소할 수 있고, 배송이 시작된 주문은 취소할 수 없다.
-		expectAdminCancellable("CANCEL-PENDING", adminId, true);
+		// 관리자는 WAITING_DEPOSIT·PAID·PREPARING만 취소할 수 있고, PENDING·배송 시작 주문은 취소할 수 없다.
+		expectAdminCancellable("CANCEL-PENDING", adminId, false);
+		expectAdminCancellable("CANCEL-WAITING-DEPOSIT", adminId, true);
 		expectAdminCancellable("CANCEL-PAID", adminId, true);
+		expectAdminCancellable("CANCEL-PREPARING", adminId, true);
 		expectAdminCancellable("CANCEL-SHIPPED", adminId, false);
 		long shippedId = jdbcTemplate.queryForObject("select id from orders where order_no = 'CANCEL-SHIPPED'", Long.class);
 		mockMvc.perform(get("/api/v1/admin/orders/{orderId}", shippedId).with(admin(adminId)))

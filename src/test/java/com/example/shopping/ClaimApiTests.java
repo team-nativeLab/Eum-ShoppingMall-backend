@@ -59,7 +59,7 @@ import jakarta.persistence.EntityManager;
  * 취소·반품·교환 신청(#258): 고객 신청 규칙, 관리자 처리(처리 중·거절·완료), 반품 부분 환불(쿠폰 할인·적립금 나눠 붙이기, 배송비),
  * 취소 신청 자동 완료, PG 결과를 모를 때 보정. 결제·취소까지 보려고 OrderPaymentTests와 같은 설정(가짜 PG)으로 띄운다.
  */
-@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:orders;MODE=MySQL",
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:claim-api-tests;MODE=MySQL",
 		"app.alert.emails=ops@eum-shopping.test, dev@eum-shopping.test"})
 @Import(RecordingEmailSender.Config.class)
 @AutoConfigureMockMvc
@@ -91,6 +91,9 @@ class ClaimApiTests {
 
 	@Autowired
 	private ClaimRefundScheduler claimRefundScheduler;
+
+	@Autowired
+	private com.example.shopping.domain.claim.repository.ClaimAttachmentImageReferences claimAttachmentImageReferences;
 
 	@MockitoBean
 	private PaymentGateway paymentGateway;
@@ -199,6 +202,51 @@ class ClaimApiTests {
 		mockMvc.perform(get("/api/v1/admin/claims/{claimId}", claimId + 10_000).with(admin()))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value("CLAIM_NOT_FOUND"));
+	}
+
+	@Test
+	void 고객이_올린_이미지를_fileKey로_신청에_붙이고_남의_이미지는_붙일_수_없다() throws Exception {
+		long sku = insertProductWithSku("사진 첨부 상품", 15000, 10);
+		String orderNo = orderAndPay(buyer, items(sku, 1), null, 0);
+		deliver(orderNo);
+		long itemId = orderItemIds(orderNo).get(0);
+		byte[] jpeg = com.example.shopping.support.TestImages.jpeg();
+		String mine = uploadedFileKey(buyer, jpeg);
+		String others = uploadedFileKey(other, jpeg);
+		String myUrl = jdbcTemplate.queryForObject("select url from customer_upload where file_key = ?", String.class,
+				mine);
+		String attachments = """
+				"items":[{"orderItemId":%d,"quantity":1}],
+				"attachments":[{"fileName":"damage.jpg","mimeType":"image/jpeg","sizeBytes":10,"fileKey":"%s"},
+				               {"fileName":"memo.pdf","mimeType":"application/pdf","sizeBytes":20}]
+				""";
+
+		claimExpecting(orderNo, """
+				{"type":"RETURN","reason":"상품 불량","description":"흠집이 있어요",%s,%s}
+				""".formatted(RETURN_INFO, attachments.formatted(itemId, others)), 400, "UPLOAD_FILE_KEY_INVALID");
+		claim(buyer, orderNo, """
+				{"type":"RETURN","reason":"상품 불량","description":"흠집이 있어요",%s,%s}
+				""".formatted(RETURN_INFO, attachments.formatted(itemId, mine)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.attachments[0].fileName").value("damage.jpg"))
+				.andExpect(jsonPath("$.data.attachments[0].fileKey").value(mine))
+				.andExpect(jsonPath("$.data.attachments[0].url").value(myUrl))
+				// fileKey 없이 정보만 보낸 첨부는 예전처럼 저장하고 주소가 없다.
+				.andExpect(jsonPath("$.data.attachments[1].fileName").value("memo.pdf"))
+				.andExpect(jsonPath("$.data.attachments[1].url").doesNotExist());
+		entityManager.flush();
+		assertThat(jdbcTemplate.queryForObject("select used_for from customer_upload where file_key = ?", String.class,
+				mine)).isEqualTo("CLAIM");
+		assertThat(claimAttachmentImageReferences.findAllImageUrls()).contains(myUrl);
+	}
+
+	private String uploadedFileKey(long memberId, byte[] content) throws Exception {
+		String body = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+						.multipart("/api/v1/me/uploads")
+						.file(new org.springframework.mock.web.MockMultipartFile("file", "photo.jpg", "image/jpeg", content))
+						.with(member(memberId)))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		return JsonPath.read(body, "$.data.fileKey");
 	}
 
 	@Test

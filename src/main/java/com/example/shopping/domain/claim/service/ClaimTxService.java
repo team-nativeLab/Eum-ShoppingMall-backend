@@ -9,9 +9,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import com.example.shopping.domain.benefit.service.OrderBenefitService;
 import com.example.shopping.domain.claim.dto.request.AdminClaimUpdateRequest;
@@ -44,6 +46,9 @@ import com.example.shopping.domain.payment.repository.PaymentRepository;
 import com.example.shopping.domain.product.entity.ProductSku;
 import com.example.shopping.domain.product.repository.ProductRepository;
 import com.example.shopping.domain.product.repository.ProductSkuRepository;
+import com.example.shopping.domain.upload.entity.CustomerUpload;
+import com.example.shopping.domain.upload.entity.CustomerUploadUsage;
+import com.example.shopping.domain.upload.service.CustomerUploadService;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
 
@@ -74,6 +79,7 @@ public class ClaimTxService {
 	private final OrderBenefitService orderBenefitService;
 	private final RefundAccountStore refundAccountStore;
 	private final StatusHistoryService statusHistoryService;
+	private final CustomerUploadService customerUploadService;
 
 	/** 지금 주문 상태에서 이 유형을 신청할 수 있는지 확인한다. 아니면 409(CLAIM_NOT_ALLOWED) */
 	static void checkClaimable(Order order, ClaimType type) {
@@ -118,8 +124,19 @@ public class ClaimTxService {
 					exchangeSku == null ? null : exchangeSku.getOptionName());
 		});
 		if (request.attachments() != null) {
-			request.attachments().forEach(a -> claim.addAttachment(a.fileName().strip(), a.mimeType().strip(),
-					a.sizeBytes()));
+			// fileKey를 보낸 첨부는 내가 올렸고 아직 쓰지 않은 업로드여야 한다(아니면 400). 신청 저장이 실패하면 사용 기록도 되돌린다.
+			List<String> fileKeys = request.attachments().stream()
+					.map(ClaimCreateRequest.Attachment::fileKey)
+					.filter(StringUtils::hasText)
+					.map(String::strip)
+					.toList();
+			Map<String, String> urls = customerUploadService.use(memberId, fileKeys, CustomerUploadUsage.CLAIM).stream()
+					.collect(Collectors.toMap(CustomerUpload::getFileKey, CustomerUpload::getUrl));
+			request.attachments().forEach(a -> {
+				String fileKey = StringUtils.hasText(a.fileKey()) ? a.fileKey().strip() : null;
+				claim.addAttachment(a.fileName().strip(), a.mimeType().strip(), a.sizeBytes(), fileKey,
+						fileKey == null ? null : urls.get(fileKey));
+			});
 		}
 		orderClaimRepository.save(claim);
 		if (refundAccount != null) {

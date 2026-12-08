@@ -53,8 +53,8 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 @WithMockUser(roles = "ADMIN")
 class S3UploadApiTests {
 
-	private static final byte[] PNG = { (byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0 };
-	private static final byte[] JPEG = { (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+	private static final byte[] PNG = com.example.shopping.support.TestImages.png();
+	private static final byte[] JPEG = com.example.shopping.support.TestImages.jpeg();
 
 	@Autowired
 	private MockMvc mockMvc;
@@ -79,7 +79,7 @@ class S3UploadApiTests {
 
 	@Test
 	void 직접_업로드_주소를_받아_올린_뒤_완료_요청을_보내면_이미지_주소를_돌려준다() throws Exception {
-		String key = presign("image/png", 12);
+		String key = presign("image/png", PNG.length);
 		uploaded(PNG);
 
 		complete(key)
@@ -95,18 +95,26 @@ class S3UploadApiTests {
 
 	@Test
 	void 직접_올린_파일이_이미지가_아니거나_고른_형식과_다르면_지우고_400으로_거절한다() throws Exception {
-		String notImage = presign("image/png", 12);
-		uploaded("<html>sneaky".getBytes());
+		byte[] html = "<html>sneaky".getBytes();
+		String notImage = presign("image/png", html.length);
+		uploaded(html);
 		complete(notImage).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_FILE"));
 
 		// PNG로 주소를 받고 JPEG를 올린 경우
-		String mismatched = presign("image/png", 12);
+		String mismatched = presign("image/png", JPEG.length);
 		uploaded(JPEG);
 		complete(mismatched).andExpect(status().isBadRequest());
 
+		// 올바른 PNG 시그니처만 있고 실제 이미지 본문이 없는 경우
+		String truncated = presign("image/png", 12);
+		uploaded(java.util.Arrays.copyOf(PNG, 12));
+		complete(truncated).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_FILE"));
+
 		ArgumentCaptor<DeleteObjectRequest> deleted = ArgumentCaptor.forClass(DeleteObjectRequest.class);
-		verify(s3Client, times(2)).deleteObject(deleted.capture());
-		assertThat(deleted.getAllValues()).extracting(DeleteObjectRequest::key).containsExactly(notImage, mismatched);
+		verify(s3Client, times(3)).deleteObject(deleted.capture());
+		assertThat(deleted.getAllValues()).extracting(DeleteObjectRequest::key)
+				.containsExactly(notImage, mismatched, truncated);
 	}
 
 	@Test

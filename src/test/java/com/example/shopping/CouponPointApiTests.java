@@ -45,7 +45,7 @@ import jakarta.persistence.EntityManager;
  * 쿠폰·적립금(#256): 관리자 쿠폰·적립금 관리, 회원의 쿠폰 받기·등록, 주문에 쓰기와 주문이 끝났을 때 돌려주기.
  * 결제 취소까지 보려고 OrderPaymentTests와 같은 설정(가짜 PG)으로 띄운다(같은 스프링 컨텍스트를 다시 쓴다).
  */
-@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:orders;MODE=MySQL",
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:coupon-point-api-tests;MODE=MySQL",
 		"app.alert.emails=ops@eum-shopping.test, dev@eum-shopping.test"})
 @Import(RecordingEmailSender.Config.class)
 @AutoConfigureMockMvc

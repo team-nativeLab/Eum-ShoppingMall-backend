@@ -78,19 +78,19 @@ public class OrderCancelService {
 		return bankAccountVerifier.matches(refundAccount);
 	}
 
-	/** 관리자 주문 취소. 결제 전 주문은 바로 만료하고, 가상계좌 대기 주문은 PG 취소 확인 뒤 만료한다. */
+	/**
+	 * 관리자 주문 취소. 입금 대기 주문은 PG 취소 확인 뒤 만료한다. PENDING은 이 경로에서 취소할 수 없다.
+	 * 결제가 끝난 주문(PAID·PREPARING)은 고객 취소와 같은 cancelPaidOrder로 환불·쿠폰·적립금·재고를 되돌린다.
+	 * 배송이 시작된 주문(SHIPPED·DELIVERED)은 취소 대신 반품·교환 신청으로 처리하게 409(CANCEL_NOT_ALLOWED_AFTER_SHIPPING)로 알린다.
+	 */
 	public void cancelByAdmin(Long orderId, Long adminId, String reason, RefundAccount refundAccount) {
 		Order order = orderRepository.findById(orderId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
 		OrderStatus previous = order.getStatus();
-		String cancelKey = newCancelIdempotencyKey();
-		if (previous == OrderStatus.PENDING) {
-			if (!orderTxService.claimCancel(orderId, previous, cancelKey, reason, adminId)) {
-				throw new BusinessException(ErrorCode.CANCEL_NOT_ALLOWED);
-			}
-			orderTxService.completeUnpaidAdminCancellation(orderId, null);
-			return;
+		if (previous == OrderStatus.SHIPPED || previous == OrderStatus.DELIVERED) {
+			throw new BusinessException(ErrorCode.CANCEL_NOT_ALLOWED_AFTER_SHIPPING);
 		}
+		String cancelKey = newCancelIdempotencyKey();
 		if (previous == OrderStatus.WAITING_DEPOSIT) {
 			Payment payment = paymentRepository.findFirstByOrderIdOrderByIdDesc(orderId)
 					.filter(p -> p.getStatus() == PaymentStatus.WAITING_DEPOSIT)

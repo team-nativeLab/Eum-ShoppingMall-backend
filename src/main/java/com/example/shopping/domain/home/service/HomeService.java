@@ -60,9 +60,10 @@ public class HomeService {
 		if (!SiteContent.ALLOWED_CODES.contains(code)) {
 			throw new BusinessException(ErrorCode.INVALID_INPUT);
 		}
+		// 아직 등록하지 않은 콘텐츠는 404 대신 같은 모양의 빈 값을 준다(제목·본문은 빈 문자열, 수정 시각은 null).
 		return siteContentRepository.findByCode(code)
 				.map(ContentResponse::from)
-				.orElseThrow(() -> new BusinessException(ErrorCode.CONTENT_NOT_FOUND));
+				.orElseGet(() -> ContentResponse.empty(code));
 	}
 
 	/** 관리자가 숨긴 배송·서비스 안내는 뺀다(#212). */
