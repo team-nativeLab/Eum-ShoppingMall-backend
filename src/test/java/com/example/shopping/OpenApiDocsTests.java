@@ -545,7 +545,9 @@ class OpenApiDocsTests {
 				"BrandAdminResponse.englishName", "BrandAdminResponse.logoUrl", "BrandAdminResponse.tagline",
 				"InquiryResponse.answer", "ProductQuestionResponse.content", "ProductQuestionResponse.answer",
 				"ProductQuestionResponse.answeredAt", "ProductReviewResponse.adminReply",
-				"ProductReviewResponse.adminRepliedAt", "OrderDetailResponse.payment"))
+				"ProductReviewResponse.adminRepliedAt", "OrderDetailResponse.payment",
+				// 주문·배송지에서 비워 둘 수 있는 상세 주소·배송 요청 사항(#279). 관리자 주문 상세가 null을 받고 열리지 않았다.
+				"AddressResponse.addressDetail", "AddressResponse.deliveryRequest", "MemberAddressResponse.addressDetail"))
 				.allSatisfy(field -> assertThat(all).hasEntrySatisfying(field,
 						definition -> assertThat(allowsNull(definition)).as(field).isTrue()));
 	}

@@ -2,6 +2,7 @@ package com.example.shopping.domain.product.dto.response;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.product.entity.ProductReview;
@@ -22,7 +23,7 @@ import com.example.shopping.domain.product.entity.ProductReview;
  * @param createdAt      작성 시각
  * @param adminReply     관리자 답글. 없으면 null
  * @param adminRepliedAt 답글 시각. 없으면 null
- * @param adminMemo      고객에게 보이지 않는 내부 메모(#223)
+ * @param adminMemo      고객에게 보이지 않는 내부 메모(#223). 없으면 빈 문자열(주문·신청과 같다)
  * @param images         사진(1-4). 사진이 없으면 빈 배열
  */
 public record AdminProductReviewResponse(
@@ -47,6 +48,6 @@ public record AdminProductReviewResponse(
 				review.getProduct().getName(), review.getMemberId(), author == null ? null : author.getName(),
 				review.getOrderItemId(), review.getRating(), review.getContent(), review.getOptionLabel(),
 				review.isVisible(), review.getCreatedAt(), review.getAdminReply(), review.getAdminRepliedAt(),
-				review.getAdminMemo(), ReviewImageResponse.of(review));
+				Objects.requireNonNullElse(review.getAdminMemo(), ""), ReviewImageResponse.of(review));
 	}
 }

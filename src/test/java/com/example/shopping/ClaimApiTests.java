@@ -1,6 +1,7 @@
 package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -413,6 +414,17 @@ class ClaimApiTests {
 
 		// 거절한 뒤에는 다시 신청할 수 있다.
 		claim(buyer, orderNo, returnClaim(itemId, 2)).andExpect(status().isCreated());
+
+		// 내 신청 목록은 최근 신청부터다. 정렬(sort)은 받지 않으므로 응답 필드 이름(requestedAt)이나 다른 순서를 보내도
+		// 400이 아니라 최근 신청부터 돌려준다(#279, 웹 마이페이지가 sort=requestedAt,desc를 보낸다).
+		for (String sort : List.of("requestedAt,desc", "id,asc")) {
+			mockMvc.perform(get("/api/v1/me/claims").param("page", "0").param("size", "20").param("sort", sort)
+							.with(member(buyer)))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.data.page").value(0))
+					.andExpect(jsonPath("$.data.size").value(20))
+					.andExpect(jsonPath("$.data.content[*].status").value(contains("REQUESTED", "REJECTED", "COMPLETED")));
+		}
 	}
 
 	@Test
