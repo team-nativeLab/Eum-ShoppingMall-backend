@@ -45,7 +45,6 @@ services:
     ports:
       - "6379:6379"
     restart: always
-    command: ["redis-server", "--requirepass", "yes"]
     volumes:
       - redis_data:/data
     healthcheck:
@@ -76,4 +75,4 @@ services:
 
 volumes:
   mysql-data:
-  redis-data:
+  redis_data:
