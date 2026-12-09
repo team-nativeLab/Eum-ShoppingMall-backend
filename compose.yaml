@@ -6,7 +6,7 @@ services:
     container_name: server
     build:
       context: .
-      dockerfile: dockerfile
+      dockerfile: Dockerfile
     ports:
       - "8080:8080"
     env_file:
@@ -28,16 +28,22 @@ services:
     image: mysql:8.4
     container_name: db
     environment:
-      MYSQL_DATABASE: shopping
-      MYSQL_USER: shopping
-      MYSQL_PASSWORD: shopping
-      MYSQL_ROOT_PASSWORD: root
-      TZ: Asia/Seoul
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      TZ: ${TZ}
     ports:
       - "3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     restart: always
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
 
   redis:
     container_name: redis
@@ -58,7 +64,7 @@ services:
     ports:
      - "80:80"
     depends_on:
-      backend:
+      server:
         condition: service_healthy
       db:
         condition: service_healthy
