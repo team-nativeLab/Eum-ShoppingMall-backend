@@ -60,8 +60,8 @@ public record AdminOrderDetailResponse(Long id, String orderNo, Long memberId, O
 	 * @param recipientPhone  받는 분 연락처
 	 * @param zipCode         우편번호
 	 * @param address         주소
-	 * @param addressDetail   상세 주소
-	 * @param deliveryRequest 배송 요청 사항
+	 * @param addressDetail   상세 주소. 없으면 null
+	 * @param deliveryRequest 배송 요청 사항. 없으면 null
 	 */
 	public record AddressResponse(String recipient, String recipientPhone, String zipCode, String address,
 			String addressDetail, String deliveryRequest) {

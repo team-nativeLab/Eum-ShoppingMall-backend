@@ -1,6 +1,7 @@
 package com.example.shopping.domain.claim.service;
 
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -79,9 +80,11 @@ public class ClaimService {
 	/** 내 신청 목록. 최근 신청부터 */
 	@Transactional(readOnly = true)
 	public PageResponse<ClaimResponse> myClaims(Long memberId, String orderNo, Pageable pageable) {
+		// 최근 신청부터로 순서가 정해져 있어 정렬(sort)은 받지 않는다. 응답 필드 이름(requestedAt) 같은 값이 와도 400이 되지 않는다(#279).
+		Pageable page = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
 		Page<OrderClaim> claims = orderNo == null || orderNo.isBlank()
-				? orderClaimRepository.findByMemberIdOrderByIdDesc(memberId, pageable)
-				: orderClaimRepository.findByMemberIdAndOrderNoOrderByIdDesc(memberId, orderNo.strip(), pageable);
+				? orderClaimRepository.findByMemberIdOrderByIdDesc(memberId, page)
+				: orderClaimRepository.findByMemberIdAndOrderNoOrderByIdDesc(memberId, orderNo.strip(), page);
 		return PageResponse.from(claims.map(ClaimResponse::from));
 	}
 }
