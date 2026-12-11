@@ -575,6 +575,55 @@ class AdminApiTests {
 				.andExpect(jsonPath("$.code").value("CATEGORY_NOT_FOUND"));
 	}
 
+	@Test
+	void 카테고리_목록은_바로_속한_상품_수와_하위까지_합친_상품_수를_준다() throws Exception {
+		long parentId = idOf(postJson("/api/v1/admin/categories", """
+				{"name":"안전용품","slug":"safety"}
+				""")
+				.andExpect(jsonPath("$.data.productCount").value(0))
+				.andExpect(jsonPath("$.data.totalProductCount").value(0)));
+		long childId = idOf(postJson("/api/v1/admin/categories", """
+				{"name":"안전모","slug":"head-protection","parentId":%d}
+				""".formatted(parentId)));
+		long grandchildId = idOf(postJson("/api/v1/admin/categories", """
+				{"name":"턱끈","slug":"chin-strap","parentId":%d}
+				""".formatted(childId)));
+		postJson("/api/v1/admin/products", """
+				{"name":"안전용품 세트","basePrice":50000,"categoryId":%d,"skus":[{"optionName":"기본","price":50000,"stock":5}]}
+				""".formatted(parentId));
+		postJson("/api/v1/admin/products", """
+				{"name":"산업용 안전모","basePrice":35000,"categoryId":%d,"status":"HIDDEN"}
+				""".formatted(childId));
+		postJson("/api/v1/admin/products", """
+				{"name":"품절 안전모","basePrice":30000,"categoryId":%d,"status":"SOLD_OUT",
+				 "skus":[{"optionName":"기본","price":30000,"stock":0}]}
+				""".formatted(childId));
+		long deletedId = idOf(postJson("/api/v1/admin/products", """
+				{"name":"단종 안전모","basePrice":20000,"categoryId":%d,"skus":[{"optionName":"기본","price":20000,"stock":5}]}
+				""".formatted(childId)));
+		postJson("/api/v1/admin/products", """
+				{"name":"턱끈","basePrice":3000,"categoryId":%d,"skus":[{"optionName":"기본","price":3000,"stock":5}]}
+				""".formatted(grandchildId));
+		// 삭제한 상품은 세지 않는다(카테고리 삭제를 막는 기준과 같다).
+		mockMvc.perform(delete("/api/v1/admin/products/{id}", deletedId)).andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/admin/categories"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data[?(@.id == %d)].productCount".formatted(parentId)).value(1))
+				.andExpect(jsonPath("$.data[?(@.id == %d)].totalProductCount".formatted(parentId)).value(4))
+				.andExpect(jsonPath("$.data[?(@.id == %d)].productCount".formatted(childId)).value(2))
+				.andExpect(jsonPath("$.data[?(@.id == %d)].totalProductCount".formatted(childId)).value(3))
+				.andExpect(jsonPath("$.data[?(@.id == %d)].productCount".formatted(grandchildId)).value(1))
+				.andExpect(jsonPath("$.data[?(@.id == %d)].totalProductCount".formatted(grandchildId)).value(1));
+		// 수정 응답도 같은 수를 준다.
+		patchJson("/api/v1/admin/categories/" + childId, """
+				{"name":"산업용 안전모"}
+				""")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.productCount").value(2))
+				.andExpect(jsonPath("$.data.totalProductCount").value(3));
+	}
+
 	// ───────── 상품 ─────────
 
 	@Test

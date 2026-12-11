@@ -233,7 +233,8 @@ final class OpenApiGuide {
 			서버가 UUID 파일명·확장자를 정하고 공개 URL을 반환합니다. 이 API는 관리자 토큰만 받습니다. \
 			구매자 사진(리뷰·취소·반품·교환 신청)은 고객 API `POST /api/v1/me/uploads`(회원 토큰)로 따로 올립니다.
 			- **카테고리:** 목록 `GET /api/v1/admin/categories`, 등록 `POST /api/v1/admin/categories`, \
-			수정 `PATCH /api/v1/admin/categories/{categoryId}`, 삭제 `DELETE /api/v1/admin/categories/{categoryId}`
+			수정 `PATCH /api/v1/admin/categories/{categoryId}`, 삭제 `DELETE /api/v1/admin/categories/{categoryId}`. \
+			상품 수는 목록·수정 응답의 `productCount`(바로 속한 상품)·`totalProductCount`(하위 카테고리 포함)이며 삭제한 상품은 세지 않습니다.
 			- **브랜드:** 목록 `GET /api/v1/admin/brands`, 등록 `POST /api/v1/admin/brands`, 수정 `PUT /api/v1/admin/brands/{brandId}`, \
 			삭제 `DELETE /api/v1/admin/brands/{brandId}`
 			- **발주처:** 목록 `GET /api/v1/admin/suppliers`, 등록 `POST /api/v1/admin/suppliers`, \
