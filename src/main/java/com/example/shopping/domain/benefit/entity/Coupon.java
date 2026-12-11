@@ -146,10 +146,7 @@ public class Coupon extends BaseTimeEntity {
 
 	/** 상품 금액에 대한 할인 금액. 상품 금액과 최대 할인을 넘지 않는다. */
 	public long discountFor(long itemAmount) {
-		long raw = benefitType == CouponBenefitType.AMOUNT ? benefitValue
-				: Math.floorDiv(Math.multiplyExact(itemAmount, benefitValue), 100);
-		long discount = Math.min(itemAmount, raw);
-		return maxDiscountAmount == null ? discount : Math.min(discount, maxDiscountAmount);
+		return DiscountMath.discount(benefitType, benefitValue, maxDiscountAmount, itemAmount);
 	}
 
 	public record Fields(String name, String code, CouponBenefitType benefitType, long benefitValue,

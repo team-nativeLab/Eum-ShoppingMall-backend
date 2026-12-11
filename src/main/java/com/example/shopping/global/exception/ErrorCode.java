@@ -147,6 +147,7 @@ public enum ErrorCode {
 	POINTS_INSUFFICIENT(HttpStatus.CONFLICT, "보유 적립금이 부족합니다."),
 	POINTS_EXCEED_ORDER(HttpStatus.BAD_REQUEST, "쿠폰 할인 후 상품 금액보다 많은 적립금을 쓸 수 없습니다."),
 	POINTS_ZERO_AMOUNT(HttpStatus.BAD_REQUEST, "0원은 지급하거나 차감할 수 없습니다."),
+	DISCOUNT_POLICY_INVALID(HttpStatus.BAD_REQUEST, "켠 할인은 할인 값을 1 이상으로, 카테고리 지정은 카테고리를 하나 이상 골라 주세요."),
 	IDEMPOTENCY_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "Idempotency-Key 헤더를 보내 주세요."),
 	IDEMPOTENCY_KEY_INVALID(HttpStatus.BAD_REQUEST, "Idempotency-Key는 영문·숫자·._:-로 된 1~128자여야 합니다."),
 	IDEMPOTENCY_KEY_CONFLICT(HttpStatus.CONFLICT, "이미 다른 요청에 사용한 Idempotency-Key입니다. 새 키를 만들어 주세요."),

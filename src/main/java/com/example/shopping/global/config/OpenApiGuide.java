@@ -68,6 +68,8 @@ final class OpenApiGuide {
 			- **쿠폰·적립금:** 내 쿠폰 `GET /api/v1/me/coupons`, 받을 수 있는 쿠폰 `GET /api/v1/me/coupons/offers`, \
 			받기 `POST /api/v1/me/coupons/{couponId}/download`, 코드 등록 `POST /api/v1/me/coupons/redeem`, \
 			내 적립금(잔액·내역) `GET /api/v1/me/points`
+			- **할인 안내:** 사업자 회원 할인·첫 구매 할인·쿠폰 사용 규칙 `GET /api/v1/discount-policy`(로그인 없이). \
+			실제 할인 금액은 주문서 미리 계산 `POST /api/v1/orders/preview`가 정합니다.
 			- **배송지 관리:** 목록 `GET /api/v1/me/addresses`, 등록 `POST /api/v1/me/addresses`, \
 			수정 `PUT /api/v1/me/addresses/{addressId}`, 삭제 `DELETE /api/v1/me/addresses/{addressId}`
 			- **회원 탈퇴:** 탈퇴할 수 있는지 확인 `GET /api/v1/me/withdrawal-check` → 탈퇴 `DELETE /api/v1/me`
@@ -274,6 +276,8 @@ final class OpenApiGuide {
 			삭제 `DELETE /api/v1/admin/events/{eventId}`
 			- **추천 검색어:** `GET /api/v1/admin/search/recommended-keywords`, `PUT /api/v1/admin/search/recommended-keywords`
 			- **배송비 정책:** `GET /api/v1/admin/shipping-policy`, `PUT /api/v1/admin/shipping-policy`
+			- **할인 설정(사업자 회원·첫 구매):** `GET /api/v1/admin/discount-policy`, `PUT /api/v1/admin/discount-policy`
+			- **쿠폰 설정(함께 쓰기·취소·반품 때 돌려주기):** `GET /api/v1/admin/coupon-policy`, `PUT /api/v1/admin/coupon-policy`
 			- **쿠폰:** 목록 `GET /api/v1/admin/coupons`, 등록 `POST /api/v1/admin/coupons`, \
 			수정(중지·재개 포함) `PUT /api/v1/admin/coupons/{couponId}`, 삭제 `DELETE /api/v1/admin/coupons/{couponId}`
 			- **적립금:** 내역(회원별 `memberId`) `GET /api/v1/admin/points`, 지급·차감 `POST /api/v1/admin/points`. \
