@@ -146,6 +146,8 @@ public enum ErrorCode {
 	COUPON_NOT_ISSUABLE(HttpStatus.CONFLICT, "지금 받을 수 없는 쿠폰입니다. 발급 기간이 아니거나 모두 발급되었습니다."),
 	COUPON_NOT_APPLICABLE(HttpStatus.CONFLICT, "이 주문에 쓸 수 없는 쿠폰입니다. 이미 썼거나 기간이 지났거나 중지된 쿠폰입니다."),
 	COUPON_MINIMUM_ORDER_NOT_MET(HttpStatus.CONFLICT, "상품 금액이 쿠폰의 최소 주문 금액보다 적습니다."),
+	COUPON_TARGET_REQUIRED(HttpStatus.BAD_REQUEST, "쿠폰을 쓸 수 있는 상품이나 카테고리를 하나 이상 골라 주세요."),
+	COUPON_MEMBER_TARGET_MISMATCH(HttpStatus.CONFLICT, "회원 유형(사업자·개인)이 맞지 않아 받거나 쓸 수 없는 쿠폰입니다."),
 	POINTS_INSUFFICIENT(HttpStatus.CONFLICT, "보유 적립금이 부족합니다."),
 	POINTS_EXCEED_ORDER(HttpStatus.BAD_REQUEST, "쿠폰 할인 후 상품 금액보다 많은 적립금을 쓸 수 없습니다."),
 	POINTS_ZERO_AMOUNT(HttpStatus.BAD_REQUEST, "0원은 지급하거나 차감할 수 없습니다."),

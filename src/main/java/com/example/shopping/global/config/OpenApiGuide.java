@@ -282,7 +282,7 @@ final class OpenApiGuide {
 			- **할인 설정(사업자 회원·첫 구매):** `GET /api/v1/admin/discount-policy`, `PUT /api/v1/admin/discount-policy`
 			- **쿠폰 설정(함께 쓰기·취소·반품 때 돌려주기):** `GET /api/v1/admin/coupon-policy`, `PUT /api/v1/admin/coupon-policy`
 			- **쿠폰:** 목록 `GET /api/v1/admin/coupons`, 등록 `POST /api/v1/admin/coupons`, \
-			수정(중지·재개 포함) `PUT /api/v1/admin/coupons/{couponId}`, 삭제 `DELETE /api/v1/admin/coupons/{couponId}`
+			수정(중지·재개 포함) `PUT /api/v1/admin/coupons/{couponId}`, 삭제 `DELETE /api/v1/admin/coupons/{couponId}`, 고른 회원에게 발급 `POST /api/v1/admin/coupons/{couponId}/issues`
 			- **적립금:** 내역(회원별 `memberId`) `GET /api/v1/admin/points`, 지급·차감 `POST /api/v1/admin/points`. \
 			POST는 `Idempotency-Key` 헤더(ASCII 영문·숫자·`._:-`, 1~128자)가 필수이며 원장 변경과 함께 저장하고 7일간 관리자 ID·이 API별로 보관합니다. \
 			최초 성공은 201과 `Idempotency-Replayed: false`, 같은 키·같은 요청을 7일 안에 재전송하면 원래 원장 결과를 201과 `Idempotency-Replayed: true`로 돌려줍니다. \

@@ -1,6 +1,7 @@
 package com.example.shopping.domain.member.repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -45,6 +46,13 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 			@Param("namePattern") String namePattern, Pageable pageable);
 
 	long countByRoleAndCreatedAtGreaterThanEqual(MemberRole role, LocalDateTime from);
+
+	/**
+	 * 여러 회원 행을 ID 순서대로 잠근다(#283 관리자 쿠폰 발급). 회원 행을 먼저 잠그고 쿠폰 행을 바꾸는 순서를 회원 쿠폰 받기와 맞춘다.
+	 */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select m from Member m where m.id in :ids order by m.id")
+	List<Member> findAllByIdInForUpdate(@Param("ids") Collection<Long> ids);
 
 	/** 한 회원의 동시 요청(장바구니 담기 등)을 한 줄로 세운다. 다른 회원의 요청은 기다리지 않는다. */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)

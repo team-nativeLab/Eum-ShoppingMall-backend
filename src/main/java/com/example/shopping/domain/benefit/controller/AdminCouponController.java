@@ -13,9 +13,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.shopping.domain.benefit.dto.request.AdminCouponIssueRequest;
 import com.example.shopping.domain.benefit.dto.request.AdminCouponRequest;
+import com.example.shopping.domain.benefit.dto.response.AdminCouponIssueResponse;
 import com.example.shopping.domain.benefit.dto.response.AdminCouponResponse;
 import com.example.shopping.domain.benefit.service.AdminCouponService;
+import com.example.shopping.global.exception.ApiErrorCodes;
+import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.ApiResponse;
 import com.example.shopping.global.response.PageResponse;
 
@@ -59,6 +63,20 @@ public class AdminCouponController {
 	public ApiResponse<AdminCouponResponse> update(@PathVariable Long couponId,
 			@Valid @RequestBody AdminCouponRequest request) {
 		return ApiResponse.ok(adminCouponService.update(couponId, request));
+	}
+
+	/**
+	 * 고른 회원에게 쿠폰 발급(#283). 받는 방법과 상관없이 발급할 수 있고(ADMIN 쿠폰은 이 방법으로만 받는다), 진행 중이 아니거나
+	 * 발급 수량이 이미 다 찼으면 409(COUPON_NOT_ISSUABLE). 이미 받았거나 정지·탈퇴했거나 회원 유형이 맞지 않는 회원, 발급 수량이 다 찬 뒤의 회원은 건너뛰고
+	 * 응답의 skipped에 까닭을 적는다.
+	 *
+	 * @param couponId 쿠폰 ID
+	 */
+	@PostMapping("/{couponId}/issues")
+	@ApiErrorCodes({ ErrorCode.COUPON_NOT_FOUND, ErrorCode.COUPON_NOT_ISSUABLE })
+	public ApiResponse<AdminCouponIssueResponse> issue(@PathVariable Long couponId,
+			@Valid @RequestBody AdminCouponIssueRequest request) {
+		return ApiResponse.ok(adminCouponService.issue(couponId, request));
 	}
 
 	/**
