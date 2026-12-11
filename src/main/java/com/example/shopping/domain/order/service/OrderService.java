@@ -4,6 +4,7 @@ import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -31,6 +32,7 @@ import com.example.shopping.domain.order.entity.OrderItem;
 import com.example.shopping.domain.order.entity.ShippingAddress;
 import com.example.shopping.domain.order.repository.OrderRepository;
 import com.example.shopping.domain.payment.repository.PaymentRepository;
+import com.example.shopping.domain.product.entity.ProductShipping;
 import com.example.shopping.domain.product.entity.ProductSku;
 import com.example.shopping.domain.product.repository.ProductSkuRepository;
 import com.example.shopping.global.exception.BusinessException;
@@ -87,13 +89,15 @@ public class OrderService {
 
 		Order order = Order.create(memberId, newOrderNo(), address,
 				LocalDateTime.now().plusMinutes(PAYMENT_DEADLINE_MINUTES), idempotencyKey);
+		List<ProductShipping> itemShipping = new ArrayList<>();
 		for (OrderCreateRequest.Item line : lines) {
 			ProductSku sku = findOrderable(line.skuId(), line.quantity());
 			order.addItem(sku.getId(), sku.getProduct().getName(), sku.getOptionName(), sku.getPrice(),
 					line.quantity());
+			itemShipping.add(ProductShipping.of(sku.getProduct()));
 		}
-		// 상품 합계에 지금의 배송비 정책을 적용하고 주문 시점의 금액을 저장한다.
-		order.finalizeAmounts(shippingPolicyService.current());
+		// 상품 합계에 지금의 배송비 정책(상품별 배송비 포함)을 적용하고 주문 시점의 금액을 저장한다.
+		order.finalizeAmounts(shippingPolicyService.current(), itemShipping);
 		LocalDateTime now = LocalDateTime.now();
 		Benefits benefits = applyBenefits(order, memberId, request.memberCouponId(), request.points(), now);
 
@@ -116,12 +120,14 @@ public class OrderService {
 	@Transactional(readOnly = true)
 	public OrderPreviewResponse preview(Long memberId, OrderPreviewRequest request) {
 		Order order = Order.create(memberId, null, null, null, null);
+		List<ProductShipping> itemShipping = new ArrayList<>();
 		for (OrderCreateRequest.Item line : sortedLines(request.items())) {
 			ProductSku sku = findOrderable(line.skuId(), line.quantity());
 			order.addItem(sku.getId(), sku.getProduct().getName(), sku.getOptionName(), sku.getPrice(),
 					line.quantity());
+			itemShipping.add(ProductShipping.of(sku.getProduct()));
 		}
-		order.finalizeAmounts(shippingPolicyService.current(), request.zipCode());
+		order.finalizeAmounts(shippingPolicyService.current(), request.zipCode(), itemShipping);
 		applyBenefits(order, memberId, request.memberCouponId(), request.points(), LocalDateTime.now());
 		return OrderPreviewResponse.of(order, orderBenefitService.balanceOf(memberId),
 				OrderBenefitService.MIN_PAYMENT_AMOUNT);

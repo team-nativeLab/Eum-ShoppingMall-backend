@@ -9,6 +9,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import com.example.shopping.domain.member.entity.Member;
+import com.example.shopping.domain.product.entity.ProductShipping;
 import com.example.shopping.global.entity.BaseTimeEntity;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
@@ -171,26 +172,38 @@ public class Order extends BaseTimeEntity {
 		items.add(OrderItem.create(this, skuId, productName, optionName, price, quantity));
 	}
 
-	/** 품목을 다 담은 뒤 금액과 주문명을 확정한다. 배송비는 주문 시점의 정책으로 정해 저장한다. 금액이 상한을 넘으면 거절한다. */
-	public void finalizeAmounts(ShippingPolicy shippingPolicy) {
-		finalizeAmounts(shippingPolicy, shippingAddress.getZipCode());
+	/**
+	 * 품목을 다 담은 뒤 금액과 주문명을 확정한다. 배송비는 주문 시점의 정책으로 정해 저장한다. 금액이 상한을 넘으면 거절한다.
+	 *
+	 * @param itemShipping 품목마다(items와 같은 순서) 그 상품의 배송비 설정(#283)
+	 */
+	public void finalizeAmounts(ShippingPolicy shippingPolicy, List<ProductShipping> itemShipping) {
+		finalizeAmounts(shippingPolicy, shippingAddress.getZipCode(), itemShipping);
 	}
 
 	/**
 	 * 배송지 우편번호로 금액을 확정한다. 주문서 미리 계산(#256)은 배송지 없이 저장하지 않는 주문으로 같은 계산을 한다.
 	 *
-	 * @param zipCode 추가 배송비를 정할 우편번호. 없으면 null(추가 배송비 0)
+	 * @param zipCode      추가 배송비를 정할 우편번호. 없으면 null(추가 배송비 0)
+	 * @param itemShipping 품목마다(items와 같은 순서) 그 상품의 배송비 설정(#283)
 	 */
-	public void finalizeAmounts(ShippingPolicy shippingPolicy, String zipCode) {
+	public void finalizeAmounts(ShippingPolicy shippingPolicy, String zipCode, List<ProductShipping> itemShipping) {
+		if (itemShipping.size() != items.size()) {
+			throw new IllegalArgumentException("품목마다 배송비 설정이 있어야 합니다.");
+		}
 		try {
 			long sum = 0;
-			for (OrderItem item : items) {
-				sum = Math.addExact(sum, Math.multiplyExact(item.getOrderPrice(), item.getQuantity()));
+			List<ShippingPolicy.Line> lines = new ArrayList<>();
+			for (int i = 0; i < items.size(); i++) {
+				OrderItem item = items.get(i);
+				long amount = Math.multiplyExact(item.getOrderPrice(), item.getQuantity());
+				sum = Math.addExact(sum, amount);
+				lines.add(new ShippingPolicy.Line(itemShipping.get(i), amount));
 			}
 			this.itemAmount = sum;
-			// 제주·도서산간 추가 배송비는 무료배송이어도 받는다(#254).
+			// 제주·도서산간 추가 배송비는 무료배송이어도 받고, 상품별 배송비 상품이 있어도 주문마다 한 번 받는다(#254, #283).
 			this.remoteAreaFee = shippingPolicy.remoteAreaFeeFor(zipCode);
-			this.shippingFee = Math.addExact(shippingPolicy.shippingFeeFor(sum), remoteAreaFee);
+			this.shippingFee = Math.addExact(shippingPolicy.shippingFeeFor(lines), remoteAreaFee);
 			this.totalAmount = Math.addExact(sum, shippingFee);
 		} catch (ArithmeticException e) {
 			throw new BusinessException(ErrorCode.ORDER_AMOUNT_TOO_LARGE);
