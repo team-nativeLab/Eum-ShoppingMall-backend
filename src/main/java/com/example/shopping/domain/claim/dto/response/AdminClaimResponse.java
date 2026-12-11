@@ -36,7 +36,7 @@ import com.example.shopping.domain.history.dto.StatusHistoryResponse;
  * @param shippingFee         반품이면 환불에서 뺀 반품 배송비, 교환이면 고객이 낼 교환 배송비(원)
  * @param refundAmount        반품으로 결제 수단에 돌려준 금액(원). shippingFeeRefund가 들어 있다
  * @param refundPoints        반품으로 적립금에 돌려준 금액(원)
- * @param couponDiscountShare 반품한 상품에 나눠 붙인 쿠폰 할인(원). 돌려주지 않는다
+ * @param couponDiscountShare 반품한 상품에 나눠 붙인 할인(원, 쿠폰·사업자 회원·첫 구매 할인, #283). 돌려주지 않는다
  * @param shippingFeeRefund   refundAmount에 들어 있는 처음 배송비(원). 판매자 사유로 남은 상품을 모두 반품했을 때만 0보다 크다
  * @param restock             돌려받은 상품을 재고로 되돌렸는지(반품·교환). 완료(반품은 환불 시작) 전이면 null
  * @param refundStatus        반품 환불 진행. REQUESTED(PG 결과 확인 중, 보정 작업이 마무리한다), DONE(환불 완료). 시작 전이면 null

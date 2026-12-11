@@ -131,7 +131,8 @@ public class OrderClaim extends BaseTimeEntity {
 	@Column(name = "points_share", nullable = false)
 	private long pointsShare;
 
-	// 반품한 상품 금액에 나눠 붙인 쿠폰 할인 몫. 돌려주지 않는다(주문 상품을 모두 반품하면 쿠폰을 되돌린다).
+	// 반품한 상품에 나눠 붙인 할인 몫(쿠폰·사업자 회원·첫 구매 할인, #283). 돌려주지 않는다(주문 상품을 모두 반품하면 쿠폰 설정대로
+	// 쿠폰을 되돌린다).
 	@ColumnDefault("0")
 	@Column(name = "coupon_discount_share", nullable = false)
 	private long couponDiscountShare;

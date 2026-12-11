@@ -226,6 +226,12 @@ public class OrderBenefitService {
 		return benefitPolicyService.couponPolicy().isAllowProductAndOrderCoupon();
 	}
 
+	/** 주문 상품을 모두 반품하면 쓴 쿠폰을 돌려주는지(쿠폰 설정) */
+	@Transactional(readOnly = true)
+	public boolean couponRestoredOnFullReturn() {
+		return benefitPolicyService.couponPolicy().isRestoreOnFullReturn();
+	}
+
 	/** 첫 구매 할인이 켜져 있는지(할인 설정) */
 	@Transactional(readOnly = true)
 	public boolean firstPurchaseEnabled() {
