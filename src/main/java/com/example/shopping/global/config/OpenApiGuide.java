@@ -45,7 +45,7 @@ final class OpenApiGuide {
 			- **주문서·결제:** 배송비·배송 요청 문구·결제 수단 `GET /api/v1/checkout/options`, 저장한 배송지 `GET /api/v1/me/addresses`, \
 			배송지의 제주·도서산간 추가 배송비 `GET /api/v1/shipping-policy/remote-area`, \
 			쓸 수 있는 쿠폰 `GET /api/v1/me/coupons?status=AVAILABLE`, 보유 적립금 `GET /api/v1/me`(`pointBalance`), \
-			쿠폰·적립금·배송지를 바꿀 때 금액 다시 계산 `POST /api/v1/orders/preview`, \
+			쿠폰·적립금·배송지를 바꿀 때 금액·할인 내역·고를 수 있는 쿠폰(`availableCoupons`) 다시 계산 `POST /api/v1/orders/preview`, \
 			주문 `POST /api/v1/orders`, 결제 승인 `POST /api/v1/payments/confirm`. \
 			`POST /api/v1/payments/webhook`은 토스페이먼츠가 부르는 API이고 화면에서 부르지 않습니다.
 			- **주문 내역·상세·취소:** 목록 `GET /api/v1/orders`, 주문 완료·상세(가상계좌 입금 정보 포함) `GET /api/v1/orders/{orderNo}`, \
@@ -119,12 +119,15 @@ final class OpenApiGuide {
 			`orderableCount`. 주문을 만들 때 서버가 재고와 판매 상태를 다시 확인합니다.
 
 			#### 배송
-			- 배송비는 상품마다 정하지 않는 쇼핑몰 공통 정책입니다: `GET /api/v1/shipping-policy`(`shippingFee`, \
-			`freeShippingThreshold`). 주문서 선택지(배송 요청 문구, 결제 수단)는 `GET /api/v1/checkout/options`입니다.
+			- 기본 배송비는 쇼핑몰 공통 정책입니다: `GET /api/v1/shipping-policy`(`shippingFee`, `freeShippingThreshold`). \
+			상품 상세의 `shippingFeeType`이 `DEFAULT`가 아니면 그 상품은 따로 받습니다(`FREE` 무료, `FIXED` 상품의 `shippingFee`, \
+			`CONDITIONAL_FREE` 그 상품 금액이 `freeShippingThreshold` 이상이면 무료, #283). 장바구니·주문서 배송비는 서버가 계산한 \
+			`shippingFee`를 그대로 보여 줍니다. 주문서 선택지(배송 요청 문구, 결제 수단)는 `GET /api/v1/checkout/options`입니다.
 			- 제주·도서산간 배송지는 추가 배송비가 붙고 무료배송이어도 받습니다(`remoteAreaFeeEnabled`일 때). 주문서에서 배송지를 고르면 \
 			`GET /api/v1/shipping-policy/remote-area?zipCode=`로 금액을 받아 배송비에 더해 보여 주고, 주문 상세에는 `shippingFee`에 \
 			들어간 금액이 `remoteAreaFee`로 따로 나옵니다. 반품·교환 배송비는 배송비 정책의 `returnShippingFee`·`exchangeShippingFee`입니다.
-			- 상품마다 있는 배송 정보는 배송 예정 안내 `shippingEstimate`와 원산지 `countryOfOrigin`뿐입니다. null이면 그 칸을 숨깁니다.
+			- 상품마다 있는 배송 정보는 배송비 방식(위), 배송 예정 안내 `shippingEstimate`, 원산지 `countryOfOrigin`입니다. \
+			null이면 그 칸을 숨깁니다.
 			- 상품 상세의 구매 안내(배송·교환·반품 안내) 칸은 쇼핑몰 공통 문서 `GET /api/v1/legal-documents/shipping`의 `body`로 \
 			채웁니다. 상품별 안내는 없고, 등록하기 전에는 404(`LEGAL_DOCUMENT_NOT_FOUND`)이므로 숨깁니다.
 
@@ -133,15 +136,17 @@ final class OpenApiGuide {
 			수량을 더함), `PATCH`·`DELETE /api/v1/cart/items/{skuId}`. 응답은 바뀐 장바구니 전체입니다. \
 			담기는 `Idempotency-Key` 헤더(선택)를 받습니다. 담기 버튼을 누를 때마다 새 UUID를 넣으면 응답을 못 받아 다시 보내도 \
 			24시간 안에는 수량을 한 번만 더하고 지금 장바구니를 돌려줍니다(`Idempotency-Replayed: true`).
-			2. 주문: `POST /api/v1/orders`에 품목(`skuId`, `quantity`)과 배송지, 쓸 쿠폰(`memberCouponId`)·적립금(`pointsToUse`)을 \
-			보냅니다. 주문 버튼을 누를 때마다 새 UUID를 `Idempotency-Key` 헤더에 넣습니다. 금액은 서버가 계산합니다.
+			2. 주문: `POST /api/v1/orders`에 품목(`skuId`, `quantity`, 상품 쿠폰 `memberCouponId`)과 배송지, 주문 쿠폰(`memberCouponId`)·\
+			적립금(`pointsToUse`)을 보냅니다. 주문 버튼을 누를 때마다 새 UUID를 `Idempotency-Key` 헤더에 넣습니다. 금액은 서버가 계산합니다.
 			3. 결제: 응답의 `orderNo`·`orderName`·`amount`를 토스페이먼츠 결제창의 `orderId`·`orderName`·`amount`에 그대로 넣습니다. \
-			결제 수단은 결제창에서 고르고 서버로 보내지 않습니다. 금액은 상품 금액(옵션 판매가 × 수량 합계) - 쿠폰 할인 - 적립금 + 배송비입니다. \
+			결제 수단은 결제창에서 고르고 서버로 보내지 않습니다. 금액은 상품 금액(옵션 판매가 × 수량 합계) - 할인(사업자 회원·쿠폰·첫 구매) \
+			- 적립금 + 배송비입니다. \
 			성공 주소로 돌아오면 `POST /api/v1/payments/confirm`에 `paymentKey`·`orderId`·`amount`를 보냅니다.
 			4. 결과는 `GET /api/v1/orders/{orderNo}`의 `status`로 봅니다(가상계좌는 입금 전까지 `WAITING_DEPOSIT`). \
 			결제가 끝나거나 가상계좌가 발급되면 주문한 옵션은 장바구니에서 빠집니다. 결제하지 않은 주문은 `expiresAt`이 지나면 만료됩니다.
 			5. 취소 버튼은 `cancellable`이 true일 때만 보여 주고, `POST /api/v1/orders/{orderNo}/cancel`로 전액 취소합니다. \
-			부분 취소는 없습니다. 쓴 쿠폰과 적립금은 취소하거나 결제하지 않고 만료된 주문에서 돌려받습니다.
+			부분 취소는 없습니다. 쓴 적립금은 취소하거나 결제하지 않고 만료된 주문에서 돌려받습니다. 쿠폰은 결제 전에 끝난 주문이면 늘, \
+			결제한 주문을 취소하면 쿠폰 설정(`GET /api/v1/discount-policy`의 `coupon.restoreOnCancel`)대로 돌려받습니다.
 			6. `refundAccountRequired`가 true(가상계좌로 입금까지 끝난 주문)면 환불받을 계좌를 입력받아 취소 본문에 \
 			`{"refundAccount":{"bankCode":"88","accountNumber":"110123456789","holderName":"홍길동"}}`로 보냅니다. \
 			은행 선택지는 `GET /api/v1/refund-banks`(로그인 없이)이고 고른 은행의 `code`를 `bankCode`로 보냅니다. \
@@ -171,17 +176,27 @@ final class OpenApiGuide {
 			- 접수(`REQUESTED`) 상태면 `POST /api/v1/me/claims/{claimId}/withdraw`로 철회합니다(`WITHDRAWN`, 다시 신청할 수 있음). \
 			처리 중이면 409(`CLAIM_WITHDRAW_NOT_ALLOWED`)이니 고객센터 안내를 보여 줍니다.
 			- 진행은 `GET /api/v1/me/claims?orderNo=`의 `status`(`REQUESTED` 접수, `PROCESSING` 처리 중, `COMPLETED` 완료, \
-			`REJECTED` 거절, `WITHDRAWN` 철회)로 봅니다. 반품 환불은 관리자가 완료할 때 정해집니다: 반품 상품 금액에서 쿠폰 할인·적립금 몫을 \
+			`REJECTED` 거절, `WITHDRAWN` 철회)로 봅니다. 반품 환불은 관리자가 완료할 때 정해집니다: 반품 상품 금액에서 할인·적립금 몫을 \
 			뺀 금액을 결제 수단으로(`refundAmount`), 적립금 몫은 적립금으로(`refundPoints`) 돌려주고, 고객 사유면 반품 배송비(`shippingFee`)를 \
 			뺍니다. 이 금액들은 완료 전에는 0입니다. 반품한 수량은 주문 상세 `items[].returnedQuantity`에 나옵니다.
 
-			#### 쿠폰·적립금 (#256)
-			- 쿠폰은 모든 상품에 쓰고 주문 한 건에 한 장입니다. 할인은 상품 금액에 적용합니다(정률은 상품 금액 × %, 원 단위 버림, \
-			`maxDiscountAmount`까지). 상품 금액이 `minOrderAmount`보다 적으면 쓸 수 없습니다.
-			- 무료배송과 배송비는 쿠폰·적립금을 빼기 전 상품 금액으로 정합니다(`GET /api/v1/checkout/options`의 `freeShippingScope`가 `all`).
-			- 적립금은 쿠폰 할인 후 상품 금액까지 쓰고(배송비에는 못 씀), 쿠폰·적립금을 쓴 결제 금액은 100원 이상이어야 합니다 \
+			#### 할인·쿠폰·적립금 (#256, #283)
+			- 쿠폰은 상품 쿠폰(`couponType` `PRODUCT`, 주문 상품 하나에 한 장, `items[].memberCouponId`)과 주문 쿠폰(`ORDER`, 주문에 \
+			한 장, `memberCouponId`)입니다. `targetType`이 `PRODUCTS`·`CATEGORIES`면 `productIds`·`categoryIds`(하위 카테고리 포함) \
+			상품에만 씁니다. 정률은 쿠폰을 쓸 금액 × %(원 단위 버림, `maxDiscountAmount`까지)이고, `minOrderAmount`는 할인 전 금액(상품 \
+			쿠폰은 그 옵션, 주문 쿠폰은 대상 상품 합계)으로 봅니다.
+			- 할인 순서는 사업자 회원 할인 → 상품 쿠폰 → 주문 쿠폰 → 첫 구매 할인 → 적립금이고, 뒤 할인은 앞에서 깎인 뒤 남은 금액에 \
+			적용합니다. 사업자 회원 할인(승인한 사업자 회원)과 첫 구매 할인(결제한 주문이 없는 회원)은 서버가 넣고 결제 금액을 100원 \
+			아래로 깎지 않습니다. 규칙은 `GET /api/v1/discount-policy`이고, 쿠폰 설정에서 막은 조합은 409(`COUPON_NOT_COMBINABLE`·\
+			`COUPON_WITH_POINTS_NOT_ALLOWED`)입니다. 주문서를 연 뒤 다른 주문이 먼저 첫 구매 할인을 받았으면 주문이 409\
+			(`FIRST_PURCHASE_DISCOUNT_UNAVAILABLE`)이니 미리 계산을 다시 불러 금액을 보여 줍니다.
+			- 무료배송과 배송비는 할인·적립금을 빼기 전 상품 금액으로 정합니다(`GET /api/v1/checkout/options`의 `freeShippingScope`가 `all`).
+			- 적립금은 할인 후 상품 금액까지 쓰고(배송비에는 못 씀), 쿠폰·적립금을 쓴 결제 금액은 100원 이상이어야 합니다 \
 			(`ORDER_PAYMENT_AMOUNT_TOO_SMALL`). "모두 사용"은 `POST /api/v1/orders/preview`의 `maxUsablePoints`를 씁니다.
-			- 주문서 쿠폰 선택지는 `GET /api/v1/me/coupons?status=AVAILABLE`의 `id`를 `memberCouponId`로 보냅니다. \
+			- 주문서 쿠폰 고르기는 `POST /api/v1/orders/preview`의 `availableCoupons`(쓸 수 있는지 `applicable`, 까닭 \
+			`unavailableReason`, 쓸 수 있는 옵션 `applicableSkuIds`, 한 장만 쓸 때 할인 `expectedDiscountAmount`)로 그리고, 할인 내역은 \
+			`couponDiscountAmount`·`businessDiscountAmount`·`firstPurchaseDiscountAmount`와 옵션별 `items[]`입니다. \
+			받은 쿠폰의 `id`(`availableCoupons[].memberCouponId`)를 보냅니다. \
 			자동 발급 쿠폰은 내 쿠폰·받을 수 있는 쿠폰을 열 때 발급되고, 받기 쿠폰은 `GET /api/v1/me/coupons/offers`에서 \
 			`issueMethod`가 `DOWNLOAD`인 것을 `POST /api/v1/me/coupons/{couponId}/download`로 받습니다. 코드 쿠폰(`CODE`)은 \
 			코드를 입력받아 `POST /api/v1/me/coupons/redeem`으로 등록합니다.
@@ -207,9 +222,8 @@ final class OpenApiGuide {
 
 			#### 서버에 없는 기능 (real 모드에서는 숨깁니다)
 			일부 상품만 취소(받은 뒤 반품으로 신청), \
-			사업자·첫 구매 할인 같은 쇼핑몰 공통 할인, \
-			상품·카테고리 지정 쿠폰과 쿠폰 여러 장 함께 쓰기, 구매 적립·적립금 자동 소멸, 전액을 쿠폰·적립금으로 내는 0원 결제, \
-			옵션 그룹(다중 옵션), 상품별 배송비·구매 안내(공통 안내는 위 배송 문서), 평점순 정렬, 리뷰 사진 바꾸기, 내가 쓴 리뷰·상품 문의만 모아 보기, \
+			구매 적립·적립금 자동 소멸, 전액을 쿠폰·적립금으로 내는 0원 결제, \
+			옵션 그룹(다중 옵션), 상품별 배송 방식·구매 안내(공통 안내는 위 배송 문서), 평점순 정렬, 리뷰 사진 바꾸기, 내가 쓴 리뷰·상품 문의만 모아 보기, \
 			연락처 변경·본인인증, 문자 인증번호·휴대폰 본인인증으로 계정 찾기. 찜·최근 본 상품은 서버에 저장하지 않으므로 \
 			화면 저장소에 둡니다. 없는 값을 만들어 보여 주지 않습니다.
 			""";
@@ -322,7 +336,8 @@ final class OpenApiGuide {
 			- 옵션은 이름(`optionName`) 하나뿐이고 옵션 그룹은 없습니다. 사이즈·색상 조합은 "블랙 / L"처럼 이름에 씁니다.
 			- 고객 상세 `skus`에는 판매 중(`active`) 옵션만 나오며 `skus[].soldOut`은 해당 SKU 재고가 0 이하인지입니다. 상품 `soldOut`은 관리자가 품절로 지정했거나 판매 중 SKU가 전부 품절일 때 true입니다. \
 			주문 가능 여부는 서버가 다시 확인하고 주문 생성 시 재고를 예약 차감합니다. 결제 대기 만료·취소가 완료되면 재고를 복구합니다. 관리자는 비활성 옵션까지 볼 수 있고 `stock`은 현재 수량입니다.
-			- 상품별 배송 예정 문구는 `shippingEstimate`입니다. 배송비·방식은 `GET /api/v1/shipping-policy`가 기준이며, 상품별 구매 안내·배송비·배송 방식 필드는 없습니다.
+			- 상품별 배송 예정 문구는 `shippingEstimate`, 상품별 배송비는 `shippingFeeType`·`shippingFee`·`freeShippingThreshold`입니다\
+			(아래 배송). 상품별 구매 안내와 배송 방식 필드는 없습니다.
 			- 옵션 추가는 `POST /api/v1/admin/products/{productId}/skus`, 이름·가격 수정은 `PATCH …/skus/{skuId}`, \
 			삭제는 `DELETE …/skus/{skuId}`입니다. 삭제는 주문 기록 때문에 지우지 않고 판매를 멈춥니다(`active: false`).
 			- 재고는 조정 API로만 바꿉니다: `POST /api/v1/admin/products/{productId}/skus/{skuId}/stock-adjustments`에 \
@@ -343,12 +358,15 @@ final class OpenApiGuide {
 			`SHIPPED` 전이에 필요한 송장이 없으면 400 `INVOICE_REQUIRED`입니다. 송장·메모 변경은 결제·재고에 영향을 주지 않습니다.
 			- 관리자 취소 `POST /api/v1/admin/orders/{orderId}/cancel`은 ADMIN·SUPER_ADMIN 전용이고 `reason`이 필요합니다. 허용 상태는 `WAITING_DEPOSIT`, `PAID`, `PREPARING`뿐이며 `PENDING`은 409 `CANCEL_NOT_ALLOWED`입니다. \
 			`WAITING_DEPOSIT`는 PG 취소 확인 뒤 `EXPIRED`, `PAID`·`PREPARING`은 PG 전액 환불 뒤 `CANCELED`가 됩니다. \
-			모두 주문 생성 때 예약한 재고와 쿠폰·사용 적립금을 복구하며, 결제 완료 주문은 판매 수량도 줄입니다. 일부 취소는 지원하지 않습니다. \
+			모두 주문 생성 때 예약한 재고와 사용 적립금을 복구하고, 쿠폰은 결제 전 주문이면 늘, 결제한 주문이면 쿠폰 설정의 \
+			`restoreOnCancel`대로 돌려주며, 결제 완료 주문은 판매 수량도 줄입니다. 일부 취소는 지원하지 않습니다. \
 			PG 응답이 불명확하면 `CANCEL_REQUESTED`로 유지하고 202 `CANCEL_PENDING_CONFIRMATION`으로 응답해 보정 작업이 조회·재시도합니다. \
 			PG가 확실히 거절하면 취소 전 상태를 복구하고 502 `CANCEL_FAILED`입니다. 배송이 시작된 `SHIPPED`·`DELIVERED`는 \
 			409 `CANCEL_NOT_ALLOWED_AFTER_SHIPPING`이니 반품·교환 신청으로 처리합니다. 그 밖의 상태(`CANCEL_REQUESTED`·`CANCELED`·`EXPIRED` 등)는 \
 			409 `CANCEL_NOT_ALLOWED`, 없는 주문은 404입니다. 환불·쿠폰·적립금 복구 규칙은 고객 취소와 같습니다. \
-			주문 상세의 `discountAmount`는 쿠폰 할인, `pointsUsed`는 쓴 적립금, `memberCouponId`는 쓴 쿠폰입니다.
+			주문 상세의 `discountAmount`는 할인 합계(`couponDiscountAmount` + `businessDiscountAmount` + `firstPurchaseDiscountAmount`), \
+			`pointsUsed`는 쓴 적립금, `memberCouponId`는 쓴 주문 쿠폰입니다. 상품 쿠폰과 상품마다 나눈 할인·적립금은 \
+			`items[].memberCouponId`·`discountAmount`·`pointsAmount`입니다.
 			- 가상계좌로 입금까지 끝난 주문(`refundAccountRequired`가 true)은 고객에게 받은 환불 계좌를 `refundAccount`로 함께 \
 			보냅니다(은행 선택지는 `GET /api/v1/refund-banks`). 없으면 400 `REFUND_ACCOUNT_REQUIRED`입니다.
 			- 관리자 경로의 `orderId`는 주문 ID(숫자)이고 고객 화면의 `orderNo`(주문번호)와 다릅니다.
@@ -358,11 +376,12 @@ final class OpenApiGuide {
 			- 고객 신청은 `REQUESTED`(접수)로 들어옵니다. 회수·검수 중이면 `PATCH`로 `PROCESSING`, 받아 주지 않으면 `REJECTED`로 바꾸고 \
 			`adminMemo`(고객에게 안 보임)를 남깁니다. 완료는 `POST /api/v1/admin/claims/{claimId}/complete`로만 합니다. \
 			고객이 접수 상태에서 철회하면 `WITHDRAWN`입니다. 한 주문의 신청은 `GET /api/v1/admin/claims?orderNo=`로 봅니다.
-			- 취소 신청 완료는 관리자 주문 취소와 같습니다(주문 전체 환불, 쿠폰·적립금 반환). 고객이 바로 취소하거나 주문이 만료돼도 \
+			- 취소 신청 완료는 관리자 주문 취소와 같습니다(주문 전체 환불, 적립금 반환, 쿠폰은 쿠폰 설정대로). 고객이 바로 취소하거나 주문이 만료돼도 \
 			신청이 완료됩니다. 배송이 시작된 주문이면 409(`CANCEL_NOT_ALLOWED_AFTER_SHIPPING`)이니 거절하고 반품·교환으로 안내합니다. 취소 신청이 처리 중인 주문은 \
 			배송중(`SHIPPED`)으로 바꿀 수 없습니다(409 `ORDER_CANCEL_CLAIM_PENDING`).
-			- 반품 완료는 결제 수단으로 부분 환불합니다. 쿠폰 할인·적립금은 상품 금액 비율로 반품 상품에 나눠 붙이고(여러 번 반품하면 \
-			마지막 반품이 나머지), 적립금 몫은 적립금으로, 쿠폰 할인 몫은 돌려주지 않습니다. 모두 반품하면 쓴 쿠폰을 되돌립니다. \
+			- 반품 완료는 결제 수단으로 부분 환불합니다. 할인·적립금은 주문할 때 상품마다 나눈 몫을 반품 수량만큼 붙이고(상품 쿠폰은 그 \
+			상품을 반품할 때만, 여러 번 반품하면 마지막 반품이 나머지), 적립금 몫은 적립금으로, 할인 몫(`couponDiscountShare`, 쿠폰·사업자 \
+			회원·첫 구매 할인)은 돌려주지 않습니다. 모두 반품하면 쿠폰 설정의 `restoreOnFullReturn`대로 쓴 쿠폰을 되돌립니다. \
 			완료 전에 `GET /api/v1/admin/claims/{claimId}/refund-preview?buyerPaysShipping=`로 금액을 미리 봅니다(저장하지 않음).
 			- 완료 요청의 `buyerPaysShipping`(기본 true, 단순 변심)이면 반품 배송비를 결제 수단 환불에서, 모자라면 적립금 환불에서 뺍니다. \
 			false(상품 불량·오배송)면 빼지 않고, 남은 상품을 모두 반품할 때 처음 배송비도 돌려줍니다. `restock`(기본 true)이면 재고를 되돌립니다.
@@ -406,11 +425,14 @@ final class OpenApiGuide {
 			- 공지는 `publishedAt`으로 예약 게시하고, 목록은 `status`(`PUBLISHED`, `SCHEDULED`, `HIDDEN`)로 나눠 봅니다.
 
 			#### 배송
-			- 배송비는 모든 상품에 같은 쇼핑몰 공통 정책 하나입니다: `GET`·`PUT /api/v1/admin/shipping-policy`\
+			- 기본 배송비는 쇼핑몰 공통 정책입니다: `GET`·`PUT /api/v1/admin/shipping-policy`\
 			(`shippingFee` 기본 배송비, `freeShippingThreshold` 무료배송 기준 금액, 비우면 무료배송 없음). \
-			무료배송 기준은 주문 한 건의 상품 금액 합계(쿠폰·적립금을 빼기 전)이고 배송비는 고객이 냅니다.
-			- 상품마다 입력하는 배송 정보는 배송 예정 안내(`shippingEstimate`)와 원산지(`countryOfOrigin`)뿐입니다. \
-			상품별 배송비와 배송 방식은 없습니다. 배송 방법은 `GET /api/v1/checkout/options`의 `shippingMethods`(지금은 일반 배송 하나)입니다.
+			무료배송 기준은 주문 한 건의 상품 금액 합계(할인·적립금을 빼기 전)이고 배송비는 고객이 냅니다.
+			- 상품별 배송비(#283)는 상품 등록·수정의 `shippingFeeType`입니다: `DEFAULT`(기본 정책, 이런 상품끼리 금액을 합쳐 무료배송을 봄), \
+			`FREE`(무료), `FIXED`(`shippingFee`), `CONDITIONAL_FREE`(그 상품 금액이 `freeShippingThreshold` 이상이면 무료, 아니면 \
+			`shippingFee`). `FIXED`·`CONDITIONAL_FREE`는 같은 상품의 옵션을 묶어 상품마다 한 번 받습니다.
+			- 상품마다 입력하는 배송 정보는 배송비(위), 배송 예정 안내(`shippingEstimate`), 원산지(`countryOfOrigin`)입니다. \
+			상품별 배송 방식은 없습니다. 배송 방법은 `GET /api/v1/checkout/options`의 `shippingMethods`(지금은 일반 배송 하나)입니다.
 			- 배송·교환·반품 안내 본문은 상품마다가 아니라 쇼핑몰 공통 문서 하나입니다: \
 			`PUT /api/v1/admin/legal-documents/shipping`(고객은 `GET /api/v1/legal-documents/shipping`).
 			- 제주·도서산간 추가 배송비(#254): `remoteAreaFeeEnabled`를 켜면 제주(우편번호 63000~63644)는 `jejuExtraFee`, \
@@ -418,23 +440,30 @@ final class OpenApiGuide {
 			배송비에 더합니다. 무료배송이어도 받습니다. 반품·교환 배송비는 `returnShippingFee`·`exchangeShippingFee`, 여러 상품 반품의 \
 			배송비를 한 번만 받으려면 `combineReturnShipping`입니다. 이 값들은 `PUT`에서 빼거나 null이면 그대로 둡니다.
 
-			#### 쿠폰·적립금 (#256)
-			- 쿠폰은 모든 상품·모든 회원 대상이고 주문 한 건에 한 장만 씁니다. `target`·`productScope`·`allowStacking`은 없으니 \
-			화면에서 "전체"로 고정합니다. 코드(`code`)는 모든 쿠폰에 필요하고 겹칠 수 없습니다(대문자로 저장).
-			- 받는 방법 `issueMethod`: `AUTOMATIC`(회원이 내 쿠폰을 열면 자동 발급), `DOWNLOAD`(받기 버튼), `CODE`(코드 입력). \
+			#### 할인·쿠폰·적립금 (#256, #283)
+			- 쿠폰 종류 `couponType`: `ORDER`(주문 쿠폰, 주문에 한 장), `PRODUCT`(상품 쿠폰, 주문 상품 하나에 한 장). 적용 대상 \
+			`targetType`: `ALL`, `PRODUCTS`(`productIds`), `CATEGORIES`(`categoryIds`, 하위 카테고리 포함). 회원 유형 `memberTarget`: \
+			`ALL`, `BUSINESS`(승인한 사업자 회원), `PERSONAL`(그 밖의 회원). 보내지 않으면 주문 쿠폰·모든 상품·모든 회원입니다. \
+			코드(`code`)는 모든 쿠폰에 필요하고 겹칠 수 없습니다(대문자로 저장).
+			- 받는 방법 `issueMethod`: `AUTOMATIC`(회원이 내 쿠폰을 열면 자동 발급), `DOWNLOAD`(받기 버튼), `CODE`(코드 입력), \
+			`ADMIN`(관리자가 고른 회원에게만 `POST /api/v1/admin/coupons/{couponId}/issues`로 발급, 응답의 `skipped`에 건너뛴 회원과 까닭). \
 			유효기간 `validityMode`: `PERIOD`(종료일까지), `ISSUE_DAYS`(받은 날부터 `validityDays`일).
 			- 상태 `status`(`ACTIVE`·`SCHEDULED`·`PAUSED`·`ENDED`)는 서버가 기간과 `paused`로 계산합니다. 중지·재개는 수정 요청의 \
 			`paused`입니다. 중지하면 이미 받은 쿠폰도 쓸 수 없습니다. 한 장이라도 발급한 쿠폰은 지울 수 없어(`COUPON_IN_USE`) 중지합니다.
+			- 할인 설정 `PUT /api/v1/admin/discount-policy`: 사업자 회원 할인(`business`: 할인율 %, 모든 상품 또는 고른 카테고리, 쿠폰과 \
+			함께 할인할지)과 첫 구매 할인(`firstPurchase`: 정률·정액, 최대 할인, 최소 상품 금액, 쿠폰과 함께 할인할지). 첫 구매는 결제한 \
+			주문(결제 대기·만료·취소 제외)이 없는 회원입니다. 자동 할인은 결제 금액을 100원 아래로 깎지 않습니다.
+			- 쿠폰 설정 `PUT /api/v1/admin/coupon-policy`: 상품 쿠폰과 주문 쿠폰 함께 쓰기, 쿠폰과 적립금 함께 쓰기, 결제한 주문을 취소할 때 \
+			쿠폰 돌려주기, 모두 반품할 때 쿠폰 돌려주기. 결제 전에 만료·취소된 주문의 쿠폰은 늘 돌려줍니다.
 			- 적립금 지급은 양수, 차감은 음수 `amount`와 `reason`(관리자에게만 보임)을 보냅니다. 회원에게 보일 문구는 `description`이고 \
 			비우면 "관리자 지급"·"관리자 차감"입니다. 잔액보다 많이 빼면 409(`POINTS_INSUFFICIENT`)입니다.
 
 			#### 서버에 없는 기능 (real 모드에서는 메뉴를 숨깁니다)
 			서버가 발주처에 직접 하는 발주서 전송(메일·팩스)과 자동 발주(보낸 사실은 발주 관리의 발주 전송 표시로 기록), \
 			일부 상품 취소, 회수 택배 자동 접수(송장은 직접 입력), \
-			부분 반품으로 무료배송 기준 아래가 된 주문의 처음 배송비 다시 받기, 사업자·첫 구매 할인 같은 쇼핑몰 공통 할인 설정, \
-			상품·카테고리·회원 유형 지정 쿠폰과 쿠폰 함께 쓰기, 구매 적립·적립금 자동 소멸, \
+			부분 반품으로 무료배송 기준 아래가 된 주문의 처음 배송비 다시 받기, 구매 적립·적립금 자동 소멸, \
 			옵션 그룹, 상품별 구매 안내, \
-			상품별 배송비·배송 방식·배송 안내. \
+			상품별 배송 방식·배송 안내. \
 			저장되지 않는 화면을 남기지 않습니다.
 			""";
 
