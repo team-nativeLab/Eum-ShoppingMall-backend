@@ -65,6 +65,8 @@ final class OpenApiGuide {
 			비밀번호 변경 `PATCH /api/v1/me/password`, \
 			마케팅 수신 동의 `PUT /api/v1/me/marketing-consent`, 연결한 카카오·구글 `GET /api/v1/me/social-accounts`, \
 			연결하기 `POST /api/v1/me/social-accounts/{provider}`, 연결 끊기 `DELETE /api/v1/me/social-accounts/{provider}`
+			- **사업자 회원:** 신청 상태는 `GET /api/v1/me`의 `business`, 신청·수정 `PUT /api/v1/me/business`, \
+			신청 취소·해지 `DELETE /api/v1/me/business`. 관리자가 승인하면 사업자 회원 할인을 받습니다.
 			- **쿠폰·적립금:** 내 쿠폰 `GET /api/v1/me/coupons`, 받을 수 있는 쿠폰 `GET /api/v1/me/coupons/offers`, \
 			받기 `POST /api/v1/me/coupons/{couponId}/download`, 코드 등록 `POST /api/v1/me/coupons/redeem`, \
 			내 적립금(잔액·내역) `GET /api/v1/me/points`
@@ -253,6 +255,7 @@ final class OpenApiGuide {
 			완료(취소·반품 환불·교환) `POST /api/v1/admin/claims/{claimId}/complete`
 			- **회원:** 목록 `GET /api/v1/admin/users`, 상세 `GET /api/v1/admin/users/{userId}`, \
 			정지·해제 `PATCH /api/v1/admin/users/{userId}/status`, 역할 변경 `PATCH /api/v1/admin/users/{userId}/role`, \
+			사업자 회원 승인·반려 `PATCH /api/v1/admin/users/{userId}/business`(확인할 신청은 목록의 `businessStatus=PENDING`), \
 			관리자 OTP 초기화 `DELETE /api/v1/admin/users/{userId}/mfa`(SUPER_ADMIN만 다른 ADMIN을 초기화, 자기 자신·USER·SUPER_ADMIN 대상 금지; Refresh·Access 세션 무효화; ADMIN_MFA_REQUIRED=true이면 다음 로그인에서 재등록)
 			- **1:1 문의:** 목록 `GET /api/v1/admin/inquiries`, 상세 `GET /api/v1/admin/inquiries/{inquiryId}`, \
 			답변·메모 `PATCH /api/v1/admin/inquiries/{inquiryId}`
@@ -397,6 +400,9 @@ final class OpenApiGuide {
 			- 회원 목록은 `status`(`ACTIVE`, `SUSPENDED`, `WITHDRAWN`)로 나눠 봅니다. 탈퇴 회원은 이메일·이름이 익명화되어 있고, \
 			상세에서 탈퇴 사유를 봅니다. 정지·해제는 `PATCH /api/v1/admin/users/{userId}/status`(정지 사유 필수), \
 			역할 변경은 최고 관리자만 합니다.
+			- 사업자 회원(#283): 회원이 사업자등록번호·상호·대표자 이름으로 신청하면 `businessStatus`가 `PENDING`입니다. \
+			사업자등록증을 확인해 `PATCH /api/v1/admin/users/{userId}/business`로 `APPROVED`(승인) 또는 `REJECTED`(반려, 사유 필수)를 \
+			보냅니다. 승인한 회원에게만 할인 설정의 사업자 회원 할인을 적용합니다. 사업자등록번호는 회원 상세의 `business`에만 있습니다.
 			- 공지는 `publishedAt`으로 예약 게시하고, 목록은 `status`(`PUBLISHED`, `SCHEDULED`, `HIDDEN`)로 나눠 봅니다.
 
 			#### 배송

@@ -1,16 +1,22 @@
 package com.example.shopping.domain.member.service;
 
+import java.time.LocalDateTime;
+
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import com.example.shopping.domain.consent.dto.response.MarketingConsentResponse;
 import com.example.shopping.domain.consent.service.ConsentService;
+import com.example.shopping.domain.member.dto.request.BusinessProfileRequest;
 import com.example.shopping.domain.member.dto.response.AdminMeResponse;
+import com.example.shopping.domain.member.dto.response.BusinessProfileResponse;
 import com.example.shopping.domain.member.dto.response.MeResponse;
 import com.example.shopping.domain.member.dto.request.PasswordChangeRequest;
 import com.example.shopping.domain.member.dto.request.ProfileUpdateRequest;
 import com.example.shopping.domain.member.dto.response.WithdrawalCheckResponse;
+import com.example.shopping.domain.member.entity.BusinessRegistrationNumber;
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberStatus;
 import com.example.shopping.domain.member.repository.MemberAddressRepository;
@@ -119,6 +125,38 @@ public class MemberService {
 	}
 
 	/** 토큰이 유효해도 그사이 탈퇴·정지된 계정이면 거절한다. */
+	/**
+	 * 사업자 회원 신청·수정(#283). 적립금처럼 다른 요청이 바꾸는 칸을 덮어쓰지 않도록 회원 행을 잠그고 바꾼다.
+	 * 사업자등록번호는 로그에 남기지 않는다.
+	 */
+	@Transactional
+	public BusinessProfileResponse requestBusiness(Long memberId, BusinessProfileRequest request) {
+		String number = BusinessRegistrationNumber.normalize(request.businessRegistrationNumber());
+		if (!BusinessRegistrationNumber.isValid(number)) {
+			throw new BusinessException(ErrorCode.BUSINESS_REGISTRATION_NUMBER_INVALID);
+		}
+		Member member = findActiveForUpdate(memberId);
+		member.requestBusiness(number, request.companyName().trim(), request.representative().trim(),
+				LocalDateTime.now());
+		return BusinessProfileResponse.from(member);
+	}
+
+	/** 사업자 회원 신청 취소·해지(#283). 사업자 회원 할인도 멈춘다. */
+	@Transactional
+	public void cancelBusiness(Long memberId) {
+		Member member = findActiveForUpdate(memberId);
+		if (member.getBusinessStatus() == null) {
+			throw new BusinessException(ErrorCode.BUSINESS_PROFILE_NOT_FOUND);
+		}
+		member.clearBusiness();
+	}
+
+	private Member findActiveForUpdate(Long memberId) {
+		return memberRepository.findByIdForUpdate(memberId)
+				.filter(member -> member.getStatus() == MemberStatus.ACTIVE)
+				.orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+	}
+
 	private Member findActive(Long memberId) {
 		return memberRepository.findById(memberId)
 				.filter(member -> member.getStatus() == MemberStatus.ACTIVE)

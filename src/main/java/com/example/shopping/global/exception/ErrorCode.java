@@ -52,6 +52,8 @@ public enum ErrorCode {
 	ADMIN_MFA_RESET_TARGET_INVALID(HttpStatus.CONFLICT, "OTP 초기화 대상은 일반 관리자여야 합니다."),
 	SELF_ROLE_CHANGE_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "자기 권한은 바꿀 수 없습니다. 다른 최고 관리자에게 요청해 주세요."),
 	MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."),
+	BUSINESS_PROFILE_NOT_FOUND(HttpStatus.NOT_FOUND, "사업자 회원 신청 내역이 없습니다."),
+	BUSINESS_REGISTRATION_NUMBER_INVALID(HttpStatus.BAD_REQUEST, "사업자등록번호를 다시 확인해 주세요."),
 	ADDRESS_NOT_FOUND(HttpStatus.NOT_FOUND, "배송지를 찾을 수 없습니다."),
 	ADDRESS_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "배송지는 10개까지 저장할 수 있습니다. 쓰지 않는 배송지를 지워 주세요."),
 	CURRENT_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
