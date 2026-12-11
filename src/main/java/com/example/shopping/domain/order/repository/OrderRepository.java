@@ -8,12 +8,15 @@ import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.example.shopping.domain.order.entity.Order;
 import com.example.shopping.domain.order.entity.OrderStatus;
+
+import jakarta.persistence.LockModeType;
 
 /**
  * 상태를 바꾸는 쿼리는 모두 "현재 상태가 기대한 값일 때만" 바꾸고 바뀐 행 수를 돌려준다.
@@ -236,6 +239,18 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 	List<Long> findPendingIdsByMemberId(@Param("memberId") Long memberId);
 
 	long countByMemberIdAndStatusIn(Long memberId, Collection<OrderStatus> statuses);
+
+	/** 회원에게 statuses가 아닌 주문이 있는지(#283 첫 구매 할인) */
+	boolean existsByMemberIdAndStatusNotIn(Long memberId, Collection<OrderStatus> statuses);
+
+	/**
+	 * 회원의 주문 중 statuses가 아닌 것을 잠그고 읽는다(#283 첫 구매 할인의 마지막 확인). 잠그고 읽으면 그사이 다른 요청이 만든 주문도 보인다.
+	 * 회원 행을 먼저 잠근 뒤 부른다.
+	 */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select o from Order o where o.memberId = :memberId and o.status not in :statuses")
+	List<Order> lockOrdersOfMemberNotIn(@Param("memberId") Long memberId,
+			@Param("statuses") Collection<OrderStatus> statuses);
 
 	/** 결제·배송·취소가 끝나지 않은 주문 수. 0이 아니면 탈퇴할 수 없다. */
 	default long countOrdersBlockingWithdrawal(Long memberId) {
