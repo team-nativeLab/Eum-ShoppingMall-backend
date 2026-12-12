@@ -51,7 +51,7 @@ final class OpenApiGuide {
 			- **주문 내역·상세·취소:** 목록 `GET /api/v1/orders`, 주문 완료·상세(가상계좌 입금 정보 포함) `GET /api/v1/orders/{orderNo}`, \
 			취소 `POST /api/v1/orders/{orderNo}/cancel`, 환불 계좌 은행 `GET /api/v1/refund-banks`, \
 			환불 계좌 확인 `POST /api/v1/orders/{orderNo}/refund-account/verify`
-			- **취소·반품·교환 신청:** 사진 올리기(선택) `POST /api/v1/me/uploads` → 신청 `POST /api/v1/orders/{orderNo}/claims`, \
+			- **취소·반품·교환 신청:** 사진 올리기(선택) `POST /api/v1/me/uploads?purpose=CLAIM` → 신청 `POST /api/v1/orders/{orderNo}/claims`, \
 			내 신청 내역(주문별은 `orderNo`) `GET /api/v1/me/claims`, 철회 `POST /api/v1/me/claims/{claimId}/withdraw`, \
 			직접 발송 송장 `PUT /api/v1/me/claims/{claimId}/return-invoice`
 			- **회원가입:** 이메일 인증번호 보내기 `POST /api/v1/auth/email-verifications` → \
@@ -164,10 +164,12 @@ final class OpenApiGuide {
 			- 교환은 품목마다 `exchangeSkuId`로 받을 옵션을 고를 수 있습니다(상품 상세 `skus` 중 가격이 같은 판매 중 옵션, 없으면 같은 옵션). \
 			맞지 않으면 400(`CLAIM_EXCHANGE_OPTION_INVALID`), 그 옵션의 재고가 모자라면 409(`CLAIM_EXCHANGE_OUT_OF_STOCK`)입니다.
 			- `refundAccountRequired`가 true인 주문의 반품과 결제 뒤 취소는 `refundAccount`를 함께 보냅니다(형식은 위 취소와 같음).
-			- 사진은 먼저 고객 업로드 `POST /api/v1/me/uploads`(로그인 필요, JPEG·PNG·GIF·WEBP, 5MB 이하)로 한 장씩 올리고, \
+			- 사진은 먼저 고객 업로드 `POST /api/v1/me/uploads?purpose=CLAIM`(로그인 필요, JPEG·PNG·GIF·WEBP, 5MB 이하)으로 한 장씩 올리고, \
 			받은 `fileKey`를 `attachments[].fileKey`에 `fileName`·`mimeType`·`sizeBytes`와 함께 넣습니다(첨부는 최대 5개). \
-			내가 올렸고 아직 다른 리뷰·신청에 쓰지 않은 `fileKey`만 올린 뒤 23시간(기본값) 안에 붙일 수 있고, 아니면 400 \
-			`UPLOAD_FILE_KEY_INVALID`이니 다시 올립니다. 신청 내역의 `attachments[].url`로 사진을 보여 줍니다. \
+			내가 `purpose=CLAIM`으로 올렸고 아직 쓰지 않은 `fileKey`만 올린 뒤 23시간(기본값) 안에 붙일 수 있고, 아니면 400 \
+			`UPLOAD_FILE_KEY_INVALID`이니 다시 올립니다(리뷰용으로 올린 사진은 붙일 수 없습니다). \
+			증빙 사진은 비공개로 저장되어(#286) 업로드 응답과 신청 내역의 `url`이 `urlExpiresAt`까지(기본 10분)만 쓸 수 있는 임시 주소입니다. \
+			주소를 저장하지 말고, 만료되면 신청 내역을 다시 조회해 새 주소를 받습니다. \
 			`fileKey` 없이 보낸 첨부는 예전처럼 파일 정보만 저장하고 `url`은 null입니다. \
 			관리자 전용 `POST /api/v1/uploads`는 쓰지 않습니다. 클레임 요청에는 CAPTCHA가 필요하지 않고 CAPTCHA challenge API도 없습니다.
 			- 직접 발송이면 보낸 뒤 `PUT /api/v1/me/claims/{claimId}/return-invoice`로 택배사·송장번호를 넣습니다. \
@@ -253,7 +255,9 @@ final class OpenApiGuide {
 			올린 뒤 `POST /api/v1/uploads/complete`. JPEG·PNG·GIF·WEBP만, 5 MiB 이하이며 서버가 실제 이미지 형식·디코딩·크기를 확인합니다. \
 			서버가 UUID 파일명·확장자를 정하고 공개 URL을 반환합니다. 이 API는 관리자 토큰만 받습니다. \
 			상품 이미지는 상품 등록·수정에, 배너 이미지는 배너 칸 API에 파일로 바로 보내고(#285), 이 API는 주소를 받는 곳(브랜드 로고·팝업·홈 화면 등)에 씁니다. \
-			구매자 사진(리뷰·취소·반품·교환 신청)은 고객 API `POST /api/v1/me/uploads`(회원 토큰)로 따로 올립니다.
+			구매자 사진(리뷰·취소·반품·교환 신청)은 고객 API `POST /api/v1/me/uploads`(회원 토큰)로 따로 올립니다. \
+			신청 증빙 사진은 비공개라(#286) 관리자 신청 목록·상세의 `attachments[].url`이 `urlExpiresAt`까지(기본 10분)만 쓸 수 있는 임시 주소입니다. \
+			만료되면 신청을 다시 조회합니다.
 			- **카테고리:** 목록 `GET /api/v1/admin/categories`, 등록 `POST /api/v1/admin/categories`, \
 			수정 `PATCH /api/v1/admin/categories/{categoryId}`, 삭제 `DELETE /api/v1/admin/categories/{categoryId}`. \
 			상품 수는 목록·수정 응답의 `productCount`(바로 속한 상품)·`totalProductCount`(하위 카테고리 포함)이며 삭제한 상품은 세지 않습니다.

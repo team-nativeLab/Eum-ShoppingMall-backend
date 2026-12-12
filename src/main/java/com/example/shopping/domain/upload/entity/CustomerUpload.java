@@ -18,8 +18,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * 고객이 올린 이미지(1-3). 올린 회원만 fileKey로 리뷰·신청에 붙일 수 있고, 한 번 붙이면 다시 쓰지 못한다.
- * 파일은 관리자 업로드와 같은 저장소에 있고 공개 주소(url)로 누구나 읽을 수 있다. 붙이지 않은 파일은 참조 없는 이미지 정리가 지운다.
+ * 고객이 올린 이미지(1-3). 올린 회원만 fileKey로 올릴 때 정한 용도(purpose)에 붙일 수 있고, 한 번 붙이면 다시 쓰지 못한다.
+ * 리뷰 사진은 관리자 업로드와 같은 저장소에 있고 공개 주소(url)로 누구나 읽을 수 있다. 신청 증빙 사진(#286)은 비공개로 저장해
+ * 저장 위치(storageKey)만 남기고 url은 없다. 볼 때마다 몇 분만 유효한 임시 주소를 만든다. 붙이지 않은 파일은 참조 없는 이미지 정리가 지운다.
  */
 @Entity
 @Table(name = "customer_upload")
@@ -38,8 +39,18 @@ public class CustomerUpload extends BaseTimeEntity {
 	@Column(name = "member_id", nullable = false)
 	private Long memberId;
 
-	@Column(nullable = false, length = 500)
+	// 공개 주소(리뷰 사진). 비공개로 저장했으면 null
+	@Column(length = 500)
 	private String url;
+
+	// 비공개로 저장한 파일의 저장 위치(신청 증빙 사진, #286). 공개 주소로 저장했으면 null
+	@Column(name = "storage_key", length = 200)
+	private String storageKey;
+
+	// 올릴 때 정한 용도. 이 용도에만 붙일 수 있다(#286).
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false, length = 10)
+	private CustomerUploadUsage purpose;
 
 	// 실제 내용으로 판별한 형식(image/jpeg 등)
 	@Column(name = "content_type", nullable = false, length = 20)
@@ -56,11 +67,26 @@ public class CustomerUpload extends BaseTimeEntity {
 	@Column(name = "used_at")
 	private LocalDateTime usedAt;
 
-	public static CustomerUpload create(Long memberId, String url, String contentType, long sizeBytes) {
+	/** 공개 주소로 저장한 리뷰 사진 */
+	public static CustomerUpload createPublic(Long memberId, CustomerUploadUsage purpose, String url,
+			String contentType, long sizeBytes) {
+		return create(memberId, purpose, url, null, contentType, sizeBytes);
+	}
+
+	/** 비공개로 저장한 신청 증빙 사진(#286) */
+	public static CustomerUpload createPrivate(Long memberId, CustomerUploadUsage purpose, String storageKey,
+			String contentType, long sizeBytes) {
+		return create(memberId, purpose, null, storageKey, contentType, sizeBytes);
+	}
+
+	private static CustomerUpload create(Long memberId, CustomerUploadUsage purpose, String url, String storageKey,
+			String contentType, long sizeBytes) {
 		CustomerUpload upload = new CustomerUpload();
 		upload.fileKey = UUID.randomUUID().toString();
 		upload.memberId = memberId;
+		upload.purpose = purpose;
 		upload.url = url;
+		upload.storageKey = storageKey;
 		upload.contentType = contentType;
 		upload.sizeBytes = sizeBytes;
 		return upload;

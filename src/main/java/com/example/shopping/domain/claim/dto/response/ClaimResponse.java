@@ -1,7 +1,10 @@
 package com.example.shopping.domain.claim.dto.response;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.function.Function;
 
 import com.example.shopping.domain.claim.entity.ClaimAttachment;
 import com.example.shopping.domain.claim.entity.ClaimReturnAddress;
@@ -10,6 +13,7 @@ import com.example.shopping.domain.claim.entity.ClaimStatus;
 import com.example.shopping.domain.claim.entity.ClaimType;
 import com.example.shopping.domain.claim.entity.OrderClaim;
 import com.example.shopping.domain.claim.entity.OrderClaimItem;
+import com.example.shopping.domain.upload.service.FileStorage.TemporaryUrl;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -29,7 +33,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param returnTrackingNumber   회수 송장번호. 넣기 전이면 null
  * @param exchangeCourier        교환 상품을 보낸 택배사(교환만). 보내기 전이면 null
  * @param exchangeTrackingNumber 교환 상품 송장번호(교환만). 보내기 전이면 null
-	 * @param attachments   호환용 첨부 메타데이터만 반환한다. 파일 바이트와 URL은 저장·반환하지 않는다.
+ * @param attachments   첨부. 고객 이미지 업로드로 붙인 증빙 사진은 신청한 회원·관리자에게만 몇 분짜리 임시 주소(url)로 준다(#286).
  * @param shippingFee   반품이면 환불에서 뺀 반품 배송비, 교환이면 고객이 낼 교환 배송비(원). 완료 전이거나 고객이 내지 않으면 0
  * @param refundAmount  반품으로 결제 수단에 돌려준 금액(원). 완료 전이면 0
  * @param refundPoints  반품으로 적립금에 돌려준 금액(원). 완료 전이면 0
@@ -42,13 +46,16 @@ public record ClaimResponse(Long id, String orderNo, ClaimType type, ClaimStatus
 		String exchangeCourier, String exchangeTrackingNumber, List<AttachmentResponse> attachments, long shippingFee,
 		long refundAmount, long refundPoints, LocalDateTime requestedAt, LocalDateTime completedAt) {
 
-	public static ClaimResponse from(OrderClaim claim) {
+	/**
+	 * @param temporaryUrls 비공개 증빙 사진의 임시 주소를 만드는 함수(FileStorage.temporaryUrl). 신청한 회원·관리자에게 줄 때만 쓴다.
+	 */
+	public static ClaimResponse from(OrderClaim claim, Function<String, TemporaryUrl> temporaryUrls) {
 		boolean completed = claim.getStatus() == ClaimStatus.COMPLETED;
 		return new ClaimResponse(claim.getId(), claim.getOrderNo(), claim.getType(), claim.getStatus(),
 				claim.getReason(), claim.getDescription(), items(claim), claim.getReturnMethod(),
 				ReturnAddressResponse.from(claim.getReturnAddress()), claim.getReturnCourier(),
 				claim.getReturnTrackingNumber(), claim.getExchangeCourier(), claim.getExchangeTrackingNumber(),
-				attachments(claim),
+				attachments(claim, temporaryUrls),
 				completed ? claim.getShippingFee() : 0, completed ? claim.getRefundAmount() : 0,
 				completed ? claim.getRefundPoints() : 0, claim.getCreatedAt(), claim.getCompletedAt());
 	}
@@ -57,8 +64,9 @@ public record ClaimResponse(Long id, String orderNo, ClaimType type, ClaimStatus
 		return claim.getItems().stream().map(ItemResponse::from).toList();
 	}
 
-	static List<AttachmentResponse> attachments(OrderClaim claim) {
-		return claim.getAttachments().stream().map(AttachmentResponse::from).toList();
+	static List<AttachmentResponse> attachments(OrderClaim claim, Function<String, TemporaryUrl> temporaryUrls) {
+		return claim.getAttachments().stream().map(attachment -> AttachmentResponse.from(attachment, temporaryUrls))
+				.toList();
 	}
 
 	/**
@@ -110,18 +118,30 @@ public record ClaimResponse(Long id, String orderNo, ClaimType type, ClaimStatus
 	/**
 	 * 첨부 파일 정보
 	 *
-	 * @param fileName  파일 이름
-	 * @param mimeType  파일 형식
-	 * @param sizeBytes 크기(바이트)
-	 * @param fileKey   고객 이미지 업로드의 fileKey. 파일 정보만 보낸 첨부면 null
-	 * @param url       올린 이미지의 공개 주소. 파일 정보만 보낸 첨부면 null
+	 * @param fileName     파일 이름
+	 * @param mimeType     파일 형식
+	 * @param sizeBytes    크기(바이트)
+	 * @param fileKey      고객 이미지 업로드의 fileKey. 파일 정보만 보낸 첨부면 null
+	 * @param url          사진 주소. 비공개로 저장한 증빙 사진(#286)이면 urlExpiresAt까지만 쓸 수 있는 임시 주소이고 조회할 때마다 새로 만든다.
+	 *                     저장하지 말고 화면에만 쓰며, 만료되면 신청을 다시 조회한다. #286 전에 붙인 사진은 공개 주소다.
+	 *                     파일 정보만 보낸 첨부면 null
+	 * @param urlExpiresAt 임시 주소가 만료되는 시각(5~10분 뒤, 기본 10분). 공개 주소이거나 주소가 없으면 null
 	 */
 	@Schema(name = "ClaimAttachmentResponse")
-	public record AttachmentResponse(String fileName, String mimeType, long sizeBytes, String fileKey, String url) {
+	public record AttachmentResponse(String fileName, String mimeType, long sizeBytes, String fileKey, String url,
+			OffsetDateTime urlExpiresAt) {
 
-		static AttachmentResponse from(ClaimAttachment attachment) {
+		static AttachmentResponse from(ClaimAttachment attachment, Function<String, TemporaryUrl> temporaryUrls) {
+			String url = attachment.getUrl();
+			OffsetDateTime urlExpiresAt = null;
+			if (attachment.getStorageKey() != null) {
+				TemporaryUrl temporary = temporaryUrls.apply(attachment.getStorageKey());
+				url = temporary == null ? null : temporary.url();
+				urlExpiresAt = temporary == null ? null
+						: OffsetDateTime.ofInstant(temporary.expiresAt(), ZoneId.systemDefault());
+			}
 			return new AttachmentResponse(attachment.getFileName(), attachment.getMimeType(),
-					attachment.getSizeBytes(), attachment.getFileKey(), attachment.getUrl());
+					attachment.getSizeBytes(), attachment.getFileKey(), url, urlExpiresAt);
 		}
 	}
 }
