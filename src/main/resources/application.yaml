@@ -192,6 +192,9 @@ upload:
     secret-key: ${UPLOAD_S3_SECRET_KEY:}
     # 직접 업로드 주소(Presigned URL)가 유효한 시간(분, 3~60)
     presigned-url-expiration-minutes: ${UPLOAD_PRESIGNED_URL_EXPIRATION_MINUTES:10}
+  # 반품·교환 증빙 사진처럼 비공개로 저장한 이미지의 임시 주소가 유효한 시간(분, 5~10, #286). 로컬 저장이면 서버가 서명한 주소를,
+  # S3면 S3 Presigned URL(GET)을 준다.
+  private-url-expiration-minutes: ${UPLOAD_PRIVATE_URL_EXPIRATION_MINUTES:10}
   cleanup:
     # 상품·배너가 쓰지 않는 업로드 이미지를 지우는 시각. 올린 지 min-age-hours가 지난 파일만 지운다.
     cron: ${UPLOAD_CLEANUP_CRON:0 30 4 * * *}

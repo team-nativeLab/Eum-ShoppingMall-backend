@@ -32,12 +32,15 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 /**
  * 비공개 버킷에 저장하고 CDN(CloudFront) 주소를 돌려준다.
- * 버킷은 공개하지 않고 CDN으로만 내보내는 구성을 전제로 한다.
+ * 버킷은 공개하지 않고 CDN으로만 내보내는 구성을 전제로 한다. CDN은 products/만 읽을 수 있다.
+ * 비공개 파일(반품·교환 증빙 사진, #286)은 private/에 두고 CDN 주소 없이 몇 분만 유효한 S3 Presigned URL(GET)로만 내려준다.
  */
 @Slf4j
 @Component
@@ -48,10 +51,15 @@ public class S3FileStorage implements FileStorage, PresignedUploadStorage {
 	// 파일 이름이 매번 새로 만든 UUID라 같은 주소의 내용은 바뀌지 않는다. 브라우저·CDN이 1년 동안 그대로 쓰게 한다.
 	private static final String CACHE_CONTROL = "public, max-age=31536000, immutable";
 	private static final String PREFIX = "products/";
+	private static final String PRIVATE_PREFIX = "private/";
+	// 비공개 파일은 주소가 몇 분만 유효하므로 브라우저·중간 서버에 남기지 않는다.
+	private static final String PRIVATE_CACHE_CONTROL = "private, no-store";
 
 	// 이 서버가 만든 키만 확인·삭제한다. legacy/는 로컬 저장소에서 옮겨 온 파일이다 (scripts/migrate-local-uploads-to-s3.sh).
 	private static final Pattern OWN_KEY = Pattern.compile(
 			"^products/(\\d{4}/\\d{2}|legacy)/[0-9a-f-]{36}\\.(jpg|png|gif|webp)$");
+	private static final Pattern PRIVATE_KEY = Pattern.compile(
+			"^private/\\d{4}/\\d{2}/[0-9a-f-]{36}\\.(jpg|png|gif|webp)$");
 
 	private static final Map<String, String> CONTENT_TYPES = Map.of(
 			"jpg", "image/jpeg",
@@ -65,10 +73,12 @@ public class S3FileStorage implements FileStorage, PresignedUploadStorage {
 	private final String cdnBaseUrl;
 	private final String cdnBasePath;
 	private final Duration presignedUrlExpiration;
+	private final Duration privateUrlExpiration;
 
 	public S3FileStorage(S3Client s3Client, S3Presigner s3Presigner, @Value("${upload.s3.bucket}") String bucket,
 			@Value("${upload.s3.cdn-base-url}") String cdnBaseUrl,
-			@Value("${upload.s3.presigned-url-expiration-minutes:10}") long presignedUrlExpirationMinutes) {
+			@Value("${upload.s3.presigned-url-expiration-minutes:10}") long presignedUrlExpirationMinutes,
+			@Value("${upload.private-url-expiration-minutes:10}") long privateUrlExpirationMinutes) {
 		Assert.hasText(bucket, "UPLOAD_S3_BUCKET is required when UPLOAD_STORAGE=s3");
 		URI cdnUri = URI.create(cdnBaseUrl);
 		Assert.isTrue("https".equalsIgnoreCase(cdnUri.getScheme()) && cdnUri.getHost() != null,
@@ -82,23 +92,53 @@ public class S3FileStorage implements FileStorage, PresignedUploadStorage {
 		this.cdnBaseUrl = cdnBaseUrl.replaceAll("/+$", "");
 		this.cdnBasePath = URI.create(this.cdnBaseUrl).getPath();
 		this.presignedUrlExpiration = Duration.ofMinutes(presignedUrlExpirationMinutes);
+		this.privateUrlExpiration = FileStorage.privateUrlExpiration(privateUrlExpirationMinutes);
 	}
 
 	@Override
 	public String store(byte[] content, String extension) {
-		String key = newKey(extension);
+		String key = newKey(PREFIX, extension);
+		put(key, content, extension, CACHE_CONTROL);
+		return publicUrl(key);
+	}
+
+	@Override
+	public String storePrivate(byte[] content, String extension) {
+		String key = newKey(PRIVATE_PREFIX, extension);
+		put(key, content, extension, PRIVATE_CACHE_CONTROL);
+		return key;
+	}
+
+	/** S3를 호출하지 않고 서버 안에서 서명만 한다. 주소를 만들지 못하면(주로 자격 증명 문제) 기록을 남기고 null이다. */
+	@Override
+	public TemporaryUrl temporaryUrl(String privateKey) {
+		if (privateKey == null || !PRIVATE_KEY.matcher(privateKey).matches()) {
+			return null;
+		}
+		try {
+			PresignedGetObjectRequest presigned = s3Presigner.presignGetObject(GetObjectPresignRequest.builder()
+					.signatureDuration(privateUrlExpiration)
+					.getObjectRequest(GetObjectRequest.builder().bucket(bucket).key(privateKey).build())
+					.build());
+			return new TemporaryUrl(presigned.url().toString(), presigned.expiration());
+		} catch (SdkException e) {
+			log.error("비공개 파일의 임시 주소를 만들지 못했습니다: key={}", privateKey, e);
+			return null;
+		}
+	}
+
+	private void put(String key, byte[] content, String extension, String cacheControl) {
 		try {
 			s3Client.putObject(PutObjectRequest.builder()
 					.bucket(bucket)
 					.key(key)
 					.contentType(CONTENT_TYPES.get(extension))
-					.cacheControl(CACHE_CONTROL)
+					.cacheControl(cacheControl)
 					.build(), RequestBody.fromBytes(content));
 		} catch (SdkException e) {
 			log.error("S3에 이미지를 저장하지 못했습니다: bucket={}, key={}", bucket, key, e);
 			throw new BusinessException(ErrorCode.UPLOAD_FAILED);
 		}
-		return publicUrl(key);
 	}
 
 	/**
@@ -107,7 +147,7 @@ public class S3FileStorage implements FileStorage, PresignedUploadStorage {
 	 */
 	@Override
 	public PresignedUpload presign(String extension, String contentType, long contentLength) {
-		String key = newKey(extension);
+		String key = newKey(PREFIX, extension);
 		PutObjectRequest put = PutObjectRequest.builder()
 				.bucket(bucket)
 				.key(key)
@@ -190,17 +230,22 @@ public class S3FileStorage implements FileStorage, PresignedUploadStorage {
 
 	@Override
 	public void forEachKeyStoredBefore(Instant cutoff, Consumer<List<String>> batch) {
-		ListObjectsV2Request request = ListObjectsV2Request.builder().bucket(bucket).prefix(PREFIX).build();
+		forEachKeyStoredBefore(PREFIX, OWN_KEY, cutoff, batch);
+		forEachKeyStoredBefore(PRIVATE_PREFIX, PRIVATE_KEY, cutoff, batch);
+	}
+
+	private void forEachKeyStoredBefore(String prefix, Pattern ownKey, Instant cutoff, Consumer<List<String>> batch) {
+		ListObjectsV2Request request = ListObjectsV2Request.builder().bucket(bucket).prefix(prefix).build();
 		s3Client.listObjectsV2Paginator(request).forEach(page -> batch.accept(page.contents().stream()
 				.filter(object -> object.lastModified().isBefore(cutoff))
 				.map(S3Object::key)
-				.filter(key -> OWN_KEY.matcher(key).matches())
+				.filter(key -> ownKey.matcher(key).matches())
 				.toList()));
 	}
 
 	@Override
 	public void delete(String key) {
-		if (!OWN_KEY.matcher(key).matches()) {
+		if (!OWN_KEY.matcher(key).matches() && !PRIVATE_KEY.matcher(key).matches()) {
 			return;
 		}
 		try {
@@ -211,7 +256,7 @@ public class S3FileStorage implements FileStorage, PresignedUploadStorage {
 	}
 
 	/** 저장 위치는 서버가 정한다. 클라이언트가 보낸 파일 이름은 쓰지 않는다. (예: products/2026/10/{UUID}.png) */
-	private String newKey(String extension) {
-		return PREFIX + MONTH.format(LocalDate.now()) + "/" + UUID.randomUUID() + "." + extension;
+	private static String newKey(String prefix, String extension) {
+		return prefix + MONTH.format(LocalDate.now()) + "/" + UUID.randomUUID() + "." + extension;
 	}
 }

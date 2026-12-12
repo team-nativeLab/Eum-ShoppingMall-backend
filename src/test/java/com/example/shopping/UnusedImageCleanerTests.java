@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -27,6 +28,7 @@ import com.example.shopping.domain.upload.service.UnusedImageCleaner;
 import com.example.shopping.global.monitoring.OperatorAlerts;
 import com.example.shopping.global.scheduling.ScheduledJobRunner;
 import com.example.shopping.global.scheduling.SchedulerLockService;
+import com.example.shopping.global.security.SecretHashes;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
@@ -48,12 +50,17 @@ class UnusedImageCleanerTests {
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
 
+	@Autowired
+	private SecretHashes secretHashes;
+
 	@TempDir
 	private Path uploadDir;
 
-	private UnusedImageCleaner cleaner(int maxDeletesPerRun) throws IOException {
-		FileStorage storage = new LocalFileStorage(uploadDir.toString());
-		return new UnusedImageCleaner(storage, imageReferences,
+	private UnusedImageCleaner cleaner(int maxDeletesPerRun, ImageReferences... extraReferences) throws IOException {
+		FileStorage storage = new LocalFileStorage(uploadDir.toString(), secretHashes, 10);
+		List<ImageReferences> references = new ArrayList<>(imageReferences);
+		references.addAll(List.of(extraReferences));
+		return new UnusedImageCleaner(storage, references,
 				new ScheduledJobRunner(schedulerLockService, new SimpleMeterRegistry(),
 						org.mockito.Mockito.mock(OperatorAlerts.class)),
 				24, maxDeletesPerRun);
@@ -90,6 +97,32 @@ class UnusedImageCleanerTests {
 	}
 
 	@Test
+	void 신청에_붙인_비공개_증빙_사진은_남기고_붙이지_않은_오래된_비공개_사진만_지운다() throws Exception {
+		String attached = privateFile(LONG_AGO);
+		String orphan = privateFile(LONG_AGO);
+		String justUploaded = privateFile(Instant.now());
+		// 신청 첨부(ClaimAttachmentImageReferences)가 알려 주는 저장 위치. 조회 쿼리는 ClaimApiTests에서 확인한다.
+		ImageReferences claimAttachments = new ImageReferences() {
+			@Override
+			public List<String> findAllImageUrls() {
+				return List.of();
+			}
+
+			@Override
+			public List<String> findAllPrivateKeys() {
+				return List.of(attached);
+			}
+		};
+
+		int deleted = cleaner(1000, claimAttachments).purge(Instant.now().minus(Duration.ofHours(24)));
+
+		assertThat(deleted).isEqualTo(1);
+		assertThat(uploadDir.resolve(orphan)).doesNotExist();
+		assertThat(uploadDir.resolve(attached)).exists();
+		assertThat(uploadDir.resolve(justUploaded)).exists();
+	}
+
+	@Test
 	void 한_번에_지우는_수를_넘기면_나머지는_다음_실행에서_지운다() throws Exception {
 		String first = file(LONG_AGO);
 		String second = file(LONG_AGO);
@@ -108,6 +141,16 @@ class UnusedImageCleanerTests {
 		Files.write(path, new byte[] { (byte) 0x89, 'P', 'N', 'G' });
 		Files.setLastModifiedTime(path, FileTime.from(modifiedAt));
 		return name;
+	}
+
+	/** 비공개 폴더의 파일. 돌려주는 값은 저장 위치(private/…) */
+	private String privateFile(Instant modifiedAt) throws IOException {
+		String key = "private/" + UUID.randomUUID() + ".png";
+		Path path = uploadDir.resolve(key);
+		Files.createDirectories(path.getParent());
+		Files.write(path, new byte[] { (byte) 0x89, 'P', 'N', 'G' });
+		Files.setLastModifiedTime(path, FileTime.from(modifiedAt));
+		return key;
 	}
 
 	private void insertProduct(String imageUrl, String status) {
