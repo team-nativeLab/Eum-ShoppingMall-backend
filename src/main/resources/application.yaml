@@ -47,7 +47,8 @@ spring:
   servlet:
     multipart:
       max-file-size: 5MB
-      max-request-size: 6MB
+      # 상품 등록·수정은 이미지 10장(장당 5MB)과 상품 정보를 한 요청에 담는다(#285). 앞단 nginx의 client_max_body_size도 이만큼 열어야 한다.
+      max-request-size: 55MB
   mvc:
     # 검증에 실패한 입력값(비밀번호 등)이 예외 메시지에 실려 로그로 남지 않게 한다. (개발 도구가 켜져 있어도 끈다.)
     log-resolved-exception: false

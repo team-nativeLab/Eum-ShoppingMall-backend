@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
@@ -79,6 +80,41 @@ class RequestSizeLimitFilterTests {
 		filter.doFilter(request, new MockHttpServletResponse(), chain);
 
 		assertThat(chain.getRequest()).isNotNull();
+	}
+
+	@Test
+	void 한_장_업로드는_6MB를_넘는_multipart를_413으로_거절하고_상품_등록_수정만_더_큰_요청을_받는다() throws Exception {
+		long sevenMegabytes = 7L * 1024 * 1024;
+		MockFilterChain upload = new MockFilterChain();
+		MockHttpServletResponse uploadResponse = new MockHttpServletResponse();
+		filter.doFilter(multipartRequest("POST", "/api/v1/me/uploads", sevenMegabytes), uploadResponse, upload);
+		assertThat(uploadResponse.getStatus()).isEqualTo(413);
+		assertThat(upload.getRequest()).isNull();
+
+		// 상품 등록·수정은 이미지 여러 장을 받으므로 spring.servlet.multipart 설정까지 통과시킨다(#285).
+		for (MockHttpServletRequest request : List.of(
+				multipartRequest("POST", "/api/v1/admin/products", sevenMegabytes),
+				multipartRequest("PATCH", "/api/v1/admin/products/12", sevenMegabytes))) {
+			MockFilterChain chain = new MockFilterChain();
+			filter.doFilter(request, new MockHttpServletResponse(), chain);
+			assertThat(chain.getRequest()).isNotNull();
+		}
+		MockFilterChain sku = new MockFilterChain();
+		filter.doFilter(multipartRequest("POST", "/api/v1/admin/products/12/skus", sevenMegabytes),
+				new MockHttpServletResponse(), sku);
+		assertThat(sku.getRequest()).isNull();
+	}
+
+	/** 본문 없이 Content-Length만 밝힌 multipart 요청 */
+	private static MockHttpServletRequest multipartRequest(String method, String uri, long contentLength) {
+		MockHttpServletRequest request = new MockHttpServletRequest(method, uri) {
+			@Override
+			public long getContentLengthLong() {
+				return contentLength;
+			}
+		};
+		request.setContentType("multipart/form-data; boundary=x");
+		return request;
 	}
 
 	private MockHttpServletRequest jsonRequest(String body) {
