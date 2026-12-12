@@ -1,17 +1,22 @@
 package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,13 +72,61 @@ class CustomerUploadApiTests {
 		upload(buyerId, new MockMultipartFile("file", "photo.png", "image/png", PNG))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.fileKey").isString())
-				.andExpect(jsonPath("$.data.url").value(org.hamcrest.Matchers.startsWith("/files/")));
+				.andExpect(jsonPath("$.data.purpose").value("REVIEW"))
+				.andExpect(jsonPath("$.data.url").value(org.hamcrest.Matchers.startsWith("/files/")))
+				.andExpect(jsonPath("$.data.urlExpiresAt").doesNotExist());
 		// 파일명·형식을 바꿔도 내용으로 판별한다.
 		upload(buyerId, new MockMultipartFile("file", "photo.txt", "text/plain", JPEG)).andExpect(status().isOk());
 		assertThat(jdbcTemplate.queryForObject("select count(*) from customer_upload where member_id = ?", Long.class,
 				buyerId)).isEqualTo(2);
 		assertThat(jdbcTemplate.queryForList("select content_type from customer_upload where member_id = ? order by id",
 				String.class, buyerId)).containsExactly("image/png", "image/jpeg");
+	}
+
+	@Test
+	void 신청_증빙_사진은_비공개로_저장하고_서명한_임시_주소로만_내려받는다() throws Exception {
+		String body = mockMvc.perform(multipart("/api/v1/me/uploads")
+						.file(new MockMultipartFile("file", "damage.png", "image/png", PNG))
+						.param("purpose", "CLAIM").with(member(buyerId)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.purpose").value("CLAIM"))
+				.andExpect(jsonPath("$.data.url").value(matchesPattern(
+						"/files/private/[0-9a-f-]{36}\\.png\\?expires=\\d+&signature=[0-9a-f]{64}")))
+				.andExpect(jsonPath("$.data.urlExpiresAt").isString())
+				.andReturn().getResponse().getContentAsString();
+		String fileKey = JsonPath.read(body, "$.data.fileKey");
+		String url = JsonPath.read(body, "$.data.url");
+		Map<String, Object> saved = jdbcTemplate.queryForMap(
+				"select url, storage_key, purpose from customer_upload where file_key = ?", fileKey);
+		assertThat(saved.get("url")).isNull();
+		assertThat(saved.get("storage_key")).isEqualTo(url.substring("/files/".length(), url.indexOf('?')));
+		assertThat(saved.get("purpose")).isEqualTo("CLAIM");
+
+		// 임시 주소로는 로그인 없이 받을 수 있고, 브라우저·중간 서버에 남기지 않는다.
+		mockMvc.perform(get(url).with(anonymous()))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Cache-Control", containsString("no-store")))
+				.andExpect(content().bytes(PNG));
+		// 서명이 없거나 바뀐 주소, 공개 파일 경로로는 받을 수 없다.
+		String path = url.substring(0, url.indexOf('?'));
+		mockMvc.perform(get(path).with(anonymous())).andExpect(status().isNotFound());
+		mockMvc.perform(get(url.replaceAll("signature=[0-9a-f]{64}", "signature=" + "0".repeat(64)))
+				.with(anonymous())).andExpect(status().isNotFound());
+		mockMvc.perform(get(url.replaceAll("expires=\\d+", "expires=99999999999")).with(anonymous()))
+				.andExpect(status().isNotFound());
+		mockMvc.perform(get("/files/" + path.substring("/files/private/".length())).with(anonymous()))
+				.andExpect(status().isNotFound());
+
+		// 신청 증빙으로 올린 사진은 리뷰에 붙일 수 없다(공개되면 안 된다).
+		long productId = insertProduct("증빙 사진 안전모");
+		long item = insertDeliveredItem(productId, buyerId, "화이트");
+		writeReview(productId, buyerId, item, List.of(fileKey))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("UPLOAD_FILE_KEY_INVALID"));
+		// 없는 용도는 400
+		mockMvc.perform(multipart("/api/v1/me/uploads").file(new MockMultipartFile("file", "p.png", "image/png", PNG))
+						.param("purpose", "BANNER").with(member(buyerId)))
+				.andExpect(status().isBadRequest());
 	}
 
 	@Test

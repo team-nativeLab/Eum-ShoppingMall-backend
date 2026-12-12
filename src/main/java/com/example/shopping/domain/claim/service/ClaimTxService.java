@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -50,6 +51,7 @@ import com.example.shopping.domain.product.repository.ProductSkuRepository;
 import com.example.shopping.domain.upload.entity.CustomerUpload;
 import com.example.shopping.domain.upload.entity.CustomerUploadUsage;
 import com.example.shopping.domain.upload.service.CustomerUploadService;
+import com.example.shopping.domain.upload.service.FileStorage;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
 
@@ -81,6 +83,7 @@ public class ClaimTxService {
 	private final RefundAccountStore refundAccountStore;
 	private final StatusHistoryService statusHistoryService;
 	private final CustomerUploadService customerUploadService;
+	private final FileStorage fileStorage;
 
 	/** 지금 주문 상태에서 이 유형을 신청할 수 있는지 확인한다. 아니면 409(CLAIM_NOT_ALLOWED) */
 	static void checkClaimable(Order order, ClaimType type) {
@@ -131,12 +134,14 @@ public class ClaimTxService {
 					.filter(StringUtils::hasText)
 					.map(String::strip)
 					.toList();
-			Map<String, String> urls = customerUploadService.use(memberId, fileKeys, CustomerUploadUsage.CLAIM).stream()
-					.collect(Collectors.toMap(CustomerUpload::getFileKey, CustomerUpload::getUrl));
+			// 증빙 사진은 신청 용도(CLAIM)로 올린 비공개 파일만 받는다(#286). 저장 위치만 남기고 볼 때마다 임시 주소를 만든다.
+			Map<String, CustomerUpload> uploads = customerUploadService.use(memberId, fileKeys, CustomerUploadUsage.CLAIM)
+					.stream().collect(Collectors.toMap(CustomerUpload::getFileKey, Function.identity()));
 			request.attachments().forEach(a -> {
 				String fileKey = StringUtils.hasText(a.fileKey()) ? a.fileKey().strip() : null;
+				CustomerUpload upload = fileKey == null ? null : uploads.get(fileKey);
 				claim.addAttachment(a.fileName().strip(), a.mimeType().strip(), a.sizeBytes(), fileKey,
-						fileKey == null ? null : urls.get(fileKey));
+						upload == null ? null : upload.getUrl(), upload == null ? null : upload.getStorageKey());
 			});
 		}
 		orderClaimRepository.save(claim);
@@ -145,7 +150,7 @@ public class ClaimTxService {
 			refundAccountStore.save(order.getId(), refundAccount);
 		}
 		statusHistoryService.record(StatusHistoryTarget.CLAIM, claim.getId(), ClaimStatus.REQUESTED, "구매자 신청 접수");
-		return ClaimResponse.from(claim);
+		return ClaimResponse.from(claim, fileStorage::temporaryUrl);
 	}
 
 	/** 취소는 주문 전체다. 품목을 보내면 모든 품목을 주문 수량 그대로 넣었는지만 확인한다. */
@@ -315,7 +320,7 @@ public class ClaimTxService {
 		}
 		refundAccountStore.delete(orderId);
 		statusHistoryService.record(StatusHistoryTarget.CLAIM, claimId, ClaimStatus.WITHDRAWN, "구매자 철회");
-		return ClaimResponse.from(find(claimId));
+		return ClaimResponse.from(find(claimId), fileStorage::temporaryUrl);
 	}
 
 	/**
@@ -332,13 +337,14 @@ public class ClaimTxService {
 			throw new BusinessException(ErrorCode.CLAIM_STATUS_CHANGE_NOT_ALLOWED);
 		}
 		claim.registerReturnInvoice(request.courier().strip(), request.trackingNumber().strip());
-		return ClaimResponse.from(claim);
+		return ClaimResponse.from(claim, fileStorage::temporaryUrl);
 	}
 
 	/** 관리자 화면에 보여 줄 신청과 상태 이력 */
 	@Transactional(readOnly = true)
 	public AdminClaimResponse adminDetail(Long claimId) {
-		return AdminClaimResponse.of(find(claimId), statusHistoryService.list(StatusHistoryTarget.CLAIM, claimId));
+		return AdminClaimResponse.of(find(claimId), statusHistoryService.list(StatusHistoryTarget.CLAIM, claimId),
+				fileStorage::temporaryUrl);
 	}
 
 	/** 취소를 PG에 요청했지만 결과를 모를 때 접수 → 처리 중으로 바꾼다. 취소가 끝나면(보정 작업 포함) 자동으로 완료된다. */

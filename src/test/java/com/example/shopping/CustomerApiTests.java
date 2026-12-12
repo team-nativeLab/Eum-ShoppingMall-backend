@@ -444,12 +444,12 @@ class CustomerApiTests {
 	// ───────── 홈·콘텐츠 ─────────
 
 	@Test
-	void 홈은_노출_중인_배너와_고객에게_보이는_신상품만_내려준다() throws Exception {
+	void 홈은_이미지를_올린_배너_칸과_고객에게_보이는_신상품만_내려준다() throws Exception {
+		// 배너는 1~3번 칸 고정이고(#285) 이미지를 올린 칸만 칸 번호 순서로 나온다.
 		jdbcTemplate.update("""
-				insert into banner (image_url, link_url, sort_order, visible, created_at, updated_at) values
-				('/files/second.png', null, 2, true, now(), now()),
-				('/files/first.png', '/products/1', 1, true, now(), now()),
-				('/files/hidden.png', null, 0, false, now(), now())
+				insert into banner (slot, image_url, link_url, created_at, updated_at) values
+				(3, '/files/third.png', null, now(), now()),
+				(1, '/files/first.png', '/products/1', now(), now())
 				""");
 		insertProductWithSku("안전모", 30000, true, "ON_SALE", 10);
 		insertProductWithSku("견적 전용 장비", 987654, false, "ON_SALE", 10);
@@ -458,7 +458,10 @@ class CustomerApiTests {
 		mockMvc.perform(get("/api/v1/home"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.banners.length()").value(2))
+				.andExpect(jsonPath("$.data.banners[0].slot").value(1))
 				.andExpect(jsonPath("$.data.banners[0].imageUrl").value("/files/first.png"))
+				.andExpect(jsonPath("$.data.banners[0].linkUrl").value("/products/1"))
+				.andExpect(jsonPath("$.data.banners[1].slot").value(3))
 				.andExpect(jsonPath("$.data.newProducts.length()").value(2))
 				.andExpect(jsonPath("$.data.newProducts[0].name").value("견적 전용 장비"))
 				.andExpect(content().string(not(containsString("987654"))))

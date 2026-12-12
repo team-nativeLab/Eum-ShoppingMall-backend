@@ -48,7 +48,7 @@ class S3FileStorageTest {
 
 	private final S3Client client = mock(S3Client.class);
 	private final S3FileStorage storage = new S3FileStorage(client, testPresigner(), "private-image-bucket",
-			"https://cdn.example.com/", 10);
+			"https://cdn.example.com/", 10, 10);
 
 	static S3Presigner testPresigner() {
 		return S3Presigner.builder()
@@ -68,6 +68,47 @@ class S3FileStorageTest {
 		assertThat(request.getValue().contentType()).isEqualTo("image/webp");
 		assertThat(request.getValue().cacheControl()).isEqualTo("public, max-age=31536000, immutable");
 		assertThat(url).isEqualTo("https://cdn.example.com/" + request.getValue().key());
+	}
+
+	@Test
+	void 비공개_파일은_private_경로에_남기지_않는_캐시로_저장하고_CDN_주소_대신_키를_돌려준다() {
+		String key = storage.storePrivate(new byte[] {1, 2, 3}, "jpg");
+
+		ArgumentCaptor<PutObjectRequest> request = ArgumentCaptor.forClass(PutObjectRequest.class);
+		verify(client).putObject(request.capture(), any(RequestBody.class));
+		assertThat(key).matches("private/\\d{4}/\\d{2}/[0-9a-f-]{36}\\.jpg").isEqualTo(request.getValue().key());
+		assertThat(request.getValue().bucket()).isEqualTo("private-image-bucket");
+		assertThat(request.getValue().contentType()).isEqualTo("image/jpeg");
+		assertThat(request.getValue().cacheControl()).isEqualTo("private, no-store");
+		// CDN은 products/만 내보내므로 비공개 키는 공개 이미지 주소로 받지 않는다.
+		assertThat(storage.isStoredUrl("https://cdn.example.com/" + key)).isFalse();
+		assertThat(storage.keyOf("https://cdn.example.com/" + key)).isNull();
+	}
+
+	@Test
+	void 비공개_파일의_임시_주소는_10분_동안만_유효한_S3_서명_주소다() {
+		String key = "private/2026/12/" + UUID.randomUUID() + ".png";
+		Instant before = Instant.now();
+
+		FileStorage.TemporaryUrl url = storage.temporaryUrl(key);
+
+		assertThat(url.url())
+				.startsWith("https://private-image-bucket.s3.ap-northeast-2.amazonaws.com/" + key + "?")
+				.contains("X-Amz-Expires=600", "X-Amz-Signature=");
+		assertThat(url.expiresAt()).isBetween(before.plus(Duration.ofMinutes(10)).minusSeconds(5),
+				Instant.now().plus(Duration.ofMinutes(10)));
+		// 이 서버가 만든 비공개 키가 아니면 주소를 만들지 않는다.
+		for (String other : new String[] { KEY, "private/../products/a.png", "private/2026/12/a.png", "other/a.png" }) {
+			assertThat(storage.temporaryUrl(other)).isNull();
+		}
+		verifyNoInteractions(client);
+	}
+
+	@Test
+	void 비공개_파일도_지울_수_있다() {
+		storage.delete("private/2026/12/" + UUID.randomUUID() + ".webp");
+
+		verify(client).deleteObject(any(DeleteObjectRequest.class));
 	}
 
 	@Test
@@ -158,29 +199,47 @@ class S3FileStorageTest {
 		Instant cutoff = Instant.parse("2026-10-20T00:00:00Z");
 		String old = "products/2026/09/" + UUID.randomUUID() + ".png";
 		String fresh = "products/2026/10/" + UUID.randomUUID() + ".png";
-		ListObjectsV2Response page = ListObjectsV2Response.builder().contents(
+		String oldPrivate = "private/2026/09/" + UUID.randomUUID() + ".jpg";
+		ListObjectsV2Response products = ListObjectsV2Response.builder().contents(
 				S3Object.builder().key(old).lastModified(cutoff.minusSeconds(1)).build(),
 				S3Object.builder().key(fresh).lastModified(cutoff.plusSeconds(1)).build(),
 				S3Object.builder().key("products/readme.txt").lastModified(cutoff.minusSeconds(1)).build()).build();
-		when(client.listObjectsV2(any(ListObjectsV2Request.class))).thenReturn(page);
+		ListObjectsV2Response privates = ListObjectsV2Response.builder().contents(
+				S3Object.builder().key(oldPrivate).lastModified(cutoff.minusSeconds(1)).build(),
+				S3Object.builder().key("private/2026/10/" + UUID.randomUUID() + ".jpg")
+						.lastModified(cutoff.plusSeconds(1)).build(),
+				S3Object.builder().key("private/notes.txt").lastModified(cutoff.minusSeconds(1)).build()).build();
+		when(client.listObjectsV2(any(ListObjectsV2Request.class))).thenAnswer(invocation ->
+				"private/".equals(((ListObjectsV2Request) invocation.getArgument(0)).prefix()) ? privates : products);
 		when(client.listObjectsV2Paginator(any(ListObjectsV2Request.class)))
 				.thenAnswer(invocation -> new ListObjectsV2Iterable(client, invocation.getArgument(0)));
 
 		List<String> keys = new ArrayList<>();
 		storage.forEachKeyStoredBefore(cutoff, keys::addAll);
 
-		assertThat(keys).containsExactly(old);
+		// 비공개 파일(#286)도 정리 대상이다.
+		assertThat(keys).containsExactly(old, oldPrivate);
 		ArgumentCaptor<ListObjectsV2Request> request = ArgumentCaptor.forClass(ListObjectsV2Request.class);
-		verify(client, times(1)).listObjectsV2(request.capture());
-		assertThat(request.getValue().bucket()).isEqualTo("private-image-bucket");
-		assertThat(request.getValue().prefix()).isEqualTo("products/");
+		verify(client, times(2)).listObjectsV2(request.capture());
+		assertThat(request.getAllValues()).extracting(ListObjectsV2Request::bucket)
+				.containsOnly("private-image-bucket");
+		assertThat(request.getAllValues()).extracting(ListObjectsV2Request::prefix)
+				.containsExactly("products/", "private/");
 	}
 
 	@Test
 	void 직접_업로드_주소의_유효_시간은_3분에서_60분_사이여야_한다() {
-		assertThatThrownBy(() -> new S3FileStorage(client, testPresigner(), "bucket", "https://cdn.example.com", 2))
+		assertThatThrownBy(() -> new S3FileStorage(client, testPresigner(), "bucket", "https://cdn.example.com", 2, 10))
 				.hasMessageContaining("UPLOAD_PRESIGNED_URL_EXPIRATION_MINUTES");
-		assertThatThrownBy(() -> new S3FileStorage(client, testPresigner(), "bucket", "https://cdn.example.com", 61))
+		assertThatThrownBy(() -> new S3FileStorage(client, testPresigner(), "bucket", "https://cdn.example.com", 61, 10))
 				.hasMessageContaining("UPLOAD_PRESIGNED_URL_EXPIRATION_MINUTES");
+	}
+
+	@Test
+	void 비공개_파일_임시_주소의_유효_시간은_5분에서_10분_사이여야_한다() {
+		assertThatThrownBy(() -> new S3FileStorage(client, testPresigner(), "bucket", "https://cdn.example.com", 10, 4))
+				.hasMessageContaining("UPLOAD_PRIVATE_URL_EXPIRATION_MINUTES");
+		assertThatThrownBy(() -> new S3FileStorage(client, testPresigner(), "bucket", "https://cdn.example.com", 10, 11))
+				.hasMessageContaining("UPLOAD_PRIVATE_URL_EXPIRATION_MINUTES");
 	}
 }

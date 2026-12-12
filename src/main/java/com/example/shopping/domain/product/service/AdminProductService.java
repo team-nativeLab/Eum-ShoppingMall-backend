@@ -1,14 +1,13 @@
 package com.example.shopping.domain.product.service;
 
-import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.example.shopping.domain.product.dto.response.AdminProductDetailResponse;
 import com.example.shopping.domain.product.dto.response.AdminProductSummaryResponse;
@@ -41,6 +40,9 @@ import lombok.RequiredArgsConstructor;
 @Transactional(readOnly = true)
 public class AdminProductService {
 
+	/** 상품 이미지 최대 장수. 첫 장이 대표 이미지다. */
+	public static final int MAX_IMAGES = 10;
+
 	private final ProductRepository productRepository;
 	private final ProductSkuRepository productSkuRepository;
 	private final CategoryRepository categoryRepository;
@@ -63,17 +65,20 @@ public class AdminProductService {
 		return AdminProductDetailResponse.from(find(productId));
 	}
 
+	/**
+	 * 상품 등록. images(파일)를 보내면 저장하고 보낸 순서대로 갤러리로 쓴다(첫 장이 대표 이미지, #285).
+	 * 파일은 다른 항목을 모두 확인한 뒤에 저장하고, 등록이 실패하면 저장한 파일은 참조 없는 이미지 정리가 지운다.
+	 */
 	@Transactional
-	public AdminProductDetailResponse create(ProductCreateRequest request) {
+	public AdminProductDetailResponse create(ProductCreateRequest request, List<MultipartFile> images) {
+		List<MultipartFile> imageFiles = requireImageCount(images);
 		ProductStatus status = request.status() == null ? ProductStatus.ON_SALE : requireManageable(request.status());
-		uploadService.requireUploadedImageUrl(request.imageUrl());
 		requireUniqueProductCode(request.productCode(), null);
 		boolean priceVisible = request.priceVisible() == null || request.priceVisible();
 		Product product = Product.create(findCategory(request.categoryId()), request.name().trim(),
-				request.description(), request.imageUrl(), request.basePrice(), request.listPrice(), priceVisible,
-				status);
+				request.description(), null, request.basePrice(), request.listPrice(), priceVisible, status);
 		product.updateSearchAttributes(request.brand(), request.certifications(), request.recommendScore());
-		product.updateDetail(detail(request, Set.of()));
+		product.updateDetail(detail(request));
 		product.changeCollections(request.featured(), request.todayDeal());
 		product.changeSupplier(requireSupplier(request.supplierId()));
 		product.changeShipping(request.shippingFeeType(), request.shippingFee(), request.freeShippingThreshold());
@@ -81,6 +86,7 @@ public class AdminProductService {
 			request.skus().forEach(sku -> product.addSku(sku.optionName().trim(), sku.price(), sku.stock()));
 		}
 		validateVisibleProductHasSku(product);
+		replaceImages(product, imageFiles);
 		Product saved = productRepository.save(product);
 		if (saved.isFeatured()) {
 			featuredProductListener.featuredChanged(saved.getId(), true);
@@ -90,27 +96,22 @@ public class AdminProductService {
 		return response;
 	}
 
+	/**
+	 * 상품 수정. images(파일)를 보내면 갤러리를 그 파일들로 통째로 바꾸고(첫 장이 대표 이미지, #285), 보내지 않으면 이미지는 그대로 둔다.
+	 * 파일은 다른 항목을 모두 확인한 뒤에 저장한다.
+	 */
 	@Transactional
-	public AdminProductDetailResponse update(Long productId, ProductUpdateRequest request) {
+	public AdminProductDetailResponse update(Long productId, ProductUpdateRequest request, List<MultipartFile> images) {
+		List<MultipartFile> imageFiles = requireImageCount(images);
 		Product product = find(productId);
 		ProductStatus status = request.status() == null ? null : requireManageable(request.status());
 		// 엔티티를 바꾸기 전에 확인한다. 바꾼 뒤에 조회하면 바뀐 코드가 먼저 DB에 반영돼 유니크 키 위반이 난다.
 		requireUniqueProductCode(request.productCode(), productId);
-		// 수정 화면이 기존 값을 그대로 다시 보내도 통과시킨다. 제한 전에 저장한 외부 주소일 수 있다.
-		if (!Objects.equals(request.imageUrl(), product.getImageUrl())) {
-			uploadService.requireUploadedImageUrl(request.imageUrl());
-		}
 		String name = request.name() == null ? null : request.name().trim();
-		// 갤러리에 이미 저장된 이미지는 다시 보내도 통과시킨다(대표 이미지와 같은 이유).
-		Set<String> keptImageUrls = new HashSet<>();
-		product.getImages().forEach(image -> keptImageUrls.add(image.getUrl()));
-		if (product.getImageUrl() != null) {
-			keptImageUrls.add(product.getImageUrl());
-		}
-		product.update(findCategory(request.categoryId()), name, request.description(), request.imageUrl(),
+		product.update(findCategory(request.categoryId()), name, request.description(), null,
 				request.basePrice(), request.listPrice(), status);
 		product.updateSearchAttributes(request.brand(), request.certifications(), request.recommendScore());
-		product.updateDetail(detail(request, keptImageUrls));
+		product.updateDetail(detail(request));
 		product.changeCollections(request.featured(), request.todayDeal());
 		// 베스트 지정을 보냈으면 홈 베스트 목록을 맞춘다. 이미 맞으면 그대로다(#219 전에 따로 저장한 값도 여기서 맞춰진다).
 		if (request.featured() != null) {
@@ -123,6 +124,7 @@ public class AdminProductService {
 		}
 
 		validateVisibleProductHasSku(product);
+		replaceImages(product, imageFiles);
 		// 새로 추가된 옵션의 ID와 갱신된 수정 시각을 응답에 싣기 위해 먼저 DB에 반영한다.
 		AdminProductDetailResponse response = AdminProductDetailResponse.from(productRepository.saveAndFlush(product));
 		readCache.invalidateAfterCommit();
@@ -203,26 +205,35 @@ public class AdminProductService {
 				.orElseThrow(() -> new BusinessException(ErrorCode.PRODUCT_NOT_FOUND));
 	}
 
-	/**
-	 * 요청의 상세 화면 정보. 갤러리 이미지는 업로드 API가 돌려준 주소만 받고, keptImageUrls(이미 저장된 주소)는 그대로 통과시킨다.
-	 * 글은 앞뒤 공백을 지운다(빈 문자열은 지운다는 뜻이라 그대로 넘긴다).
-	 */
-	private Product.Detail detail(ProductDetailFields fields, Set<String> keptImageUrls) {
-		List<ProductImage> images = fields.images() == null ? null : fields.images().stream()
-				.map(image -> {
-					String url = image.url().trim();
-					if (!keptImageUrls.contains(url)) {
-						uploadService.requireUploadedImageUrl(url);
-					}
-					return new ProductImage(url, image.alt() == null ? "" : image.alt().trim());
-				})
-				.toList();
+	/** 보낸 이미지 파일. 없으면 빈 목록, 10장을 넘으면 400(PRODUCT_IMAGE_LIMIT_EXCEEDED) */
+	private static List<MultipartFile> requireImageCount(List<MultipartFile> images) {
+		if (images == null) {
+			return List.of();
+		}
+		if (images.size() > MAX_IMAGES) {
+			throw new BusinessException(ErrorCode.PRODUCT_IMAGE_LIMIT_EXCEEDED);
+		}
+		return images;
+	}
+
+	/** 파일을 보냈으면 저장하고 갤러리를 통째로 바꾼다. 대체 문구는 비워 둔다. */
+	private void replaceImages(Product product, List<MultipartFile> imageFiles) {
+		if (imageFiles.isEmpty()) {
+			return;
+		}
+		product.replaceImages(uploadService.storeImages(imageFiles).stream()
+				.map(image -> new ProductImage(image.url(), ""))
+				.toList());
+	}
+
+	/** 요청의 상세 화면 정보. 글은 앞뒤 공백을 지운다(빈 문자열은 지운다는 뜻이라 그대로 넘긴다). */
+	private Product.Detail detail(ProductDetailFields fields) {
 		List<ProductSpecification> specifications = fields.specifications() == null ? null
 				: fields.specifications().stream()
 						.map(row -> new ProductSpecification(row.label().trim(), row.value().trim()))
 						.toList();
 		return new Product.Detail(trim(fields.productCode()), trim(fields.modelName()), trim(fields.summary()),
-				trim(fields.countryOfOrigin()), trim(fields.shippingEstimate()), fields.descriptionFormat(), images,
+				trim(fields.countryOfOrigin()), trim(fields.shippingEstimate()), fields.descriptionFormat(),
 				specifications);
 	}
 

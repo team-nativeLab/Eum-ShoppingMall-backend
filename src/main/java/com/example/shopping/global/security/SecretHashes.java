@@ -25,6 +25,8 @@ public class SecretHashes {
 	public static final String ADMIN_MFA_CHALLENGE = "admin-mfa-challenge";
 	public static final String ADMIN_MFA_FAILURE_KEY = "admin-mfa-failure-key";
 	public static final String SOCIAL_SIGNUP_TICKET = "social-signup-ticket";
+	/** 비공개 업로드 파일(반품·교환 증빙 사진, #286)의 임시 주소 서명. 로컬 저장소일 때만 쓴다(S3는 S3 서명). */
+	public static final String PRIVATE_FILE_URL = "private-file-url";
 	/** 암호화 키(SecretCipher) 용도 */
 	public static final String ADMIN_MFA_SECRET_ENCRYPTION = "admin-mfa-secret-encryption";
 	/** 가상계좌 환불 계좌 암호화(#241). 취소가 끝날 때까지만 보관한다. */

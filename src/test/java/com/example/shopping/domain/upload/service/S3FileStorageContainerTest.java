@@ -90,7 +90,7 @@ class S3FileStorageContainerTest {
 				.build();
 		s3Client.createBucket(request -> request.bucket(BUCKET));
 
-		storage = new S3FileStorage(s3Client, s3Presigner, BUCKET, CDN, 10);
+		storage = new S3FileStorage(s3Client, s3Presigner, BUCKET, CDN, 10, 10);
 		DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
 		beans.registerSingleton("storage", storage);
 		uploadService = new UploadService(storage, beans.getBeanProvider(PresignedUploadStorage.class));
@@ -167,6 +167,27 @@ class S3FileStorageContainerTest {
 		storage.forEachKeyStoredBefore(Instant.now().plusSeconds(60), listed::addAll);
 		assertThat(listed).contains(key);
 
+		storage.delete(key);
+		assertThatThrownBy(() -> s3Client.headObject(request -> request.bucket(BUCKET).key(key)))
+				.isInstanceOf(NoSuchKeyException.class);
+	}
+
+	@Test
+	void 비공개_사진은_임시_주소로만_내려받고_서명을_바꾸면_S3가_거절한다() throws Exception {
+		String key = storage.storePrivate(PNG, "png");
+		FileStorage.TemporaryUrl url = storage.temporaryUrl(key);
+
+		HttpResponse<byte[]> response = http.send(HttpRequest.newBuilder(URI.create(url.url())).GET().build(),
+				HttpResponse.BodyHandlers.ofByteArray());
+		assertThat(response.statusCode()).isEqualTo(200);
+		assertThat(response.body()).isEqualTo(PNG);
+		String tampered = url.url().replaceAll("X-Amz-Signature=[0-9a-f]+", "X-Amz-Signature=" + "0".repeat(64));
+		assertThat(http.send(HttpRequest.newBuilder(URI.create(tampered)).GET().build(),
+				HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(403);
+
+		List<String> listed = new ArrayList<>();
+		storage.forEachKeyStoredBefore(Instant.now().plusSeconds(60), listed::addAll);
+		assertThat(listed).contains(key);
 		storage.delete(key);
 		assertThatThrownBy(() -> s3Client.headObject(request -> request.bucket(BUCKET).key(key)))
 				.isInstanceOf(NoSuchKeyException.class);

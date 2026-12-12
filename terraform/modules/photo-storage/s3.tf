@@ -144,7 +144,8 @@ resource "aws_iam_user" "uploads" {
   name = "${var.name}-uploads"
 }
 
-# 이 버킷의 이미지 경로(products/)만 허용한다. 키가 유출돼도 다른 곳은 건드릴 수 없다.
+# 이 버킷의 이미지 경로(products/)와 비공개 증빙 사진 경로(private/, #286)만 허용한다. 키가 유출돼도 다른 곳은 건드릴 수 없다.
+# private/는 CDN에 열지 않고, 앱이 이 사용자로 서명한 몇 분짜리 Presigned URL(GET)로만 읽는다.
 resource "aws_iam_user_policy" "uploads" {
   name = "${var.name}-uploads-s3"
   user = aws_iam_user.uploads.name
@@ -152,9 +153,12 @@ resource "aws_iam_user_policy" "uploads" {
     Version = "2012-10-17"
     Statement = [
       {
-        Effect   = "Allow"
-        Action   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
-        Resource = "${aws_s3_bucket.uploads.arn}/products/*"
+        Effect = "Allow"
+        Action = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
+        Resource = [
+          "${aws_s3_bucket.uploads.arn}/products/*",
+          "${aws_s3_bucket.uploads.arn}/private/*",
+        ]
       },
       {
         # 정리 작업이 목록을 읽어야 하고, 이 권한이 있어야 없는 파일의 HeadObject가 403이 아닌 404를 돌려준다.
