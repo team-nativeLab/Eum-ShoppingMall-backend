@@ -17,9 +17,11 @@ import org.springframework.web.bind.annotation.RestController;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import com.example.shopping.domain.member.dto.response.AdminMemberDetailResponse;
+import com.example.shopping.domain.member.dto.request.AdminBusinessReviewRequest;
 import com.example.shopping.domain.member.dto.request.AdminMemberRoleUpdateRequest;
 import com.example.shopping.domain.member.dto.request.AdminMemberStatusUpdateRequest;
 import com.example.shopping.domain.member.dto.response.AdminMemberSummaryResponse;
+import com.example.shopping.domain.member.entity.BusinessStatus;
 import com.example.shopping.domain.member.entity.MemberStatus;
 import com.example.shopping.domain.member.service.AdminMemberService;
 import com.example.shopping.domain.member.service.AdminMfaService;
@@ -31,7 +33,7 @@ import com.example.shopping.global.exception.ErrorCode;
 
 import lombok.RequiredArgsConstructor;
 
-/** 관리자 회원 관리(조회, 권한 변경, 정지·해제, OTP 초기화). 개인정보가 보이는 조회는 감사 로그에 남는다. */
+/** 관리자 회원 관리(조회, 권한 변경, 정지·해제, 사업자 회원 승인, OTP 초기화). 개인정보가 보이는 조회는 감사 로그에 남는다. */
 @Tag(name = "회원 관리")
 @RestController
 @RequestMapping("/api/v1/admin/users")
@@ -46,13 +48,15 @@ public class AdminMemberController {
 	 *
 	 * @param keyword 이메일이나 이름에 들어간 글자
 	 * @param status  이 상태의 회원만(#231). ACTIVE(정상), SUSPENDED(정지), WITHDRAWN(탈퇴). 없으면 모두
+	 * @param businessStatus 이 사업자 회원 신청 상태의 회원만(#283). PENDING(확인 중), APPROVED(승인), REJECTED(반려). 없으면 모두
 	 */
 	@GetMapping
 	public ApiResponse<PageResponse<AdminMemberSummaryResponse>> users(
 			@RequestParam(required = false) String keyword,
 			@RequestParam(required = false) MemberStatus status,
+			@RequestParam(required = false) BusinessStatus businessStatus,
 			@PageableDefault(size = 20, sort = "id", direction = Sort.Direction.DESC) Pageable pageable) {
-		return ApiResponse.ok(adminMemberService.search(keyword, status, pageable));
+		return ApiResponse.ok(adminMemberService.search(keyword, status, businessStatus, pageable));
 	}
 
 	/**
@@ -97,6 +101,22 @@ public class AdminMemberController {
 	public ApiResponse<Void> resetMfa(@AuthenticationPrincipal Jwt jwt, @PathVariable Long userId) {
 		adminMfaService.reset(CurrentMember.id(jwt), userId);
 		return ApiResponse.ok(null);
+	}
+
+	/**
+	 * 사업자 회원 승인·반려(#283). 승인(APPROVED)하면 그 회원의 주문에 사업자 회원 할인을 적용하고, 반려(REJECTED)에는 사유가
+	 * 필요하다(회원의 내 정보에 보인다). 승인한 회원을 반려하면 할인을 멈춘다. 확인할 신청은 목록의 businessStatus=PENDING이다.
+	 * 자기 자신이 대상이면 403(FORBIDDEN), 대상이 없으면 404(MEMBER_NOT_FOUND), 신청 내역이 없으면 404(BUSINESS_PROFILE_NOT_FOUND),
+	 * 반려 사유가 없으면 400(INVALID_INPUT)
+	 *
+	 * @param userId 회원 ID
+	 */
+	@PatchMapping("/{userId}/business")
+	@ApiErrorCodes({ ErrorCode.FORBIDDEN, ErrorCode.MEMBER_NOT_FOUND, ErrorCode.BUSINESS_PROFILE_NOT_FOUND,
+			ErrorCode.INVALID_INPUT })
+	public ApiResponse<AdminMemberDetailResponse> reviewBusiness(@AuthenticationPrincipal Jwt jwt,
+			@PathVariable Long userId, @Valid @RequestBody AdminBusinessReviewRequest request) {
+		return ApiResponse.ok(adminMemberService.reviewBusiness(CurrentMember.id(jwt), userId, request));
 	}
 
 	/**

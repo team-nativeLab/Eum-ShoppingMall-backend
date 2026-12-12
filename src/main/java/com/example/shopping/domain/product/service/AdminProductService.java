@@ -76,6 +76,7 @@ public class AdminProductService {
 		product.updateDetail(detail(request, Set.of()));
 		product.changeCollections(request.featured(), request.todayDeal());
 		product.changeSupplier(requireSupplier(request.supplierId()));
+		product.changeShipping(request.shippingFeeType(), request.shippingFee(), request.freeShippingThreshold());
 		if (request.skus() != null) {
 			request.skus().forEach(sku -> product.addSku(sku.optionName().trim(), sku.price(), sku.stock()));
 		}
@@ -116,6 +117,7 @@ public class AdminProductService {
 			featuredProductListener.featuredChanged(productId, product.isFeatured());
 		}
 		product.changeSupplier(requireSupplier(request.supplierId()));
+		product.changeShipping(request.shippingFeeType(), request.shippingFee(), request.freeShippingThreshold());
 		if (request.priceVisible() != null) {
 			product.changePriceVisibility(request.priceVisible());
 		}

@@ -13,8 +13,11 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import io.micrometer.core.instrument.MeterRegistry;
 
-/** 담당자 알림 기준(OperationalMetricAlerts)이 읽는 지표가 실제 앱에서 그 이름으로 쌓이는지 확인한다. */
-@SpringBootTest
+/**
+ * 담당자 알림 기준(OperationalMetricAlerts)이 읽는 지표가 실제 앱에서 그 이름으로 쌓이는지 확인한다.
+ * 다른 테스트와 컨텍스트를 같이 쓰면 그 테스트들이 부른 경로가 uri 태그 한도(100개)를 채워 새 경로 지표가 쌓이지 않으므로 따로 띄운다.
+ */
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:operational-metrics-tests;MODE=MySQL")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class OperationalMetricsTests {

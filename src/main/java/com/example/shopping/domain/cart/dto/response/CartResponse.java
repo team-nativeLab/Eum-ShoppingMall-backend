@@ -1,11 +1,13 @@
 package com.example.shopping.domain.cart.dto.response;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import com.example.shopping.domain.cart.entity.CartItem;
 import com.example.shopping.domain.cart.entity.CartItemStatus;
 import com.example.shopping.domain.order.entity.ShippingPolicy;
 import com.example.shopping.domain.product.entity.Product;
+import com.example.shopping.domain.product.entity.ProductShipping;
 import com.example.shopping.domain.product.entity.ProductSku;
 
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -16,7 +18,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param items          담은 품목
  * @param orderableCount 선택한 품목 중 지금 주문할 수 있는 품목 수. 0이면 주문 버튼을 막는다.
  * @param itemAmount     선택했고 주문할 수 있는 품목의 금액 합계(원)
- * @param shippingFee    예상 배송비(원). 관리자가 정한 배송비 정책으로 계산한다. 배송지를 고르기 전이라 제주·도서산간 추가 배송비는
+ * @param shippingFee    예상 배송비(원). 관리자가 정한 배송비 정책과 상품별 배송비(#283)로 주문과 같이 계산한다. 배송지를 고르기 전이라 제주·도서산간 추가 배송비는
  *                       들어 있지 않다(주문서 미리 계산 POST /api/v1/orders/preview에서 더한다).
  * @param paymentAmount  예상 결제 금액(원) = itemAmount + shippingFee
  * @param totalAmount    기존 클라이언트 호환용 itemAmount 별칭(원)
@@ -57,13 +59,23 @@ public record CartResponse(List<Item> items, int orderableCount, long itemAmount
 	}
 
 	public static CartResponse from(List<CartItem> cartItems, ShippingPolicy shippingPolicy) {
-		List<Item> items = cartItems.stream().map(Item::from).toList();
-		List<Item> toOrder = items.stream()
-				.filter(item -> item.selected() && item.status() == CartItemStatus.ORDERABLE)
-				.toList();
-		long itemAmount = toOrder.stream().mapToLong(Item::amount).reduce(0, CartResponse::add);
-		long shippingFee = shippingPolicy.shippingFeeFor(itemAmount);
-		return new CartResponse(items, toOrder.size(), itemAmount, shippingFee, add(itemAmount, shippingFee),
+		List<Item> items = new ArrayList<>();
+		List<ShippingPolicy.Line> shippingLines = new ArrayList<>();
+		long itemAmount = 0;
+		int orderableCount = 0;
+		for (CartItem cartItem : cartItems) {
+			Item item = Item.from(cartItem);
+			items.add(item);
+			if (item.selected() && item.status() == CartItemStatus.ORDERABLE) {
+				orderableCount++;
+				itemAmount = add(itemAmount, item.amount());
+				shippingLines.add(new ShippingPolicy.Line(ProductShipping.of(cartItem.getSku().getProduct()),
+						item.amount()));
+			}
+		}
+		// 상품별 배송비(#283)도 주문과 같은 방식으로 계산한다.
+		long shippingFee = shippingPolicy.shippingFeeFor(shippingLines);
+		return new CartResponse(items, orderableCount, itemAmount, shippingFee, add(itemAmount, shippingFee),
 				itemAmount);
 	}
 

@@ -68,6 +68,20 @@ public class OrderItem {
 	@Column(name = "returned_quantity", nullable = false)
 	private int returnedQuantity;
 
+	// 이 상품에 나눈 할인(쿠폰·사업자 회원·첫 구매 할인의 몫, #283). 반품 환불은 반품 수량만큼 이 몫을 뺀다.
+	@ColumnDefault("0")
+	@Column(name = "discount_amount", nullable = false)
+	private long discountAmount;
+
+	// 이 상품에 나눈 적립금(#283). 반품하면 반품 수량만큼 적립금으로 돌려준다.
+	@ColumnDefault("0")
+	@Column(name = "points_amount", nullable = false)
+	private long pointsAmount;
+
+	// 이 상품에 쓴 상품 쿠폰(받은 쿠폰 ID, #283). 쓰지 않았으면 null
+	@Column(name = "member_coupon_id")
+	private Long memberCouponId;
+
 	// 발주처에 발주를 보낸 시각(발주 관리). 보내기 전이면 null이다. 한 번 정하면 다시 바꾸지 않으며,
 	// 값은 조건부 갱신(PurchaseOrderLineRepository.markSent)으로만 넣어 같은 품목을 두 번 보내지 않게 한다.
 	@Column(name = "purchase_sent_at")
@@ -83,6 +97,39 @@ public class OrderItem {
 		item.orderPrice = orderPrice;
 		item.quantity = quantity;
 		return item;
+	}
+
+	/** 단가 × 수량 */
+	public long amount() {
+		return Math.multiplyExact(orderPrice, quantity);
+	}
+
+	/** 할인·적립금 몫을 반영한다(#283). 몫의 합이 이 상품의 금액을 넘으면 프로그래밍 오류다. */
+	void applyBenefit(Benefit benefit) {
+		long discount = benefit.discount();
+		if (discount < 0 || benefit.points() < 0 || discount + benefit.points() > amount()) {
+			throw new IllegalArgumentException("할인 몫이 상품 금액을 넘습니다.");
+		}
+		this.discountAmount = discount;
+		this.pointsAmount = benefit.points();
+		this.memberCouponId = benefit.memberCouponId();
+	}
+
+	/**
+	 * 주문 상품 하나에 나눈 할인·적립금(#283)
+	 *
+	 * @param couponDiscount        쿠폰(상품 쿠폰 + 주문 쿠폰) 몫
+	 * @param businessDiscount      사업자 회원 할인 몫
+	 * @param firstPurchaseDiscount 첫 구매 할인 몫
+	 * @param points                적립금 몫
+	 * @param memberCouponId        이 상품에 쓴 상품 쿠폰. 없으면 null
+	 */
+	public record Benefit(long couponDiscount, long businessDiscount, long firstPurchaseDiscount, long points,
+			Long memberCouponId) {
+
+		public long discount() {
+			return couponDiscount + businessDiscount + firstPurchaseDiscount;
+		}
 	}
 
 	/** 아직 반품하지 않은 수량 */

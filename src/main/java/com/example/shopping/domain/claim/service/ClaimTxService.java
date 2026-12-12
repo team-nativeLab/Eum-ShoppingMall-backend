@@ -1,6 +1,7 @@
 package com.example.shopping.domain.claim.service;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -455,7 +456,8 @@ public class ClaimTxService {
 		Payment payment = donePayment(order.getId());
 		RefundCalculation calculation = calculateRefund(claim, order, buyerPays);
 		boolean accountRequired = payment.isVirtualAccount() && calculation.result().refundAmount() > 0;
-		return ClaimRefundPreviewResponse.of(calculation.result(), calculation.allReturned(), accountRequired,
+		boolean couponRestored = calculation.allReturned() && orderBenefitService.couponRestoredOnFullReturn();
+		return ClaimRefundPreviewResponse.of(calculation.result(), couponRestored, accountRequired,
 				accountRequired && refundAccountStore.find(order.getId()).isPresent());
 	}
 
@@ -479,12 +481,15 @@ public class ClaimTxService {
 		Map<Long, Integer> claimed = new LinkedHashMap<>();
 		claim.getItems().forEach(item -> claimed.merge(item.getOrderItemId(), item.getQuantity(), Integer::sum));
 		boolean allReturned = true;
+		List<ReturnRefundCalculator.Line> lines = new ArrayList<>();
 		for (OrderItem item : order.getItems()) {
 			int quantity = claimed.getOrDefault(item.getId(), 0);
 			if (quantity > item.returnableQuantity()) {
 				throw new BusinessException(ErrorCode.CLAIM_QUANTITY_EXCEEDED);
 			}
 			allReturned &= item.getReturnedQuantity() + quantity == item.getQuantity();
+			lines.add(new ReturnRefundCalculator.Line(item.getDiscountAmount(), item.getPointsAmount(),
+					item.getQuantity(), item.getReturnedQuantity(), quantity));
 		}
 
 		long returnedBefore = 0;
@@ -500,7 +505,7 @@ public class ClaimTxService {
 		ReturnRefundCalculator.Result result = ReturnRefundCalculator.calculate(new ReturnRefundCalculator.Input(
 				order.getItemAmount(), order.getDiscountAmount(), order.getPointsUsed(), order.getShippingFee(),
 				returnedBefore, benefitBefore, pointsBefore, claim.itemAmount(), allReturned,
-				perClaimFee(policy.getReturnShippingFee(), policy, claim), !buyerPays));
+				perClaimFee(policy.getReturnShippingFee(), policy, claim), !buyerPays, lines));
 		return new RefundCalculation(result, allReturned);
 	}
 
@@ -525,7 +530,7 @@ public class ClaimTxService {
 
 	/**
 	 * 환불이 확인된 반품을 완료한다. 품목에 반품 수량을 더하고, 남은 결제 금액·재고·판매 수량·적립금을 반영하고, 주문 상품을 모두
-	 * 반품했으면 쿠폰을 되돌린다. 두 번 불려도 한 번만 반영된다.
+	 * 반품했으면 쿠폰 설정대로 쿠폰을 되돌린다. 두 번 불려도 한 번만 반영된다.
 	 *
 	 * @param balanceAfter PG가 알려 준 남은 결제 금액. PG를 부르지 않았으면(환불할 돈이 없으면) null
 	 * @return 이번에 완료했으면 true

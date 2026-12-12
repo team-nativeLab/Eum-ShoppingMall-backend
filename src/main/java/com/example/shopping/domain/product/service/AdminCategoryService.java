@@ -1,6 +1,9 @@
 package com.example.shopping.domain.product.service;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -27,11 +30,11 @@ public class AdminCategoryService {
 	private final ProductRepository productRepository;
 	private final ProductReadCache readCache;
 
-	/** 비노출 카테고리까지 전부. 트리는 parentId로 프론트에서 조립한다. */
+	/** 비노출 카테고리까지 전부. 트리는 parentId로 프론트에서 조립한다. 카테고리마다 상품 수를 함께 준다(#283). */
 	public List<AdminCategoryResponse> getAll() {
-		return categoryRepository.findAllByOrderBySortOrderAscIdAsc().stream()
-				.map(AdminCategoryResponse::from)
-				.toList();
+		List<Category> categories = categoryRepository.findAllByOrderBySortOrderAscIdAsc();
+		ProductCounts counts = productCounts(categories);
+		return categories.stream().map(counts::response).toList();
 	}
 
 	@Transactional
@@ -44,7 +47,8 @@ public class AdminCategoryService {
 		}
 		Category category = Category.create(parent, request.name().trim(), request.slug(), sortOrder, active);
 		category.update(null, null, request.description(), request.iconKey(), null, null);
-		AdminCategoryResponse response = AdminCategoryResponse.from(saveCheckingSlug(category));
+		// 새 카테고리에는 상품도 하위 카테고리도 없다.
+		AdminCategoryResponse response = AdminCategoryResponse.of(saveCheckingSlug(category), 0, 0);
 		readCache.invalidateAfterCommit();
 		return response;
 	}
@@ -58,7 +62,9 @@ public class AdminCategoryService {
 		String name = request.name() == null ? null : request.name().trim();
 		category.update(name, request.slug(), request.description(), request.iconKey(), request.sortOrder(),
 				request.active());
-		AdminCategoryResponse response = AdminCategoryResponse.from(saveCheckingSlug(category));
+		Category saved = saveCheckingSlug(category);
+		AdminCategoryResponse response = productCounts(categoryRepository.findAllByOrderBySortOrderAscIdAsc())
+				.response(saved);
 		readCache.invalidateAfterCommit();
 		return response;
 	}
@@ -90,6 +96,51 @@ public class AdminCategoryService {
 			return categoryRepository.saveAndFlush(category);
 		} catch (DataIntegrityViolationException e) {
 			throw new BusinessException(ErrorCode.CATEGORY_SLUG_EXISTS);
+		}
+	}
+
+	/**
+	 * 카테고리마다 바로 속한 상품 수와 하위 카테고리까지 합친 상품 수. 판매중·품절·숨김 상품을 세고 삭제한 상품은 뺀다
+	 * (카테고리 삭제를 막는 기준과 같다).
+	 */
+	private ProductCounts productCounts(List<Category> categories) {
+		Map<Long, Long> direct = new HashMap<>();
+		for (Object[] row : productRepository.countByCategory(ProductStatus.MANAGEABLE)) {
+			direct.put((Long) row[0], ((Number) row[1]).longValue());
+		}
+		Map<Long, List<Long>> children = new HashMap<>();
+		for (Category category : categories) {
+			if (category.getParent() != null) {
+				children.computeIfAbsent(category.getParent().getId(), key -> new ArrayList<>()).add(category.getId());
+			}
+		}
+		Map<Long, Long> total = new HashMap<>();
+		for (Category category : categories) {
+			total.put(category.getId(), totalOf(category.getId(), direct, children, total));
+		}
+		return new ProductCounts(direct, total);
+	}
+
+	/** 하위 카테고리까지 합친 상품 수. 카테고리는 상위를 바꿀 수 없어 순환이 없다. */
+	private static long totalOf(Long categoryId, Map<Long, Long> direct, Map<Long, List<Long>> children,
+			Map<Long, Long> memo) {
+		Long known = memo.get(categoryId);
+		if (known != null) {
+			return known;
+		}
+		long sum = direct.getOrDefault(categoryId, 0L);
+		for (Long childId : children.getOrDefault(categoryId, List.of())) {
+			sum += totalOf(childId, direct, children, memo);
+		}
+		memo.put(categoryId, sum);
+		return sum;
+	}
+
+	private record ProductCounts(Map<Long, Long> direct, Map<Long, Long> total) {
+
+		AdminCategoryResponse response(Category category) {
+			return AdminCategoryResponse.of(category, direct.getOrDefault(category.getId(), 0L),
+					total.getOrDefault(category.getId(), 0L));
 		}
 	}
 

@@ -329,6 +329,56 @@ class ClaimApiTests {
 	}
 
 	@Test
+	void 상품_쿠폰을_쓴_주문은_반품한_상품에_붙은_할인만_빼고_모두_반품해도_쿠폰_설정대로_쿠폰을_돌려준다() throws Exception {
+		long first = insertProductWithSku("반품 상품 A", 10000, 10);
+		long second = insertProductWithSku("반품 상품 B", 20000, 10);
+		long productCoupon = downloadNewCoupon(buyer, 4000, ",\"couponType\":\"PRODUCT\",\"targetType\":\"PRODUCTS\","
+				+ "\"productIds\":[" + productOf(second) + "]");
+		mockMvc.perform(put("/api/v1/admin/coupon-policy").with(admin()).contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"allowProductAndOrderCoupon":true,"allowCouponWithPoints":true,"restoreOnCancel":true,
+								 "restoreOnFullReturn":false}
+								"""))
+				.andExpect(status().isOk());
+		// 상품 30,000원 - B의 상품 쿠폰 4,000원 + 배송비 3,000원 = 29,000원
+		String orderNo = orderAndPay(buyer, items(first, 1) + ","
+				+ "{\"skuId\":%d,\"quantity\":1,\"memberCouponId\":%d}".formatted(second, productCoupon), null, 0);
+		assertThat(totalOf(orderNo)).isEqualTo(29000);
+		deliver(orderNo);
+		List<Long> itemIds = orderItemIds(orderNo);
+
+		// A만 반품(고객 사유): A에는 할인이 없어 10,000 - 반품 배송비 3,000 = 7,000원
+		long firstClaim = claimId(claim(buyer, orderNo, returnClaim(itemIds.get(0), 1)));
+		refundPreview(firstClaim, null)
+				.andExpect(jsonPath("$.data.refundAmount").value(7000))
+				.andExpect(jsonPath("$.data.couponDiscountShare").value(0));
+		when(paymentGateway.cancelPartial(eq(PAYMENT_KEY), eq(REFUND_REASON), anyString(), eq(7000L), isNull()))
+				.thenReturn(pg(orderNo, PgStatus.OTHER, 29000, 22000));
+		complete(firstClaim, null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.refundAmount").value(7000))
+				.andExpect(jsonPath("$.data.couponDiscountShare").value(0));
+
+		// 남은 B를 판매자 사유로 반품: 상품 쿠폰 4,000원을 빼고 처음 배송비 3,000원까지 돌려준다.
+		long secondClaim = claimId(claim(buyer, orderNo, returnClaim(itemIds.get(1), 1)));
+		refundPreview(secondClaim, "false")
+				.andExpect(jsonPath("$.data.refundAmount").value(19000))
+				.andExpect(jsonPath("$.data.couponDiscountShare").value(4000))
+				.andExpect(jsonPath("$.data.couponRestored").value(false));
+		when(paymentGateway.cancelPartial(eq(PAYMENT_KEY), eq(REFUND_REASON), anyString(), eq(19000L), isNull()))
+				.thenReturn(pg(orderNo, PgStatus.OTHER, 29000, 3000));
+		complete(secondClaim, """
+				{"buyerPaysShipping":false,"restock":true}
+				""")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.refundAmount").value(19000))
+				.andExpect(jsonPath("$.data.couponDiscountShare").value(4000))
+				.andExpect(jsonPath("$.data.shippingFeeRefund").value(3000));
+		// 전체 반품 때 쿠폰을 돌려주지 않는 설정이다.
+		myCouponStatusIs(productCoupon, "USED");
+	}
+
+	@Test
 	void 취소_신청은_주문_전체이고_관리자가_완료하면_주문을_취소해_적립금을_돌려준다() throws Exception {
 		long sku = insertProductWithSku("취소 신청 상품", 10000, 10);
 		adjustPoints(buyer, 1000);
@@ -835,6 +885,10 @@ class ClaimApiTests {
 				.andExpect(jsonPath("$.data.status").value(status));
 	}
 
+	private long productOf(long skuId) {
+		return jdbcTemplate.queryForObject("select product_id from product_sku where id = ?", Long.class, skuId);
+	}
+
 	private List<Long> orderItemIds(String orderNo) {
 		return jdbcTemplate.queryForList("select id from order_item where order_id = ? order by id", Long.class,
 				orderId(orderNo));
@@ -842,14 +896,19 @@ class ClaimApiTests {
 
 	/** 받기 쿠폰(정액 할인)을 새로 만들어 회원이 받게 하고 받은 쿠폰 ID를 돌려준다. */
 	private long downloadNewCoupon(long memberId, long discount) throws Exception {
+		return downloadNewCoupon(memberId, discount, "");
+	}
+
+	/** extra는 쿠폰 종류·대상 같은 JSON 필드(#283) */
+	private long downloadNewCoupon(long memberId, long discount, String extra) throws Exception {
 		LocalDate today = LocalDate.now();
 		String coupon = mockMvc.perform(post("/api/v1/admin/coupons").with(admin())
 						.contentType(MediaType.APPLICATION_JSON).content("""
 								{"name":"반품 쿠폰","code":"R%s","benefitType":"AMOUNT","benefitValue":%d,
 								 "maxDiscountAmount":null,"minimumOrderAmount":0,"issueMethod":"DOWNLOAD","issueLimit":null,
-								 "validityMode":"PERIOD","startsAt":"%s","endsAt":"%s","paused":false,"notice":"안내"}
+								 "validityMode":"PERIOD","startsAt":"%s","endsAt":"%s","paused":false,"notice":"안내"%s}
 								""".formatted(UUID.randomUUID().toString().substring(0, 8), discount, today,
-								today.plusDays(5))))
+								today.plusDays(5), extra)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getContentAsString();
 		long couponId = ((Number) JsonPath.read(coupon, "$.data.id")).longValue();

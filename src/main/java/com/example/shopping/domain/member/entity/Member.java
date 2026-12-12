@@ -77,6 +77,31 @@ public class Member extends BaseTimeEntity {
 	@Column(name = "point_balance", nullable = false)
 	private long pointBalance;
 
+	/**
+	 * 사업자 회원 신청(#283). 신청하지 않았으면 모두 비어 있다. 승인(APPROVED)한 회원에게만 사업자 회원 할인을 적용한다.
+	 * 사업자등록번호는 숫자 10자리로 저장하고 로그에 남기지 않는다.
+	 */
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@Column(length = 10)
+	private BusinessStatus businessStatus;
+
+	@Column(length = 10)
+	private String businessRegistrationNumber;
+
+	@Column(length = 100)
+	private String businessCompanyName;
+
+	@Column(length = 50)
+	private String businessRepresentative;
+
+	private LocalDateTime businessRequestedAt;
+
+	private LocalDateTime businessReviewedAt;
+
+	@Column(length = 200)
+	private String businessRejectReason;
+
 	/** 비밀번호 없이 가입한 계정의 비밀번호 칸. BCrypt 형식이 아니라 어떤 비밀번호와도 맞지 않는다(#225). */
 	private static final String NO_PASSWORD = "!no-password!";
 
@@ -158,7 +183,54 @@ public class Member extends BaseTimeEntity {
 		this.phone = null;
 		this.passwordHash = "!withdrawn!" + id;
 		this.suspensionReason = null;
+		clearBusiness();
 		this.accessTokenVersion++;
+	}
+
+	/** 승인한 사업자 회원인지(#283). 사업자 회원 할인의 대상이다. */
+	public boolean isApprovedBusiness() {
+		return businessStatus == BusinessStatus.APPROVED;
+	}
+
+	/**
+	 * 사업자 회원 신청(#283). 심사 중이거나 승인된 신청과 내용이 같으면 그대로 두고, 내용을 바꾸거나 반려 뒤 다시 보내면
+	 * 심사 중(PENDING)으로 돌아간다(다시 승인할 때까지 사업자 회원 할인을 하지 않는다).
+	 *
+	 * @param registrationNumber 숫자 10자리 사업자등록번호
+	 */
+	public void requestBusiness(String registrationNumber, String companyName, String representative,
+			LocalDateTime requestedAt) {
+		boolean unchanged = businessStatus != null && businessStatus != BusinessStatus.REJECTED
+				&& registrationNumber.equals(businessRegistrationNumber) && companyName.equals(businessCompanyName)
+				&& representative.equals(businessRepresentative);
+		if (unchanged) {
+			return;
+		}
+		this.businessStatus = BusinessStatus.PENDING;
+		this.businessRegistrationNumber = registrationNumber;
+		this.businessCompanyName = companyName;
+		this.businessRepresentative = representative;
+		this.businessRequestedAt = requestedAt;
+		this.businessReviewedAt = null;
+		this.businessRejectReason = null;
+	}
+
+	/** 관리자의 사업자 회원 승인·반려(#283). 승인한 회원을 반려하면 사업자 회원 할인을 멈춘다. */
+	public void reviewBusiness(BusinessStatus status, String rejectReason, LocalDateTime reviewedAt) {
+		this.businessStatus = status;
+		this.businessReviewedAt = reviewedAt;
+		this.businessRejectReason = status == BusinessStatus.REJECTED ? rejectReason : null;
+	}
+
+	/** 사업자 회원 신청을 지운다(신청 취소·해지, 탈퇴). */
+	public void clearBusiness() {
+		this.businessStatus = null;
+		this.businessRegistrationNumber = null;
+		this.businessCompanyName = null;
+		this.businessRepresentative = null;
+		this.businessRequestedAt = null;
+		this.businessReviewedAt = null;
+		this.businessRejectReason = null;
 	}
 
 	public void changeStatus(MemberStatus status, String reason) {

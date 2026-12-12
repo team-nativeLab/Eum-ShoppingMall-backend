@@ -117,7 +117,14 @@ class AmountCheckConstraintMySqlTests {
 				// 리뷰 별점(1~5)과 상품의 리뷰 수·별점 합계(V28)
 				"ck_product_review_rating", "ck_product_review_count",
 				// 발주 수집 마감 기한(1~14일, V51)과 고객 업로드 크기(5MB 이하, V53)
-				"ck_supplier_order_deadline_days", "ck_customer_upload_size_bytes");
+				"ck_supplier_order_deadline_days", "ck_customer_upload_size_bytes",
+				// 상품별 배송비(V57)와 할인 설정(V58), 주문 할인 내역과 주문 상품별 할인·적립금(V61, #283)
+				"ck_product_shipping_fee", "ck_product_free_shipping_threshold",
+				"ck_discount_policy_business_rate", "ck_discount_policy_first_purchase_value",
+				"ck_discount_policy_first_purchase_max", "ck_discount_policy_first_purchase_minimum",
+				"ck_orders_coupon_discount_amount", "ck_orders_business_discount_amount",
+				"ck_orders_first_purchase_discount_amount", "ck_order_item_discount_amount",
+				"ck_order_item_points_amount");
 	}
 
 	private long insertSku() {

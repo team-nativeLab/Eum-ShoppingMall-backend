@@ -1,9 +1,14 @@
 package com.example.shopping.domain.benefit.service;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
@@ -12,13 +17,23 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.shopping.domain.benefit.dto.request.AdminCouponIssueRequest;
 import com.example.shopping.domain.benefit.dto.request.AdminCouponRequest;
+import com.example.shopping.domain.benefit.dto.response.AdminCouponIssueResponse;
 import com.example.shopping.domain.benefit.dto.response.AdminCouponResponse;
 import com.example.shopping.domain.benefit.entity.Coupon;
 import com.example.shopping.domain.benefit.entity.CouponBenefitType;
+import com.example.shopping.domain.benefit.entity.CouponIssueSkipReason;
+import com.example.shopping.domain.benefit.entity.CouponTargetType;
+import com.example.shopping.domain.benefit.entity.MemberCoupon;
 import com.example.shopping.domain.benefit.entity.CouponValidityMode;
 import com.example.shopping.domain.benefit.repository.CouponRepository;
 import com.example.shopping.domain.benefit.repository.MemberCouponRepository;
+import com.example.shopping.domain.member.entity.Member;
+import com.example.shopping.domain.member.entity.MemberStatus;
+import com.example.shopping.domain.member.repository.MemberRepository;
+import com.example.shopping.domain.product.repository.CategoryRepository;
+import com.example.shopping.domain.product.repository.ProductRepository;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.PageResponse;
@@ -35,6 +50,9 @@ public class AdminCouponService {
 
 	private final CouponRepository couponRepository;
 	private final MemberCouponRepository memberCouponRepository;
+	private final MemberRepository memberRepository;
+	private final ProductRepository productRepository;
+	private final CategoryRepository categoryRepository;
 
 	/** 최근 등록한 것부터 */
 	@Transactional(readOnly = true)
@@ -78,6 +96,52 @@ public class AdminCouponService {
 		couponRepository.delete(coupon);
 	}
 
+	/**
+	 * 관리자가 고른 회원에게 쿠폰을 발급한다(#283). 받는 방법과 상관없이 발급할 수 있고, 진행 중이 아니면 409(COUPON_NOT_ISSUABLE)다.
+	 * 이미 받았거나 정지·탈퇴했거나 회원 유형이 맞지 않는 회원, 발급 수량이 다 찬 뒤의 회원은 건너뛰고 까닭을 돌려준다.
+	 * 회원 행을 ID 순서대로 먼저 잠그고 발급 수를 늘린다(회원 쿠폰 받기와 같은 순서).
+	 */
+	public AdminCouponIssueResponse issue(Long couponId, AdminCouponIssueRequest request) {
+		Coupon coupon = find(couponId);
+		LocalDateTime now = LocalDateTime.now();
+		if (!coupon.issuableOn(now.toLocalDate())) {
+			throw new BusinessException(ErrorCode.COUPON_NOT_ISSUABLE);
+		}
+		// 발급 수 UPDATE가 영속성 컨텍스트를 비우므로 쿠폰·회원 값이 필요한 일을 먼저 한다.
+		coupon.loadTargets();
+		Set<Long> memberIds = new LinkedHashSet<>(request.memberIds());
+		Map<Long, Member> members = memberRepository.findAllByIdInForUpdate(memberIds).stream()
+				.collect(Collectors.toMap(Member::getId, Function.identity()));
+		Set<Long> owned = memberCouponRepository.findMemberIdsByCouponIdAndMemberIdIn(couponId, memberIds);
+		List<AdminCouponIssueResponse.Skipped> skipped = new ArrayList<>();
+		List<Long> targets = new ArrayList<>();
+		for (Long memberId : memberIds) {
+			Member member = members.get(memberId);
+			CouponIssueSkipReason reason = member == null ? CouponIssueSkipReason.MEMBER_NOT_FOUND
+					: member.getStatus() != MemberStatus.ACTIVE ? CouponIssueSkipReason.MEMBER_NOT_ACTIVE
+					: owned.contains(memberId) ? CouponIssueSkipReason.ALREADY_ISSUED
+					: !coupon.allowsMember(member.isApprovedBusiness()) ? CouponIssueSkipReason.MEMBER_TARGET_MISMATCH
+					: null;
+			if (reason == null) {
+				targets.add(memberId);
+			} else {
+				skipped.add(new AdminCouponIssueResponse.Skipped(memberId, reason));
+			}
+		}
+		int issued = 0;
+		for (Long memberId : targets) {
+			MemberCoupon memberCoupon = MemberCoupon.issue(memberId, coupon, now);
+			if (couponRepository.increaseIssued(couponId) == 0) {
+				skipped.add(new AdminCouponIssueResponse.Skipped(memberId, CouponIssueSkipReason.LIMIT_REACHED));
+				continue;
+			}
+			memberCouponRepository.save(memberCoupon);
+			issued++;
+		}
+		memberCouponRepository.flush();
+		return new AdminCouponIssueResponse(issued, skipped);
+	}
+
 	private Coupon find(Long couponId) {
 		return couponRepository.findById(couponId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.COUPON_NOT_FOUND));
@@ -93,7 +157,23 @@ public class AdminCouponService {
 		if (request.validityMode() == CouponValidityMode.ISSUE_DAYS && request.validityDays() == null) {
 			throw new BusinessException(ErrorCode.COUPON_VALIDITY_DAYS_REQUIRED);
 		}
-		return request.toFields();
+		Coupon.Fields fields = request.toFields();
+		if (fields.targetType() == CouponTargetType.PRODUCTS) {
+			if (fields.productIds().isEmpty()) {
+				throw new BusinessException(ErrorCode.COUPON_TARGET_REQUIRED);
+			}
+			if (productRepository.findAllById(fields.productIds()).size() != fields.productIds().size()) {
+				throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
+			}
+		} else if (fields.targetType() == CouponTargetType.CATEGORIES) {
+			if (fields.categoryIds().isEmpty()) {
+				throw new BusinessException(ErrorCode.COUPON_TARGET_REQUIRED);
+			}
+			if (categoryRepository.findAllById(fields.categoryIds()).size() != fields.categoryIds().size()) {
+				throw new BusinessException(ErrorCode.CATEGORY_NOT_FOUND);
+			}
+		}
+		return fields;
 	}
 
 	private Map<Long, Long> usedCounts(Collection<Long> couponIds) {

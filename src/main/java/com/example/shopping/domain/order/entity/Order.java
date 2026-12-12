@@ -9,6 +9,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import com.example.shopping.domain.member.entity.Member;
+import com.example.shopping.domain.product.entity.ProductShipping;
 import com.example.shopping.global.entity.BaseTimeEntity;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
@@ -90,22 +91,38 @@ public class Order extends BaseTimeEntity {
 	private LocalDateTime cancelledAt;
 
 	// 최종 결제 금액 = itemAmount - discountAmount - pointsUsed + shippingFee (서버 계산값만 신뢰)
+	// discountAmount = couponDiscountAmount + businessDiscountAmount + firstPurchaseDiscountAmount(#283)
 	@Column(nullable = false)
 	private long totalAmount;
 
 	@Column(nullable = false)
 	private long itemAmount;
 
-	// 쿠폰 할인 금액(#256). 쿠폰을 쓰지 않았으면 0
+	// 할인 합계(#256, #283). 쿠폰·사업자 회원·첫 구매 할인을 모두 더한 값이고 할인이 없으면 0
 	@Column(nullable = false)
 	private long discountAmount;
+
+	// 쿠폰 할인(상품 쿠폰 + 주문 쿠폰, #283)
+	@ColumnDefault("0")
+	@Column(nullable = false)
+	private long couponDiscountAmount;
+
+	// 사업자 회원 할인(#283)
+	@ColumnDefault("0")
+	@Column(nullable = false)
+	private long businessDiscountAmount;
+
+	// 첫 구매 할인(#283)
+	@ColumnDefault("0")
+	@Column(nullable = false)
+	private long firstPurchaseDiscountAmount;
 
 	// 쓴 적립금(#256). 주문이 결제 전에 끝나거나 전액 취소되면 돌려준다.
 	@ColumnDefault("0")
 	@Column(nullable = false)
 	private long pointsUsed;
 
-	// 쓴 쿠폰(받은 쿠폰 ID, #256). 쓰지 않았으면 null
+	// 쓴 주문 쿠폰(받은 쿠폰 ID, #256). 쓰지 않았으면 null. 상품 쿠폰은 주문 상품(OrderItem.memberCouponId)에 있다(#283).
 	private Long memberCouponId;
 
 	@Column(nullable = false)
@@ -171,26 +188,38 @@ public class Order extends BaseTimeEntity {
 		items.add(OrderItem.create(this, skuId, productName, optionName, price, quantity));
 	}
 
-	/** 품목을 다 담은 뒤 금액과 주문명을 확정한다. 배송비는 주문 시점의 정책으로 정해 저장한다. 금액이 상한을 넘으면 거절한다. */
-	public void finalizeAmounts(ShippingPolicy shippingPolicy) {
-		finalizeAmounts(shippingPolicy, shippingAddress.getZipCode());
+	/**
+	 * 품목을 다 담은 뒤 금액과 주문명을 확정한다. 배송비는 주문 시점의 정책으로 정해 저장한다. 금액이 상한을 넘으면 거절한다.
+	 *
+	 * @param itemShipping 품목마다(items와 같은 순서) 그 상품의 배송비 설정(#283)
+	 */
+	public void finalizeAmounts(ShippingPolicy shippingPolicy, List<ProductShipping> itemShipping) {
+		finalizeAmounts(shippingPolicy, shippingAddress.getZipCode(), itemShipping);
 	}
 
 	/**
 	 * 배송지 우편번호로 금액을 확정한다. 주문서 미리 계산(#256)은 배송지 없이 저장하지 않는 주문으로 같은 계산을 한다.
 	 *
-	 * @param zipCode 추가 배송비를 정할 우편번호. 없으면 null(추가 배송비 0)
+	 * @param zipCode      추가 배송비를 정할 우편번호. 없으면 null(추가 배송비 0)
+	 * @param itemShipping 품목마다(items와 같은 순서) 그 상품의 배송비 설정(#283)
 	 */
-	public void finalizeAmounts(ShippingPolicy shippingPolicy, String zipCode) {
+	public void finalizeAmounts(ShippingPolicy shippingPolicy, String zipCode, List<ProductShipping> itemShipping) {
+		if (itemShipping.size() != items.size()) {
+			throw new IllegalArgumentException("품목마다 배송비 설정이 있어야 합니다.");
+		}
 		try {
 			long sum = 0;
-			for (OrderItem item : items) {
-				sum = Math.addExact(sum, Math.multiplyExact(item.getOrderPrice(), item.getQuantity()));
+			List<ShippingPolicy.Line> lines = new ArrayList<>();
+			for (int i = 0; i < items.size(); i++) {
+				OrderItem item = items.get(i);
+				long amount = Math.multiplyExact(item.getOrderPrice(), item.getQuantity());
+				sum = Math.addExact(sum, amount);
+				lines.add(new ShippingPolicy.Line(itemShipping.get(i), amount));
 			}
 			this.itemAmount = sum;
-			// 제주·도서산간 추가 배송비는 무료배송이어도 받는다(#254).
+			// 제주·도서산간 추가 배송비는 무료배송이어도 받고, 상품별 배송비 상품이 있어도 주문마다 한 번 받는다(#254, #283).
 			this.remoteAreaFee = shippingPolicy.remoteAreaFeeFor(zipCode);
-			this.shippingFee = Math.addExact(shippingPolicy.shippingFeeFor(sum), remoteAreaFee);
+			this.shippingFee = Math.addExact(shippingPolicy.shippingFeeFor(lines), remoteAreaFee);
 			this.totalAmount = Math.addExact(sum, shippingFee);
 		} catch (ArithmeticException e) {
 			throw new BusinessException(ErrorCode.ORDER_AMOUNT_TOO_LARGE);
@@ -207,17 +236,39 @@ public class Order extends BaseTimeEntity {
 	}
 
 	/**
-	 * 금액을 확정한 뒤(finalizeAmounts) 쿠폰 할인과 적립금을 반영한다(#256). 배송비는 할인 전 상품 금액으로 정한 그대로다.
-	 * 할인과 적립금은 OrderBenefitService가 상품 금액을 넘지 않게 정한다.
+	 * 금액을 확정한 뒤(finalizeAmounts) 할인과 적립금을 반영한다(#256, #283). 배송비는 할인 전 상품 금액으로 정한 그대로다.
+	 * 주문 상품마다 나눈 몫(items와 같은 순서)을 함께 저장해 반품 환불이 그 상품의 몫만큼 돌려주게 한다.
+	 *
+	 * @param memberCouponId 쓴 주문 쿠폰. 없으면 null
+	 * @param itemBenefits   주문 상품마다 나눈 할인·적립금과 상품 쿠폰
 	 */
-	public void applyBenefits(Long memberCouponId, long discountAmount, long pointsUsed) {
-		if (discountAmount < 0 || pointsUsed < 0 || discountAmount + pointsUsed > itemAmount) {
+	public void applyBenefits(Long memberCouponId, List<OrderItem.Benefit> itemBenefits) {
+		if (itemBenefits.size() != items.size()) {
+			throw new IllegalArgumentException("주문 상품마다 할인 몫이 있어야 합니다.");
+		}
+		long coupon = 0;
+		long business = 0;
+		long first = 0;
+		long points = 0;
+		for (int i = 0; i < items.size(); i++) {
+			OrderItem.Benefit benefit = itemBenefits.get(i);
+			items.get(i).applyBenefit(benefit);
+			coupon += benefit.couponDiscount();
+			business += benefit.businessDiscount();
+			first += benefit.firstPurchaseDiscount();
+			points += benefit.points();
+		}
+		long discount = coupon + business + first;
+		if (discount + points > itemAmount) {
 			throw new BusinessException(ErrorCode.INVALID_INPUT);
 		}
 		this.memberCouponId = memberCouponId;
-		this.discountAmount = discountAmount;
-		this.pointsUsed = pointsUsed;
-		this.totalAmount = itemAmount - discountAmount - pointsUsed + shippingFee;
+		this.couponDiscountAmount = coupon;
+		this.businessDiscountAmount = business;
+		this.firstPurchaseDiscountAmount = first;
+		this.discountAmount = discount;
+		this.pointsUsed = points;
+		this.totalAmount = itemAmount - discount - points + shippingFee;
 	}
 
 	public boolean isExpired(LocalDateTime now) {

@@ -4,7 +4,9 @@ import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -14,7 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.shopping.domain.benefit.service.OrderBenefitService;
-import com.example.shopping.domain.benefit.service.OrderBenefitService.Benefits;
+import com.example.shopping.domain.benefit.service.OrderPricing;
 import com.example.shopping.domain.cart.entity.CartItemStatus;
 import com.example.shopping.domain.history.entity.StatusHistoryTarget;
 import com.example.shopping.domain.history.service.StatusHistoryService;
@@ -28,9 +30,13 @@ import com.example.shopping.domain.order.dto.response.OrderPreviewResponse;
 import com.example.shopping.domain.order.dto.response.OrderSummaryResponse;
 import com.example.shopping.domain.order.entity.Order;
 import com.example.shopping.domain.order.entity.OrderItem;
+import com.example.shopping.domain.order.entity.OrderStatus;
 import com.example.shopping.domain.order.entity.ShippingAddress;
 import com.example.shopping.domain.order.repository.OrderRepository;
 import com.example.shopping.domain.payment.repository.PaymentRepository;
+import com.example.shopping.domain.product.entity.Category;
+import com.example.shopping.domain.product.entity.Product;
+import com.example.shopping.domain.product.entity.ProductShipping;
 import com.example.shopping.domain.product.entity.ProductSku;
 import com.example.shopping.domain.product.repository.ProductSkuRepository;
 import com.example.shopping.global.exception.BusinessException;
@@ -50,6 +56,11 @@ public class OrderService {
 	private static final int PAYMENT_DEADLINE_MINUTES = 15;
 	private static final String ORDER_NO_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 	private static final int ORDER_NO_RANDOM_LENGTH = 16;
+	// 첫 구매로 치지 않는 주문(#283). 결제하지 않은 주문은 새 주문을 만들 때 만료되므로 주문서에서도 빼고 본다.
+	private static final Set<OrderStatus> NOT_PURCHASED = Set.of(OrderStatus.PENDING, OrderStatus.EXPIRED,
+			OrderStatus.CANCELED);
+	// 첫 구매 할인을 준 주문을 만들 때 마지막으로 확인한다. 그사이 만들어진 결제 대기 주문도 구매로 친다.
+	private static final Set<OrderStatus> ENDED_WITHOUT_PURCHASE = Set.of(OrderStatus.EXPIRED, OrderStatus.CANCELED);
 
 	private final OrderRepository orderRepository;
 	private final ProductSkuRepository productSkuRepository;
@@ -87,21 +98,30 @@ public class OrderService {
 
 		Order order = Order.create(memberId, newOrderNo(), address,
 				LocalDateTime.now().plusMinutes(PAYMENT_DEADLINE_MINUTES), idempotencyKey);
+		List<ProductShipping> itemShipping = new ArrayList<>();
+		List<Product> products = new ArrayList<>();
 		for (OrderCreateRequest.Item line : lines) {
 			ProductSku sku = findOrderable(line.skuId(), line.quantity());
 			order.addItem(sku.getId(), sku.getProduct().getName(), sku.getOptionName(), sku.getPrice(),
 					line.quantity());
+			itemShipping.add(ProductShipping.of(sku.getProduct()));
+			products.add(sku.getProduct());
 		}
-		// 상품 합계에 지금의 배송비 정책을 적용하고 주문 시점의 금액을 저장한다.
-		order.finalizeAmounts(shippingPolicyService.current());
+		// 상품 합계에 지금의 배송비 정책(상품별 배송비 포함)을 적용하고 주문 시점의 금액을 저장한다.
+		order.finalizeAmounts(shippingPolicyService.current(), itemShipping);
+		List<OrderPricing.Line> pricingLines = pricingLines(order, products);
 		LocalDateTime now = LocalDateTime.now();
-		Benefits benefits = applyBenefits(order, memberId, request.memberCouponId(), request.points(), now);
+		OrderPricing.Result benefits = applyBenefits(order, memberId, lines, pricingLines,
+				request.memberCouponId(), request.points(), firstPurchaseEligible(memberId), now);
 
 		// 재고를 먼저 잡아 두고(예약) 결제를 받는다. 결제하지 않으면 만료 작업이 되돌린다.
 		for (OrderItem item : order.getItems()) {
 			if (productSkuRepository.decreaseStock(item.getSkuId(), item.getQuantity()) == 0) {
 				throw new BusinessException(ErrorCode.OUT_OF_STOCK);
 			}
+		}
+		if (benefits.firstPurchaseDiscount() > 0) {
+			confirmFirstPurchase(memberId);
 		}
 		Order saved = orderRepository.save(order);
 		// 쿠폰·적립금은 주문 ID가 생긴 뒤 쓴다. 그사이 다른 주문이 먼저 썼으면 예외로 이 주문 전체(재고 차감 포함)를 되돌린다.
@@ -116,32 +136,91 @@ public class OrderService {
 	@Transactional(readOnly = true)
 	public OrderPreviewResponse preview(Long memberId, OrderPreviewRequest request) {
 		Order order = Order.create(memberId, null, null, null, null);
-		for (OrderCreateRequest.Item line : sortedLines(request.items())) {
+		List<OrderCreateRequest.Item> lines = sortedLines(request.items());
+		List<ProductShipping> itemShipping = new ArrayList<>();
+		List<Product> products = new ArrayList<>();
+		for (OrderCreateRequest.Item line : lines) {
 			ProductSku sku = findOrderable(line.skuId(), line.quantity());
 			order.addItem(sku.getId(), sku.getProduct().getName(), sku.getOptionName(), sku.getPrice(),
 					line.quantity());
+			itemShipping.add(ProductShipping.of(sku.getProduct()));
+			products.add(sku.getProduct());
 		}
-		order.finalizeAmounts(shippingPolicyService.current(), request.zipCode());
-		applyBenefits(order, memberId, request.memberCouponId(), request.points(), LocalDateTime.now());
+		order.finalizeAmounts(shippingPolicyService.current(), request.zipCode(), itemShipping);
+		List<OrderPricing.Line> pricingLines = pricingLines(order, products);
+		LocalDateTime now = LocalDateTime.now();
+		boolean firstPurchase = firstPurchaseEligible(memberId);
+		OrderPricing.Result result = applyBenefits(order, memberId, lines, pricingLines, request.memberCouponId(),
+				request.points(), firstPurchase, now);
+		List<OrderBenefitService.CouponOption> coupons = orderBenefitService.couponOptions(memberId, pricingLines,
+				lines.stream().map(OrderCreateRequest.Item::skuId).toList(), order.getShippingFee(), firstPurchase,
+				now);
 		return OrderPreviewResponse.of(order, orderBenefitService.balanceOf(memberId),
-				OrderBenefitService.MIN_PAYMENT_AMOUNT);
+				OrderBenefitService.MIN_PAYMENT_AMOUNT, result.couponsUsed(),
+				orderBenefitService.couponWithPointsAllowed(), orderBenefitService.productAndOrderCouponAllowed(),
+				coupons);
 	}
 
 	/**
-	 * 금액을 확정한 주문에 쿠폰 할인과 적립금을 반영한다. 결제할 수 없는 주문(상품 금액 0)이 재고만 잡아 두지 않도록 거절하고,
-	 * 쿠폰·적립금을 쓴 결제 금액이 PG 최소 금액보다 적으면 거절한다.
+	 * 금액을 확정한 주문에 할인·쿠폰·적립금을 반영한다(#256, #283). 결제할 수 없는 주문(상품 금액 0)이 재고만 잡아 두지 않도록
+	 * 거절하고, 고른 쿠폰·적립금 때문에 결제 금액이 PG 최소 금액보다 적어지면 거절한다(자동 할인은 최소 금액 아래로 깎지 않는다).
+	 *
+	 * @param lines        주문 상품(옵션 ID 순). 상품 쿠폰을 담고 있다
+	 * @param pricingLines lines와 같은 순서의 계산용 상품
 	 */
-	private Benefits applyBenefits(Order order, Long memberId, Long memberCouponId, long points,
+	private OrderPricing.Result applyBenefits(Order order, Long memberId, List<OrderCreateRequest.Item> lines,
+			List<OrderPricing.Line> pricingLines, Long orderCouponId, long points, boolean firstPurchaseEligible,
 			LocalDateTime now) {
 		if (order.getItemAmount() <= 0 || order.getTotalAmount() <= 0) {
 			throw new BusinessException(ErrorCode.ORDER_AMOUNT_INVALID);
 		}
-		Benefits benefits = orderBenefitService.quote(memberId, memberCouponId, points, order.getItemAmount(), now);
-		order.applyBenefits(benefits.memberCouponId(), benefits.discount(), benefits.points());
-		if (benefits.any() && order.getTotalAmount() < OrderBenefitService.MIN_PAYMENT_AMOUNT) {
+		OrderPricing.Result result = orderBenefitService.quote(memberId, pricingLines,
+				lines.stream().map(OrderCreateRequest.Item::memberCouponId).toList(), orderCouponId, points,
+				order.getShippingFee(), firstPurchaseEligible, now);
+		order.applyBenefits(result.orderCouponId(), result.lines().stream()
+				.map(line -> new OrderItem.Benefit(line.couponDiscount(), line.businessDiscount(),
+						line.firstPurchaseDiscount(), line.points(), line.memberCouponId()))
+				.toList());
+		if ((result.couponsUsed() || result.points() > 0)
+				&& order.getTotalAmount() < OrderBenefitService.MIN_PAYMENT_AMOUNT) {
 			throw new BusinessException(ErrorCode.ORDER_PAYMENT_AMOUNT_TOO_SMALL);
 		}
-		return benefits;
+		return result;
+	}
+
+	/** 첫 구매 할인을 받을 수 있는지(#283). 결제 대기·만료·취소 주문만 있으면 첫 구매로 본다. */
+	private boolean firstPurchaseEligible(Long memberId) {
+		return orderBenefitService.firstPurchaseEnabled()
+				&& !orderRepository.existsByMemberIdAndStatusNotIn(memberId, NOT_PURCHASED);
+	}
+
+	/**
+	 * 첫 구매 할인을 준 주문을 저장하기 직전에 회원 행을 잠그고 다른 주문이 없는지 다시 본다(#283). 같은 회원이 동시에 주문해도
+	 * 첫 구매 할인은 한 주문만 받는다. 잠그고 읽어야 그사이 다른 요청이 만든 주문이 보인다.
+	 */
+	private void confirmFirstPurchase(Long memberId) {
+		memberRepository.findByIdForUpdate(memberId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.ACCOUNT_SUSPENDED));
+		if (!orderRepository.lockOrdersOfMemberNotIn(memberId, ENDED_WITHOUT_PURCHASE).isEmpty()) {
+			throw new BusinessException(ErrorCode.FIRST_PURCHASE_DISCOUNT_UNAVAILABLE);
+		}
+	}
+
+	/**
+	 * 할인 계산에 쓰는 주문 상품(items와 같은 순서). 카테고리는 상위 카테고리까지 모은다(카테고리 쿠폰·사업자 할인 대상).
+	 * 금액을 확정한(finalizeAmounts, 상한 확인) 뒤에 부른다.
+	 */
+	private static List<OrderPricing.Line> pricingLines(Order order, List<Product> products) {
+		List<OrderPricing.Line> lines = new ArrayList<>();
+		for (int i = 0; i < products.size(); i++) {
+			Product product = products.get(i);
+			Set<Long> chain = new HashSet<>();
+			for (Category category = product.getCategory(); category != null && chain.add(category.getId());) {
+				category = category.getParent();
+			}
+			lines.add(new OrderPricing.Line(product.getId(), chain, order.getItems().get(i).amount()));
+		}
+		return lines;
 	}
 
 	@Transactional(readOnly = true)

@@ -246,14 +246,18 @@ class OpenApiDocsTests {
 				"403", List.of("ACCOUNT_SUSPENDED"),
 				"404", List.of("SKU_NOT_FOUND", "COUPON_NOT_FOUND"),
 				"409", List.of("PRICE_HIDDEN_PRODUCT", "PRODUCT_NOT_ON_SALE", "OUT_OF_STOCK", "ORDER_AMOUNT_INVALID",
-						"COUPON_NOT_APPLICABLE", "COUPON_MINIMUM_ORDER_NOT_MET", "POINTS_INSUFFICIENT", "CONCURRENT_UPDATE"),
+						"COUPON_NOT_APPLICABLE", "COUPON_MINIMUM_ORDER_NOT_MET", "POINTS_INSUFFICIENT", "CONCURRENT_UPDATE",
+						"COUPON_TARGET_MISMATCH", "COUPON_MEMBER_TARGET_MISMATCH", "COUPON_NOT_COMBINABLE",
+						"COUPON_WITH_POINTS_NOT_ALLOWED", "FIRST_PURCHASE_DISCOUNT_UNAVAILABLE"),
 				"400", List.of("INVALID_INPUT", "POINTS_EXCEED_ORDER", "ORDER_PAYMENT_AMOUNT_TOO_SMALL",
-						"ORDER_AMOUNT_TOO_LARGE")));
+						"ORDER_AMOUNT_TOO_LARGE", "COUPON_TYPE_MISMATCH")));
 		// 미리 계산은 회원 상태를 보지 않고 주문을 만들지 않는다(403·동시 주문 충돌 없음).
 		Map<String, List<String>> preview = errorCodes(web, "post", "/api/v1/orders/preview");
 		assertThat(preview).doesNotContainKey("403").containsEntry("404", List.of("SKU_NOT_FOUND", "COUPON_NOT_FOUND"));
-		assertThat(preview.get("409")).contains("COUPON_NOT_APPLICABLE", "POINTS_INSUFFICIENT")
-				.doesNotContain("CONCURRENT_UPDATE");
+		assertThat(preview.get("409")).contains("COUPON_NOT_APPLICABLE", "POINTS_INSUFFICIENT",
+						"COUPON_TARGET_MISMATCH", "COUPON_NOT_COMBINABLE", "COUPON_WITH_POINTS_NOT_ALLOWED")
+				.doesNotContain("CONCURRENT_UPDATE", "FIRST_PURCHASE_DISCOUNT_UNAVAILABLE");
+		assertThat(preview.get("400")).contains("COUPON_TYPE_MISMATCH");
 		// 3-6: 담기 실패 코드(선택 Idempotency-Key 포함)가 모두 문서에 있다.
 		assertThat(errorCodes(web, "post", "/api/v1/cart/items")).containsAllEntriesOf(Map.of(
 				"400", List.of("INVALID_INPUT", "CART_LIMIT_EXCEEDED", "IDEMPOTENCY_KEY_INVALID"),
@@ -391,8 +395,9 @@ class OpenApiDocsTests {
 		mockMvc.perform(get("/v3/api-docs/admin"))
 				.andExpect(jsonPath("$.info.description").value(containsString("화면 연동 안내 (관리자)")))
 				.andExpect(jsonPath("$.info.description").value(containsString("숨김이면서 품절")))
-				// 상품 편집·설정 화면의 배송 필드 중 서버에 없는 값(#237)
-				.andExpect(jsonPath("$.info.description").value(containsString("상품별 배송비와 배송 방식은 없습니다")))
+				// 상품 편집·설정 화면의 배송 필드 중 서버에 없는 값(#237). 상품별 배송비는 #283에서 생겼다.
+				.andExpect(jsonPath("$.info.description").value(containsString("상품별 배송 방식은 없습니다")))
+				.andExpect(jsonPath("$.info.description").value(containsString("상품별 배송비(#283)는 상품 등록·수정의 `shippingFeeType`")))
 				.andExpect(jsonPath("$.info.description").value(containsString("서버에 없는 기능")));
 	}
 

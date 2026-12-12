@@ -29,6 +29,11 @@ public interface MemberCouponRepository extends JpaRepository<MemberCoupon, Long
 	@Query("select mc.coupon.id from MemberCoupon mc where mc.memberId = :memberId")
 	Set<Long> findCouponIdsByMemberId(@Param("memberId") Long memberId);
 
+	/** 이 쿠폰을 이미 받은 회원 중 memberIds에 있는 회원 */
+	@Query("select mc.memberId from MemberCoupon mc where mc.coupon.id = :couponId and mc.memberId in :memberIds")
+	Set<Long> findMemberIdsByCouponIdAndMemberIdIn(@Param("couponId") Long couponId,
+			@Param("memberIds") Collection<Long> memberIds);
+
 	/** 쿠폰별로 주문에 쓴 수. 결과는 {쿠폰 ID, 수} */
 	@Query("""
 			select mc.coupon.id, count(mc) from MemberCoupon mc

@@ -5,6 +5,7 @@ import java.util.List;
 import com.example.shopping.domain.product.entity.Certification;
 import com.example.shopping.domain.product.entity.ProductDescriptionFormat;
 import com.example.shopping.domain.product.entity.ProductStatus;
+import com.example.shopping.domain.product.entity.ShippingFeeType;
 import com.example.shopping.global.validation.ValidationPatterns;
 
 import jakarta.validation.Valid;
@@ -44,6 +45,11 @@ import jakarta.validation.constraints.Size;
  * @param featured          베스트 상품 목록(?collection=featured)에 넣을지(#207). 생략하면 그대로
  * @param todayDeal         오늘의 상품 목록(?collection=today)에 넣을지(#207). 생략하면 그대로
  * @param supplierId        발주처 ID(#208). 없는 발주처는 404. 생략하면 그대로
+ * @param shippingFeeType       상품별 배송비 방식(#283). DEFAULT(쇼핑몰 기본 정책), FREE(무료), FIXED(고정 배송비),
+ *                              CONDITIONAL_FREE(이 상품 금액이 기준 이상이면 무료). 생략하면 그대로
+ * @param shippingFee           상품별 배송비(원). FIXED·CONDITIONAL_FREE에 필요하고 다른 방식이면 무시한다
+ * @param freeShippingThreshold 조건부 무료 기준(원). CONDITIONAL_FREE에 필요하고 다른 방식이면 무시한다.
+ *                              필요한 값이 없으면 400(PRODUCT_SHIPPING_FEE_INVALID)
  */
 public record ProductUpdateRequest(
 		Long categoryId,
@@ -109,6 +115,16 @@ public record ProductUpdateRequest(
 		Boolean todayDeal,
 
 		@Positive(message = "발주처를 확인해 주세요.")
-		Long supplierId)
+		Long supplierId,
+
+		ShippingFeeType shippingFeeType,
+
+		@PositiveOrZero(message = "배송비는 0원 이상이어야 합니다.")
+		@Max(value = 1_000_000, message = "배송비는 100만 원 이하로 입력해 주세요.")
+		Long shippingFee,
+
+		@Positive(message = "무료배송 기준 금액은 1원 이상이어야 합니다.")
+		@Max(value = ValidationPatterns.MAX_PRICE, message = "무료배송 기준 금액이 너무 큽니다.")
+		Long freeShippingThreshold)
 		implements ProductDetailFields {
 }

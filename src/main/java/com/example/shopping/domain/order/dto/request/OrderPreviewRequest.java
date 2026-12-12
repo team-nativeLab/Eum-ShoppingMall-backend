@@ -20,7 +20,8 @@ import jakarta.validation.constraints.Size;
  *
  * @param items          주문할 옵션과 수량. 같은 옵션을 두 번 넣으면 400
  * @param zipCode        배송지 우편번호(숫자 5자리, 제주·도서산간 추가 배송비 계산). 아직 배송지를 고르지 않았으면 null
- * @param memberCouponId 쓸 쿠폰(GET /api/v1/me/coupons의 id). 쓰지 않으면 null
+ * @param memberCouponId 쓸 주문 쿠폰(GET /api/v1/me/coupons의 id, couponType ORDER). 쓰지 않으면 null.
+ *                       상품 쿠폰은 items[].memberCouponId로 보낸다(#283)
  * @param pointsToUse    쓸 적립금(원). 쓰지 않으면 0이나 null
  */
 public record OrderPreviewRequest(

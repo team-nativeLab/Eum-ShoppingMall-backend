@@ -13,6 +13,8 @@ import org.hibernate.type.SqlTypes;
 import org.springframework.util.StringUtils;
 
 import com.example.shopping.global.entity.BaseTimeEntity;
+import com.example.shopping.global.exception.BusinessException;
+import com.example.shopping.global.exception.ErrorCode;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.CollectionTable;
@@ -143,6 +145,19 @@ public class Product extends BaseTimeEntity {
 	@Column(length = 100)
 	private String shippingEstimate;
 
+	// 상품별 배송비 방식(#283). DEFAULT면 쇼핑몰 기본 배송비 정책을 따른다.
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@ColumnDefault("'DEFAULT'")
+	@Column(nullable = false, length = 20)
+	private ShippingFeeType shippingFeeType = ShippingFeeType.DEFAULT;
+
+	// 상품별 배송비(원). FIXED·CONDITIONAL_FREE에서만 쓰고 다른 방식이면 null
+	private Long shippingFee;
+
+	// 조건부 무료 기준(원). 이 상품 금액이 이 값 이상이면 무료. CONDITIONAL_FREE에서만 쓰고 다른 방식이면 null
+	private Long freeShippingThreshold;
+
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@ColumnDefault("'PLAIN'")
@@ -270,6 +285,27 @@ public class Product extends BaseTimeEntity {
 			this.specifications.clear();
 			this.specifications.addAll(detail.specifications());
 		}
+	}
+
+	/**
+	 * 상품별 배송비(#283). 보낸 값만 바꾸고 나머지는 지금 값을 쓴 뒤, 방식에 맞는지 확인한다.
+	 * 방식에 쓰지 않는 금액은 지운다(DEFAULT·FREE면 배송비와 기준, FIXED면 기준).
+	 */
+	public void changeShipping(ShippingFeeType type, Long fee, Long threshold) {
+		if (type == null && fee == null && threshold == null) {
+			return;
+		}
+		ShippingFeeType nextType = type == null ? this.shippingFeeType : type;
+		Long nextFee = fee == null ? this.shippingFee : fee;
+		Long nextThreshold = threshold == null ? this.freeShippingThreshold : threshold;
+		boolean needsFee = nextType == ShippingFeeType.FIXED || nextType == ShippingFeeType.CONDITIONAL_FREE;
+		boolean needsThreshold = nextType == ShippingFeeType.CONDITIONAL_FREE;
+		if ((needsFee && nextFee == null) || (needsThreshold && nextThreshold == null)) {
+			throw new BusinessException(ErrorCode.PRODUCT_SHIPPING_FEE_INVALID);
+		}
+		this.shippingFeeType = nextType;
+		this.shippingFee = needsFee ? nextFee : null;
+		this.freeShippingThreshold = needsThreshold ? nextThreshold : null;
 	}
 
 	/** 상세 화면 정보. 의미는 updateDetail 참고 */
