@@ -22,16 +22,17 @@ public record HomeResponse(List<BannerItem> banners, List<ProductSummaryResponse
 		List<HomeLayout.ServiceBenefit> serviceBenefits, List<ProductSummaryResponse> featuredProducts) {
 
 	/**
-	 * 홈 배너 한 장
+	 * 홈 배너 한 장. 배너는 1~3번 칸으로 고정이고(#285), 이미지를 올린 칸만 칸 번호 순서로 나온다.
 	 *
 	 * @param id       배너 ID
+	 * @param slot     칸 번호(1~3). 이미지가 없는 칸은 빠지므로 번호가 건너뛸 수 있다.
 	 * @param imageUrl 배너 이미지 주소
 	 * @param linkUrl  배너를 눌렀을 때 이동할 주소. 없으면 null
 	 */
-	public record BannerItem(Long id, String imageUrl, String linkUrl) {
+	public record BannerItem(Long id, int slot, String imageUrl, String linkUrl) {
 
 		public static BannerItem from(Banner banner) {
-			return new BannerItem(banner.getId(), banner.getImageUrl(), banner.getLinkUrl());
+			return new BannerItem(banner.getId(), banner.getSlot(), banner.getImageUrl(), banner.getLinkUrl());
 		}
 	}
 }

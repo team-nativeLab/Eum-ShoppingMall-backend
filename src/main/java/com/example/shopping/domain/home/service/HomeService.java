@@ -45,7 +45,7 @@ public class HomeService {
 			HomeLayout layout = siteSettingStore.find(SiteSetting.HOME_LAYOUT, HomeLayout.class)
 					.orElseGet(HomeLayout::empty);
 			return new HomeResponse(
-					bannerRepository.findByVisibleTrueOrderBySortOrderAscIdAsc().stream()
+					bannerRepository.findAllByOrderBySlotAsc().stream()
 							.map(HomeResponse.BannerItem::from)
 							.toList(),
 					productRepository.findTop8ByStatusInOrderByIdDesc(ProductStatus.CUSTOMER_VISIBLE).stream()

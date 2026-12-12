@@ -2,7 +2,9 @@ package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -28,6 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
@@ -1168,46 +1171,59 @@ class AdminApiTests {
 	// ───────── 배너 ─────────
 
 	@Test
-	void 배너를_등록_수정_삭제한다() throws Exception {
-		long secondId = idOf(postJson("/api/v1/admin/banners", """
-				{"imageUrl":"/files/second.png","sortOrder":2}
-				""").andExpect(status().isCreated()).andExpect(jsonPath("$.data.visible").value(true)));
-		long firstId = idOf(postJson("/api/v1/admin/banners", """
-				{"imageUrl":"/files/first.png","linkUrl":"/products/1","sortOrder":1,"visible":false}
-				""").andExpect(status().isCreated()));
-
+	void 배너는_세_칸으로_고정이고_칸별_이미지만_파일로_바꾼다() throws Exception {
 		mockMvc.perform(get("/api/v1/admin/banners"))
-				.andExpect(jsonPath("$.data.length()").value(2))
-				.andExpect(jsonPath("$.data[0].id").value(firstId))
-				.andExpect(jsonPath("$.data[0].visible").value(false));
-
-		patchJson("/api/v1/admin/banners/" + firstId, """
-				{"linkUrl":"","visible":true}
-				""")
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.data.imageUrl").value("/files/first.png"))
-				.andExpect(jsonPath("$.data.linkUrl").doesNotExist())
-				.andExpect(jsonPath("$.data.visible").value(true));
+				.andExpect(jsonPath("$.data.length()").value(3))
+				.andExpect(jsonPath("$.data[*].slot").value(contains(1, 2, 3)))
+				.andExpect(jsonPath("$.data[1].imageUrl").doesNotExist());
 
-		postJson("/api/v1/admin/banners", """
-				{"imageUrl":"/files/x.png","linkUrl":"javascript:alert(1)"}
-				""").andExpect(status().isBadRequest());
-		postJson("/api/v1/admin/banners", """
-				{"linkUrl":"/products/1"}
-				""").andExpect(status().isBadRequest());
+		byte[] png = com.example.shopping.support.TestImages.png();
+		String first = JsonPath.read(mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}/image", 2)
+						.file(new MockMultipartFile("file", "banner.png", "image/png", png)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.slot").value(2))
+				.andExpect(jsonPath("$.data.imageUrl").value(matchesPattern("/files/[0-9a-f-]{36}\\.png")))
+				.andExpect(jsonPath("$.data.updatedAt").exists())
+				.andReturn().getResponse().getContentAsString(), "$.data.imageUrl");
+		// 같은 칸에 다시 올리면 이미지만 바뀐다.
+		mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}/image", 2)
+						.file(new MockMultipartFile("file", "banner.jpg", "image/jpeg",
+								com.example.shopping.support.TestImages.jpeg())))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.imageUrl").value(matchesPattern("/files/[0-9a-f-]{36}\\.jpg")));
+		mockMvc.perform(get("/api/v1/admin/banners"))
+				.andExpect(jsonPath("$.data.length()").value(3))
+				.andExpect(jsonPath("$.data[0].imageUrl").doesNotExist())
+				.andExpect(jsonPath("$.data[1].imageUrl").value(not(first)))
+				.andExpect(jsonPath("$.data[2].imageUrl").doesNotExist());
+		assertThat(jdbcTemplate.queryForObject("select count(*) from banner", Long.class)).isEqualTo(1L);
 
-		mockMvc.perform(delete("/api/v1/admin/banners/{id}", secondId)).andExpect(status().isOk());
-		mockMvc.perform(get("/api/v1/admin/banners")).andExpect(jsonPath("$.data.length()").value(1));
-		mockMvc.perform(delete("/api/v1/admin/banners/{id}", secondId))
+		// 1~3번이 아닌 칸, 이미지가 아닌 파일, 파일 없는 요청은 거절한다.
+		mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}/image", 4)
+						.file(new MockMultipartFile("file", "banner.png", "image/png", png)))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value("BANNER_NOT_FOUND"));
+		mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}/image", 1)
+						.file(new MockMultipartFile("file", "banner.png", "image/png", "<html>".getBytes())))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_FILE"));
+		mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}/image", 1))
+				.andExpect(status().isBadRequest());
+
+		// 등록·수정·삭제 API는 없다.
+		postJson("/api/v1/admin/banners", """
+				{"imageUrl":"/files/first.png"}
+				""").andExpect(status().isMethodNotAllowed());
+		patchJson("/api/v1/admin/banners/1", """
+				{"visible":false}
+				""").andExpect(status().is4xxClientError());
+		mockMvc.perform(delete("/api/v1/admin/banners/{id}", 1)).andExpect(status().is4xxClientError());
+		assertThat(jdbcTemplate.queryForObject("select count(*) from banner", Long.class)).isEqualTo(1L);
 	}
 
 	@Test
-	void 상품과_배너_이미지는_업로드_API가_돌려준_주소만_받는다() throws Exception {
-		postJson("/api/v1/admin/banners", """
-				{"imageUrl":"https://tracker.example.com/a.png"}
-				""").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
+	void 상품_이미지는_업로드_API가_돌려준_주소만_받는다() throws Exception {
 		postJson("/api/v1/admin/products", """
 				{"name":"안전모","basePrice":1000,"status":"HIDDEN","imageUrl":"/files/../application.yaml"}
 				""").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
