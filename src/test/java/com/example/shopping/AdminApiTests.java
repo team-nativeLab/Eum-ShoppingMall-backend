@@ -19,14 +19,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
@@ -63,6 +68,9 @@ class AdminApiTests {
 
 	@Autowired
 	private MockMvc mockMvc;
+
+	@Value("${upload.dir}")
+	private String uploadDir;
 
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
@@ -632,7 +640,7 @@ class AdminApiTests {
 	@Test
 	void 금액_미표시로_등록한_상품은_관리자에게만_가격이_보인다() throws Exception {
 		long productId = idOf(postJson("/api/v1/admin/products", """
-				{"name":"산업용 안전모","description":"충격 흡수","imageUrl":"/files/helmet.png",
+				{"name":"산업용 안전모","description":"충격 흡수",
 				 "basePrice":35000,"priceVisible":false,
 				 "skus":[{"optionName":"흰색","price":35000,"stock":10},{"optionName":"노랑","price":36000,"stock":0}]}
 				""")
@@ -649,7 +657,6 @@ class AdminApiTests {
 		mockMvc.perform(get("/api/v1/products/{id}", productId))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.priceVisible").value(false))
-				.andExpect(jsonPath("$.data.imageUrl").value("/files/helmet.png"))
 				.andExpect(jsonPath("$.data.skus[1].soldOut").value(true))
 				.andExpect(content().string(not(containsString("35000"))))
 				.andExpect(content().string(not(containsString("36000"))));
@@ -850,9 +857,6 @@ class AdminApiTests {
 				""").andExpect(status().isBadRequest());
 		postJson("/api/v1/admin/products", """
 				{"name":"안전모","basePrice":1000,"status":"DELETED"}
-				""").andExpect(status().isBadRequest());
-		postJson("/api/v1/admin/products", """
-				{"name":"안전모","basePrice":1000,"imageUrl":"javascript:alert(1)"}
 				""").andExpect(status().isBadRequest());
 		postJson("/api/v1/admin/products", """
 				{"name":"안전모","basePrice":1000,"skus":[{"optionName":"흰색","price":1000,"stock":-1}]}
@@ -1223,25 +1227,46 @@ class AdminApiTests {
 	}
 
 	@Test
-	void 상품_이미지는_업로드_API가_돌려준_주소만_받는다() throws Exception {
+	void 상품_이미지는_파일로만_받고_잘못되면_아무것도_저장하지_않는다() throws Exception {
+		byte[] png = com.example.shopping.support.TestImages.png();
+		long storedFiles = uploadedFileCount();
+
+		// 한 장이라도 이미지가 아니면 앞의 이미지도 저장하지 않는다.
+		mockMvc.perform(multipart("/api/v1/admin/products")
+						.file(jsonPart("{\"name\":\"파일 안전모\",\"basePrice\":1000,\"status\":\"HIDDEN\"}"))
+						.file(new MockMultipartFile("images", "a.png", "image/png", png))
+						.file(new MockMultipartFile("images", "b.png", "image/png", "<html>".getBytes())))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_FILE"));
+		// 상품 정보가 잘못돼도 파일을 저장하지 않는다.
+		mockMvc.perform(multipart("/api/v1/admin/products")
+						.file(jsonPart("{\"name\":\"파일 안전모\",\"basePrice\":1000,\"status\":\"DELETED\"}"))
+						.file(new MockMultipartFile("images", "a.png", "image/png", png)))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(multipart("/api/v1/admin/products")
+						.file(jsonPart("{\"basePrice\":1000}"))
+						.file(new MockMultipartFile("images", "a.png", "image/png", png)))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors[0].field").value("name"));
+		// 상품 정보 파트는 JSON(application/json)이어야 한다.
+		mockMvc.perform(multipart("/api/v1/admin/products")
+						.file(new MockMultipartFile("request", "", MediaType.TEXT_PLAIN_VALUE,
+								"{\"name\":\"파일 안전모\",\"basePrice\":1000}".getBytes(StandardCharsets.UTF_8)))
+						.file(new MockMultipartFile("images", "a.png", "image/png", png)))
+				.andExpect(status().isUnsupportedMediaType())
+				.andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
+		assertThat(uploadedFileCount()).isEqualTo(storedFiles);
+		assertThat(jdbcTemplate.queryForObject("select count(*) from product where name = '파일 안전모'", Long.class))
+				.isZero();
+
+		// 요청 JSON에 이미지 주소를 넣어도 쓰지 않는다.
 		postJson("/api/v1/admin/products", """
-				{"name":"안전모","basePrice":1000,"status":"HIDDEN","imageUrl":"/files/../application.yaml"}
-				""").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
-
-		long productId = idOf(postJson("/api/v1/admin/products", """
-				{"name":"안전모","basePrice":1000,"status":"HIDDEN","imageUrl":"/files/helmet.png"}
-				"""));
-		patchJson("/api/v1/admin/products/" + productId, """
-				{"imageUrl":"https://tracker.example.com/a.png"}
-				""").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
-
-		// 제한 전에 저장한 외부 주소는 수정 화면이 그대로 다시 보내도 통과한다.
-		jdbcTemplate.update("update product set image_url = ? where id = ?", "https://old.example.com/a.png",
-				productId);
-		entityManager.clear();
-		patchJson("/api/v1/admin/products/" + productId, """
-				{"name":"새 안전모","imageUrl":"https://old.example.com/a.png"}
-				""").andExpect(status().isOk());
+				{"name":"주소 안전모","basePrice":1000,"status":"HIDDEN","imageUrl":"/files/helmet.png",
+				 "images":[{"url":"/files/helmet.png"}]}
+				""")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.imageUrl").doesNotExist())
+				.andExpect(jsonPath("$.data.images.length()").value(0));
 	}
 
 	// ───────── 파일 업로드 ─────────
@@ -1333,6 +1358,22 @@ class AdminApiTests {
 	}
 
 	// ───────── 도우미 ─────────
+
+	private static MockMultipartFile jsonPart(String body) {
+		return new MockMultipartFile("request", "", MediaType.APPLICATION_JSON_VALUE,
+				body.getBytes(StandardCharsets.UTF_8));
+	}
+
+	/** 공개 업로드 폴더에 있는 파일 수 */
+	private long uploadedFileCount() throws IOException {
+		Path dir = Path.of(uploadDir);
+		if (!Files.isDirectory(dir)) {
+			return 0;
+		}
+		try (Stream<Path> files = Files.list(dir)) {
+			return files.filter(Files::isRegularFile).count();
+		}
+	}
 
 	private ResultActions postJson(String url, String body) throws Exception {
 		return mockMvc.perform(post(url).contentType(MediaType.APPLICATION_JSON).content(body));

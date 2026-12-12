@@ -253,10 +253,7 @@ public class Product extends BaseTimeEntity {
 		}
 	}
 
-	/**
-	 * 상세 화면 정보. null인 항목은 바꾸지 않는다. 글은 빈 문자열을 주면 지우고, 갤러리·사양은 보낸 목록으로 통째로 바꾼다.
-	 * 갤러리를 바꾸면 대표 이미지도 첫 이미지로 맞춘다(갤러리를 비우면 대표 이미지도 지운다).
-	 */
+	/** 상세 화면 정보. null인 항목은 바꾸지 않는다. 글은 빈 문자열을 주면 지우고, 사양은 보낸 목록으로 통째로 바꾼다. */
 	public void updateDetail(Detail detail) {
 		if (detail.productCode() != null) {
 			this.productCode = blankToNull(detail.productCode());
@@ -275,11 +272,6 @@ public class Product extends BaseTimeEntity {
 		}
 		if (detail.descriptionFormat() != null) {
 			this.descriptionFormat = detail.descriptionFormat();
-		}
-		if (detail.images() != null) {
-			this.images.clear();
-			this.images.addAll(detail.images());
-			this.imageUrl = images.isEmpty() ? null : images.get(0).getUrl();
 		}
 		if (detail.specifications() != null) {
 			this.specifications.clear();
@@ -310,8 +302,15 @@ public class Product extends BaseTimeEntity {
 
 	/** 상세 화면 정보. 의미는 updateDetail 참고 */
 	public record Detail(String productCode, String modelName, String summary, String countryOfOrigin,
-			String shippingEstimate, ProductDescriptionFormat descriptionFormat, List<ProductImage> images,
+			String shippingEstimate, ProductDescriptionFormat descriptionFormat,
 			List<ProductSpecification> specifications) {
+	}
+
+	/** 상세 갤러리를 통째로 바꾸고 대표 이미지를 첫 이미지로 맞춘다(#285). */
+	public void replaceImages(List<ProductImage> images) {
+		this.images.clear();
+		this.images.addAll(images);
+		this.imageUrl = this.images.isEmpty() ? null : this.images.get(0).getUrl();
 	}
 
 	public void addSku(String optionName, long price, int stock) {

@@ -241,7 +241,10 @@ final class OpenApiGuide {
 			- **대시보드:** `GET /api/v1/admin/dashboard`
 			- **상품:** 목록 `GET /api/v1/admin/products`, 상세 `GET /api/v1/admin/products/{productId}`, \
 			등록 `POST /api/v1/admin/products`, 수정 `PATCH /api/v1/admin/products/{productId}`, \
-			삭제 `DELETE /api/v1/admin/products/{productId}`
+			삭제 `DELETE /api/v1/admin/products/{productId}`. 이미지는 등록·수정 요청에 파일로 같이 보냅니다(#285): \
+			multipart로 `request`(상품 정보 JSON, 파트 Content-Type `application/json`)와 `images`(파일 최대 10장, 보낸 순서가 갤러리 순서이고 \
+			첫 장이 대표 이미지)를 보내면 응답 `imageUrl`·`images[].url`로 주소가 옵니다. 수정에 `images`를 보내면 갤러리를 통째로 바꾸고, \
+			보내지 않으면 이미지는 그대로입니다. 이미지 없이 보낼 때는 JSON 본문도 됩니다. 이미지 주소는 받지 않습니다.
 			- **옵션·재고:** 추가 `POST /api/v1/admin/products/{productId}/skus`, \
 			이름·가격 수정 `PATCH /api/v1/admin/products/{productId}/skus/{skuId}`, \
 			판매 중지 `DELETE /api/v1/admin/products/{productId}/skus/{skuId}`, \
@@ -249,6 +252,7 @@ final class OpenApiGuide {
 			- **이미지 업로드:** 관리자 Bearer 인증 후 서버로 올리기 `POST /api/v1/uploads`, 또는 S3 직접 올리기 `POST /api/v1/uploads/presigned-url` → \
 			올린 뒤 `POST /api/v1/uploads/complete`. JPEG·PNG·GIF·WEBP만, 5 MiB 이하이며 서버가 실제 이미지 형식·디코딩·크기를 확인합니다. \
 			서버가 UUID 파일명·확장자를 정하고 공개 URL을 반환합니다. 이 API는 관리자 토큰만 받습니다. \
+			상품 이미지는 상품 등록·수정에, 배너 이미지는 배너 칸 API에 파일로 바로 보내고(#285), 이 API는 주소를 받는 곳(브랜드 로고·팝업·홈 화면 등)에 씁니다. \
 			구매자 사진(리뷰·취소·반품·교환 신청)은 고객 API `POST /api/v1/me/uploads`(회원 토큰)로 따로 올립니다.
 			- **카테고리:** 목록 `GET /api/v1/admin/categories`, 등록 `POST /api/v1/admin/categories`, \
 			수정 `PATCH /api/v1/admin/categories/{categoryId}`, 삭제 `DELETE /api/v1/admin/categories/{categoryId}`. \

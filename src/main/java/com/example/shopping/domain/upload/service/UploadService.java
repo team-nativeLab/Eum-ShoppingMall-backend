@@ -2,6 +2,7 @@ package com.example.shopping.domain.upload.service;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -54,6 +55,22 @@ public class UploadService {
 	 * 400(INVALID_FILE)이다. 파일명과 브라우저가 보낸 형식은 믿지 않는다.
 	 */
 	public StoredImage storeImage(MultipartFile file) {
+		ValidImage image = validate(file);
+		return new StoredImage(fileStorage.store(image.content(), image.extension()),
+				CONTENT_TYPES.get(image.extension()), image.content().length);
+	}
+
+	/**
+	 * 여러 장을 보낸 순서대로 저장한다(상품 이미지, #285). 모두 확인한 뒤에 저장하므로 한 장이라도 잘못되면 아무것도 저장하지 않는다.
+	 * 메모리를 아끼려고 확인할 때 읽은 내용은 버리고 저장할 때 다시 읽는다.
+	 */
+	public List<StoredImage> storeImages(List<MultipartFile> files) {
+		files.forEach(this::validate);
+		return files.stream().map(this::storeImage).toList();
+	}
+
+	/** 5MB를 넘으면 413(FILE_TOO_LARGE), 실제 내용이 JPG·PNG·GIF·WEBP 이미지가 아니면 400(INVALID_FILE) */
+	private ValidImage validate(MultipartFile file) {
 		if (file.getSize() > MAX_FILE_BYTES) {
 			throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
 		}
@@ -70,7 +87,10 @@ public class UploadService {
 		if (extension == null || !ImageContentValidator.isValid(extension, content)) {
 			throw new BusinessException(ErrorCode.INVALID_FILE);
 		}
-		return new StoredImage(fileStorage.store(content, extension), CONTENT_TYPES.get(extension), content.length);
+		return new ValidImage(content, extension);
+	}
+
+	private record ValidImage(byte[] content, String extension) {
 	}
 
 	/**
