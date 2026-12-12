@@ -74,8 +74,8 @@ class UnusedImageCleanerTests {
 		// 삭제 처리된 상품도 행이 남아 있으므로 이미지를 지우지 않는다.
 		insertProduct("/files/" + deletedProductImage, "DELETED");
 		jdbcTemplate.update("""
-				insert into banner (image_url, sort_order, visible, created_at, updated_at)
-				values (?, 0, true, current_timestamp, current_timestamp)
+				insert into banner (slot, image_url, created_at, updated_at)
+				values (1, ?, current_timestamp, current_timestamp)
 				""", "/files/" + bannerImage);
 
 		int deleted = cleaner(1000).purge(Instant.now().minus(Duration.ofHours(24)));
