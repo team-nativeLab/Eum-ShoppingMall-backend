@@ -293,6 +293,11 @@ final class OpenApiGuide {
 			- **FAQ:** 목록 `GET /api/v1/admin/faqs`, 등록 `POST /api/v1/admin/faqs`, 수정 `PATCH /api/v1/admin/faqs/{faqId}`, \
 			삭제 `DELETE /api/v1/admin/faqs/{faqId}`
 			- **홈 편성:** `GET /api/v1/admin/home`, `PUT /api/v1/admin/home`
+			- **히어로 슬라이드(홈 맨 위, 최대 5장):** 목록 `GET /api/v1/admin/home/hero-slides`, \
+			등록 `POST /api/v1/admin/home/hero-slides`(multipart `request` + `image` 파일), \
+			수정 `PUT /api/v1/admin/home/hero-slides/{slideId}`(multipart, `image`는 바꿀 때만), \
+			삭제 `DELETE /api/v1/admin/home/hero-slides/{slideId}`. `request`는 상단 문구 `eyebrow`, 대표 문구 `title`(줄 배열), \
+			상세 문구 `description`, 버튼 문구 `ctaLabel`, 버튼 이동 경로 `destination`이고 고객 홈 `heroSlides`로 나갑니다.
 			- **배너(1~3번 칸 고정, #285):** 칸 목록 `GET /api/v1/admin/banners`(늘 3개, 이미지 없는 칸은 `imageUrl` null), \
 			칸 바꾸기 `PUT /api/v1/admin/banners/{slot}`(multipart `request` {대표 문구 `title`, 상세 문구 `description`} + `image` 파일, \
 			이미지를 바꾸지 않으면 `image` 없이). 배너 등록·삭제와 순서·노출·이동 주소는 없고, \

@@ -35,6 +35,8 @@ public enum ErrorCode {
 	UPLOAD_FILE_KEY_INVALID(HttpStatus.BAD_REQUEST, "붙일 수 없는 이미지입니다. 내가 올렸고 아직 다른 곳에 쓰지 않은 이미지(fileKey)만 붙일 수 있습니다. 올린 지 오래됐다면 다시 올려 주세요."),
 	BANNER_NOT_FOUND(HttpStatus.NOT_FOUND, "배너를 찾을 수 없습니다."),
 	BANNER_IMAGE_REQUIRED(HttpStatus.BAD_REQUEST, "이미지가 없는 배너 칸은 이미지 파일을 함께 보내 주세요."),
+	HERO_SLIDE_NOT_FOUND(HttpStatus.NOT_FOUND, "히어로 슬라이드를 찾을 수 없습니다."),
+	HERO_SLIDE_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "히어로 슬라이드는 5개까지입니다."),
 	POPUP_NOT_FOUND(HttpStatus.NOT_FOUND, "팝업을 찾을 수 없습니다."),
 	CONTENT_NOT_FOUND(HttpStatus.NOT_FOUND, "콘텐츠를 찾을 수 없습니다."),
 	INVALID_HOME_IMAGE_URL(HttpStatus.BAD_REQUEST, "홈 이미지는 파일 업로드 API가 돌려준 주소나 웹의 정적 이미지(/assets/...)만 쓸 수 있습니다."),
