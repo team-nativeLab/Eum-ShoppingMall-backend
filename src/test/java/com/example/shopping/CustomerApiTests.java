@@ -447,9 +447,9 @@ class CustomerApiTests {
 	void 홈은_이미지를_올린_배너_칸과_고객에게_보이는_신상품만_내려준다() throws Exception {
 		// 배너는 1~3번 칸 고정이고(#285) 이미지를 올린 칸만 칸 번호 순서로 나온다.
 		jdbcTemplate.update("""
-				insert into banner (slot, image_url, link_url, created_at, updated_at) values
-				(3, '/files/third.png', null, now(), now()),
-				(1, '/files/first.png', '/products/1', now(), now())
+				insert into banner (slot, image_url, title, description, created_at, updated_at) values
+				(3, '/files/third.png', '세 번째', '', now(), now()),
+				(1, '/files/first.png', '가볍고 단단한', '안전화 최대 15% 할인', now(), now())
 				""");
 		insertProductWithSku("안전모", 30000, true, "ON_SALE", 10);
 		insertProductWithSku("견적 전용 장비", 987654, false, "ON_SALE", 10);
@@ -460,7 +460,9 @@ class CustomerApiTests {
 				.andExpect(jsonPath("$.data.banners.length()").value(2))
 				.andExpect(jsonPath("$.data.banners[0].slot").value(1))
 				.andExpect(jsonPath("$.data.banners[0].imageUrl").value("/files/first.png"))
-				.andExpect(jsonPath("$.data.banners[0].linkUrl").value("/products/1"))
+				.andExpect(jsonPath("$.data.banners[0].title").value("가볍고 단단한"))
+				.andExpect(jsonPath("$.data.banners[0].description").value("안전화 최대 15% 할인"))
+				.andExpect(jsonPath("$.data.banners[0].linkUrl").doesNotExist())
 				.andExpect(jsonPath("$.data.banners[1].slot").value(3))
 				.andExpect(jsonPath("$.data.newProducts.length()").value(2))
 				.andExpect(jsonPath("$.data.newProducts[0].name").value("견적 전용 장비"))

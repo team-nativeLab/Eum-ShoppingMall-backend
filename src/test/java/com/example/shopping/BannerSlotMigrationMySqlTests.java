@@ -57,8 +57,12 @@ class BannerSlotMigrationMySqlTests {
 			assertThat(longs(connection, "select slot from banner order by slot")).containsExactly(1L, 2L, 3L);
 			assertThat(longs(connection, """
 					select count(*) from information_schema.columns
-					where table_schema = database() and table_name = 'banner' and column_name in ('sort_order', 'visible')
+					where table_schema = database() and table_name = 'banner'
+					  and column_name in ('sort_order', 'visible', 'link_url')
 					""")).containsExactly(0L);
+			// 기존 배너의 문구는 빈 값으로 시작한다.
+			assertThat(longs(connection, "select count(*) from banner where title = '' and description = ''"))
+					.containsExactly(3L);
 
 			try (Statement statement = connection.createStatement()) {
 				assertThatThrownBy(() -> statement.executeUpdate("""

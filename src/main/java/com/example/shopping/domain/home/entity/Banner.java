@@ -14,8 +14,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * 홈 배너(#285). 1~3번 칸으로 고정이고 관리자는 칸별 이미지만 바꾼다. 등록·삭제·순서·노출 변경은 없다.
- * 이미지를 올린 칸에만 행이 있다.
+ * 홈 배너(#285). 1~3번 칸으로 고정이고 관리자는 칸별 이미지·대표 문구·상세 문구만 바꾼다.
+ * 등록·삭제·순서·노출 변경과 눌렀을 때 이동하는 주소는 없다. 이미지를 올린 칸에만 행이 있다.
  */
 @Entity
 @Table(uniqueConstraints = @UniqueConstraint(name = "uk_banner_slot", columnNames = "slot"))
@@ -38,14 +38,19 @@ public class Banner extends BaseTimeEntity {
 	@Column(nullable = false, length = 500)
 	private String imageUrl;
 
-	// 클릭 시 이동할 대상. 관리자 화면에서는 바꾸지 않고 저장된 값을 그대로 둔다.
-	@Column(length = 500)
-	private String linkUrl;
+	// 대표 문구. 줄바꿈(\n)으로 줄을 나눈다.
+	@Column(nullable = false, length = 100)
+	private String title;
 
-	public static Banner create(int slot, String imageUrl) {
+	// 상세 문구. 줄바꿈(\n)으로 줄을 나눈다. 없으면 빈 문자열
+	@Column(nullable = false, length = 300)
+	private String description;
+
+	public static Banner create(int slot, String imageUrl, String title, String description) {
 		Banner banner = new Banner();
 		banner.slot = slot;
 		banner.imageUrl = imageUrl;
+		banner.changeText(title, description);
 		return banner;
 	}
 
@@ -55,5 +60,10 @@ public class Banner extends BaseTimeEntity {
 
 	public void changeImage(String imageUrl) {
 		this.imageUrl = imageUrl;
+	}
+
+	public void changeText(String title, String description) {
+		this.title = title;
+		this.description = description == null ? "" : description;
 	}
 }

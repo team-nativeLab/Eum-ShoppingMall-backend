@@ -1175,24 +1175,48 @@ class AdminApiTests {
 	// ───────── 배너 ─────────
 
 	@Test
-	void 배너는_세_칸으로_고정이고_칸별_이미지만_파일로_바꾼다() throws Exception {
+	void 배너는_세_칸으로_고정이고_칸별_이미지_파일과_대표_상세_문구만_바꾼다() throws Exception {
 		mockMvc.perform(get("/api/v1/admin/banners"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.length()").value(3))
 				.andExpect(jsonPath("$.data[*].slot").value(contains(1, 2, 3)))
-				.andExpect(jsonPath("$.data[1].imageUrl").doesNotExist());
+				.andExpect(jsonPath("$.data[1].imageUrl").doesNotExist())
+				.andExpect(jsonPath("$.data[1].title").value(""))
+				.andExpect(jsonPath("$.data[1].linkUrl").doesNotExist());
+
+		// 이미지가 없는 칸은 문구만 보낼 수 없고, 거절할 때 파일도 저장하지 않는다.
+		long storedFiles = uploadedFileCount();
+		putJson("/api/v1/admin/banners/2", """
+				{"title":"가볍고 단단한","description":"안전화 최대 15% 할인"}
+				""").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("BANNER_IMAGE_REQUIRED"));
+		mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}", 2)
+						.file(jsonPart("{\"title\":\"가볍고 단단한\"}")))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("BANNER_IMAGE_REQUIRED"));
+		assertThat(uploadedFileCount()).isEqualTo(storedFiles);
 
 		byte[] png = com.example.shopping.support.TestImages.png();
-		String first = JsonPath.read(mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}/image", 2)
-						.file(new MockMultipartFile("file", "banner.png", "image/png", png)))
+		String first = JsonPath.read(mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}", 2)
+						.file(jsonPart("{\"title\":\"가볍고 단단한\\n안전화 기획전\",\"description\":\"안전화 최대 15% 할인\"}"))
+						.file(new MockMultipartFile("image", "banner.png", "image/png", png)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.slot").value(2))
 				.andExpect(jsonPath("$.data.imageUrl").value(matchesPattern("/files/[0-9a-f-]{36}\\.png")))
+				.andExpect(jsonPath("$.data.title").value("가볍고 단단한\n안전화 기획전"))
+				.andExpect(jsonPath("$.data.description").value("안전화 최대 15% 할인"))
 				.andExpect(jsonPath("$.data.updatedAt").exists())
 				.andReturn().getResponse().getContentAsString(), "$.data.imageUrl");
-		// 같은 칸에 다시 올리면 이미지만 바뀐다.
-		mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}/image", 2)
-						.file(new MockMultipartFile("file", "banner.jpg", "image/jpeg",
+
+		// 문구만 바꾸면 이미지는 그대로이고, 이미지를 보내면 이미지도 바뀐다.
+		putJson("/api/v1/admin/banners/2", """
+				{"title":"새 대표 문구"}
+				""").andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.imageUrl").value(first))
+				.andExpect(jsonPath("$.data.title").value("새 대표 문구"))
+				.andExpect(jsonPath("$.data.description").value(""));
+		mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}", 2)
+						.file(jsonPart("{\"title\":\"새 대표 문구\",\"description\":\"상세\"}"))
+						.file(new MockMultipartFile("image", "banner.jpg", "image/jpeg",
 								com.example.shopping.support.TestImages.jpeg())))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.imageUrl").value(matchesPattern("/files/[0-9a-f-]{36}\\.jpg")));
@@ -1200,28 +1224,33 @@ class AdminApiTests {
 				.andExpect(jsonPath("$.data.length()").value(3))
 				.andExpect(jsonPath("$.data[0].imageUrl").doesNotExist())
 				.andExpect(jsonPath("$.data[1].imageUrl").value(not(first)))
+				.andExpect(jsonPath("$.data[1].title").value("새 대표 문구"))
+				.andExpect(jsonPath("$.data[1].description").value("상세"))
 				.andExpect(jsonPath("$.data[2].imageUrl").doesNotExist());
 		assertThat(jdbcTemplate.queryForObject("select count(*) from banner", Long.class)).isEqualTo(1L);
 
-		// 1~3번이 아닌 칸, 이미지가 아닌 파일, 파일 없는 요청은 거절한다.
-		mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}/image", 4)
-						.file(new MockMultipartFile("file", "banner.png", "image/png", png)))
+		// 1~3번이 아닌 칸, 이미지가 아닌 파일, 대표 문구 없는 요청은 거절한다.
+		mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}", 4)
+						.file(jsonPart("{\"title\":\"문구\"}"))
+						.file(new MockMultipartFile("image", "banner.png", "image/png", png)))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value("BANNER_NOT_FOUND"));
-		mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}/image", 1)
-						.file(new MockMultipartFile("file", "banner.png", "image/png", "<html>".getBytes())))
+		mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}", 1)
+						.file(jsonPart("{\"title\":\"문구\"}"))
+						.file(new MockMultipartFile("image", "banner.png", "image/png", "<html>".getBytes())))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("INVALID_FILE"));
-		mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}/image", 1))
-				.andExpect(status().isBadRequest());
+		putJson("/api/v1/admin/banners/2", """
+				{"title":" "}
+				""").andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].field").value("title"));
 
-		// 등록·수정·삭제 API는 없다.
+		// 등록·삭제와 예전 이미지 전용 API는 없다.
 		postJson("/api/v1/admin/banners", """
 				{"imageUrl":"/files/first.png"}
 				""").andExpect(status().isMethodNotAllowed());
-		patchJson("/api/v1/admin/banners/1", """
-				{"visible":false}
-				""").andExpect(status().is4xxClientError());
+		mockMvc.perform(multipart(HttpMethod.PUT, "/api/v1/admin/banners/{slot}/image", 1)
+						.file(new MockMultipartFile("file", "banner.png", "image/png", png)))
+				.andExpect(status().is4xxClientError());
 		mockMvc.perform(delete("/api/v1/admin/banners/{id}", 1)).andExpect(status().is4xxClientError());
 		assertThat(jdbcTemplate.queryForObject("select count(*) from banner", Long.class)).isEqualTo(1L);
 	}
@@ -1377,6 +1406,10 @@ class AdminApiTests {
 
 	private ResultActions postJson(String url, String body) throws Exception {
 		return mockMvc.perform(post(url).contentType(MediaType.APPLICATION_JSON).content(body));
+	}
+
+	private ResultActions putJson(String url, String body) throws Exception {
+		return mockMvc.perform(put(url).contentType(MediaType.APPLICATION_JSON).content(body));
 	}
 
 	private ResultActions patchJson(String url, String body) throws Exception {

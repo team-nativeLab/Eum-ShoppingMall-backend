@@ -294,8 +294,9 @@ final class OpenApiGuide {
 			삭제 `DELETE /api/v1/admin/faqs/{faqId}`
 			- **홈 편성:** `GET /api/v1/admin/home`, `PUT /api/v1/admin/home`
 			- **배너(1~3번 칸 고정, #285):** 칸 목록 `GET /api/v1/admin/banners`(늘 3개, 이미지 없는 칸은 `imageUrl` null), \
-			칸 이미지 바꾸기 `PUT /api/v1/admin/banners/{slot}/image`(multipart `file` 하나, 응답 `imageUrl`). \
-			배너 등록·삭제와 순서·노출·연결 주소 변경은 없고, 고객 홈 `banners`에는 이미지를 올린 칸만 칸 번호(`slot`) 순서로 나옵니다.
+			칸 바꾸기 `PUT /api/v1/admin/banners/{slot}`(multipart `request` {대표 문구 `title`, 상세 문구 `description`} + `image` 파일, \
+			이미지를 바꾸지 않으면 `image` 없이). 배너 등록·삭제와 순서·노출·이동 주소는 없고, \
+			고객 홈 `banners`에는 이미지를 올린 칸만 칸 번호(`slot`) 순서로 `imageUrl`·`title`·`description`과 함께 나옵니다.
 			- **팝업:** 목록 `GET /api/v1/admin/popups`, 등록 `POST /api/v1/admin/popups`, 수정 `PUT /api/v1/admin/popups/{popupId}`, \
 			삭제 `DELETE /api/v1/admin/popups/{popupId}`
 			- **이벤트:** 목록 `GET /api/v1/admin/events`, 등록 `POST /api/v1/admin/events`, 수정 `PUT /api/v1/admin/events/{eventId}`, \
