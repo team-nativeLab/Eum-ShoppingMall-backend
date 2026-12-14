@@ -87,9 +87,9 @@ class S3UploadApiTests {
 				.andExpect(jsonPath("$.data.url").value("https://cdn.example.com/" + key));
 		verify(s3Client, never()).deleteObject(any(DeleteObjectRequest.class));
 
-		// 받은 주소는 상품 이미지로 등록할 수 있다.
-		postJson("/api/v1/admin/products", """
-				{"name":"안전모","basePrice":1000,"status":"HIDDEN","imageUrl":"https://cdn.example.com/%s"}
+		// 받은 주소는 브랜드 로고처럼 업로드 주소를 받는 곳에 넣을 수 있다.
+		postJson("/api/v1/admin/brands", """
+				{"name":"세이프가드","logoUrl":"https://cdn.example.com/%s"}
 				""".formatted(key)).andExpect(status().isCreated());
 	}
 
@@ -136,11 +136,11 @@ class S3UploadApiTests {
 
 	@Test
 	void S3_저장소에서는_다른_호스트나_로컬_경로를_이미지_주소로_받지_않는다() throws Exception {
-		postJson("/api/v1/admin/banners", """
-				{"imageUrl":"/files/a.png"}
+		postJson("/api/v1/admin/brands", """
+				{"name":"세이프가드","logoUrl":"/files/a.png"}
 				""").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
-		postJson("/api/v1/admin/banners", """
-				{"imageUrl":"https://shop-images.s3.ap-northeast-2.amazonaws.com/products/2026/10/a.png"}
+		postJson("/api/v1/admin/brands", """
+				{"name":"세이프가드","logoUrl":"https://shop-images.s3.ap-northeast-2.amazonaws.com/products/2026/10/a.png"}
 				""").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
 	}
 

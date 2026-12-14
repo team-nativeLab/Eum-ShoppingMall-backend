@@ -20,4 +20,11 @@ public class ClaimAttachmentImageReferences implements ImageReferences {
 	public List<String> findAllImageUrls() {
 		return jdbcTemplate.queryForList("select url from order_claim_attachment where url is not null", String.class);
 	}
+
+	/** 비공개로 저장한 증빙 사진(#286) */
+	@Override
+	public List<String> findAllPrivateKeys() {
+		return jdbcTemplate.queryForList("select storage_key from order_claim_attachment where storage_key is not null",
+				String.class);
+	}
 }

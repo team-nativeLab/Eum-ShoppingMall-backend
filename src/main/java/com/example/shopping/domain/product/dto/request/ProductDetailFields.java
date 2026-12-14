@@ -6,7 +6,7 @@ import com.example.shopping.domain.product.entity.ProductDescriptionFormat;
 
 /**
  * 상품 등록·수정 요청에 함께 있는 상세 화면 정보(#198). 수정에서는 null인 항목을 바꾸지 않고, 글은 빈 문자열을 주면 지우며,
- * 갤러리·사양은 보낸 목록으로 통째로 바꾼다. 갤러리를 보내면 첫 이미지가 대표 이미지(imageUrl)가 된다.
+ * 사양은 보낸 목록으로 통째로 바꾼다. 이미지는 요청 본문이 아니라 multipart의 images 파일로 받는다(#285).
  */
 public interface ProductDetailFields {
 
@@ -25,9 +25,6 @@ public interface ProductDetailFields {
 
 	/** 상품 설명의 서식. 등록할 때 없으면 PLAIN */
 	ProductDescriptionFormat descriptionFormat();
-
-	/** 상세 갤러리(10장까지). 업로드 API가 돌려준 주소만 받는다. */
-	List<ProductImageRequest> images();
 
 	/** 사양 표(20줄까지) */
 	List<ProductSpecificationRequest> specifications();

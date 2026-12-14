@@ -1,9 +1,12 @@
 package com.example.shopping.domain.product.controller;
 
+import java.util.List;
+
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -12,8 +15,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.example.shopping.domain.product.dto.response.AdminProductDetailResponse;
 import com.example.shopping.domain.product.dto.response.AdminProductSummaryResponse;
@@ -24,9 +29,14 @@ import com.example.shopping.domain.product.dto.request.SkuCreateRequest;
 import com.example.shopping.domain.product.dto.request.SkuUpdateRequest;
 import com.example.shopping.domain.product.entity.ProductStatus;
 import com.example.shopping.domain.product.service.AdminProductService;
+import com.example.shopping.global.exception.ApiErrorCodes;
+import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.ApiResponse;
 import com.example.shopping.global.response.PageResponse;
 
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -66,22 +76,63 @@ public class AdminProductController {
 		return ApiResponse.ok(adminProductService.getDetail(productId));
 	}
 
-	/** ADM-006 상품과 옵션(SKU) 등록 */
-	@PostMapping
+	/**
+	 * ADM-006 상품과 옵션(SKU) 등록. 이미지는 파일로 받는다(#285): multipart/form-data로 request(상품 정보 JSON,
+	 * 파트 Content-Type: application/json)와 images(이미지 파일, 0~10장)를 보내면 서버가 저장하고 응답의 imageUrl·images[].url로
+	 * 주소를 돌려준다. 첫 장이 대표 이미지다. 파일 하나는 JPEG·PNG·GIF·WEBP 5MB 이하이고 아니면 400(INVALID_FILE)·413(FILE_TOO_LARGE),
+	 * 10장을 넘으면 400(PRODUCT_IMAGE_LIMIT_EXCEEDED)이다. 이미지 주소는 받지 않는다.
+	 * 이미지 없이 등록할 때는 application/json 본문(request와 같은 내용)으로 보내도 된다.
+	 */
+	@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@ResponseStatus(HttpStatus.CREATED)
-	public ApiResponse<AdminProductDetailResponse> createProduct(@Valid @RequestBody ProductCreateRequest request) {
-		return ApiResponse.ok(adminProductService.create(request));
+	@ApiErrorCodes({ ErrorCode.INVALID_FILE, ErrorCode.FILE_TOO_LARGE, ErrorCode.PRODUCT_IMAGE_LIMIT_EXCEEDED,
+			ErrorCode.UPLOAD_FAILED })
+	public ApiResponse<AdminProductDetailResponse> createProduct(
+			@Parameter(description = "상품 정보(JSON). 파트 Content-Type을 application/json으로 보낸다.")
+			@Valid @RequestPart("request") ProductCreateRequest request,
+			@Parameter(description = "상품 이미지 파일(0~10장, 보낸 순서가 갤러리 순서이고 첫 장이 대표 이미지). JPEG·PNG·GIF·WEBP, 한 장 5MB 이하",
+					array = @ArraySchema(schema = @Schema(type = "string", format = "binary")))
+			@RequestPart(name = "images", required = false) List<MultipartFile> images) {
+		return ApiResponse.ok(adminProductService.create(request, images));
+	}
+
+	/** 이미지 없이 상품 등록(application/json). 이미지는 위 multipart 요청으로 보낸다. */
+	@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+	@ResponseStatus(HttpStatus.CREATED)
+	public ApiResponse<AdminProductDetailResponse> createProductWithoutImages(
+			@Valid @RequestBody ProductCreateRequest request) {
+		return ApiResponse.ok(adminProductService.create(request, List.of()));
 	}
 
 	/**
 	 * ADM-004, 005 상품 정보·판매 상태·금액 표시 여부 변경. 옵션과 재고는 옵션 전용 API에서 관리한다.
+	 * 이미지를 바꿀 때는 multipart/form-data로 request(바꿀 항목 JSON, 파트 Content-Type: application/json)와 images(이미지 파일,
+	 * 1~10장)를 보낸다(#285). 보낸 파일로 갤러리를 통째로 바꾸고 첫 장이 대표 이미지가 된다. images를 보내지 않으면 이미지는 그대로다.
+	 * 이미지를 바꾸지 않을 때는 application/json 본문으로 보내도 된다. 이미지 주소는 받지 않는다.
 	 *
 	 * @param productId 상품 ID
 	 */
-	@PatchMapping("/{productId}")
+	@PatchMapping(path = "/{productId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	@ApiErrorCodes({ ErrorCode.INVALID_FILE, ErrorCode.FILE_TOO_LARGE, ErrorCode.PRODUCT_IMAGE_LIMIT_EXCEEDED,
+			ErrorCode.UPLOAD_FAILED })
 	public ApiResponse<AdminProductDetailResponse> updateProduct(@PathVariable Long productId,
+			@Parameter(description = "바꿀 상품 정보(JSON). 보낸 항목만 바꾼다. 파트 Content-Type을 application/json으로 보낸다.")
+			@Valid @RequestPart("request") ProductUpdateRequest request,
+			@Parameter(description = "새 상품 이미지 파일(1~10장). 보내면 갤러리를 통째로 바꾸고 첫 장이 대표 이미지가 된다. 보내지 않으면 이미지는 그대로",
+					array = @ArraySchema(schema = @Schema(type = "string", format = "binary")))
+			@RequestPart(name = "images", required = false) List<MultipartFile> images) {
+		return ApiResponse.ok(adminProductService.update(productId, request, images));
+	}
+
+	/**
+	 * 이미지는 그대로 두고 상품 정보만 변경(application/json). 이미지는 위 multipart 요청으로 바꾼다.
+	 *
+	 * @param productId 상품 ID
+	 */
+	@PatchMapping(path = "/{productId}", consumes = MediaType.APPLICATION_JSON_VALUE)
+	public ApiResponse<AdminProductDetailResponse> updateProductWithoutImages(@PathVariable Long productId,
 			@Valid @RequestBody ProductUpdateRequest request) {
-		return ApiResponse.ok(adminProductService.update(productId, request));
+		return ApiResponse.ok(adminProductService.update(productId, request, List.of()));
 	}
 
 	/**

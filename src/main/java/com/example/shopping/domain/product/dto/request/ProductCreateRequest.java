@@ -24,7 +24,6 @@ import jakarta.validation.constraints.Size;
  * @param categoryId        카테고리 ID. 없으면 생략
  * @param name              상품명(200자 이하)
  * @param description       상품 설명(20,000자 이하). 서식은 descriptionFormat
- * @param imageUrl          대표 이미지 주소(업로드 API가 돌려준 주소). images를 보내면 첫 이미지로 정한다.
  * @param basePrice         대표 판매가(원). 목록·상세의 가격 표시, 가격순 정렬, 할인 표시(정가와 비교)에 쓴다. 주문 단가는 옵션 가격이다.
  * @param listPrice         정가. 판매가(basePrice)보다 높으면 할인 전 가격으로 표시된다. 없으면 생략
  * @param priceVisible      생략하면 가격 공개(true)
@@ -40,7 +39,7 @@ import jakarta.validation.constraints.Size;
  * @param countryOfOrigin   원산지(50자 이하)
  * @param shippingEstimate  배송 예정 안내(100자 이하, 예: 평일 기준 2~3일 이내 출고)
  * @param descriptionFormat 상품 설명 서식. PLAIN(평문), RICH_V1(제한된 서식). 없으면 PLAIN
- * @param images            상세 갤러리. 보내면 첫 이미지가 대표 이미지(imageUrl)가 된다. 나머지 상세 정보는 ProductDetailFields 참고
+ *                          (이미지는 이 요청에 넣지 않고 multipart의 images 파일로 보낸다, #285. 나머지 상세 정보는 ProductDetailFields 참고)
  * @param specifications    사양 표(20줄까지)
  * @param featured          베스트 상품 목록(?collection=featured)에 넣을지(#207). 없으면 false
  * @param todayDeal         오늘의 상품 목록(?collection=today)에 넣을지(#207). 없으면 false
@@ -60,10 +59,6 @@ public record ProductCreateRequest(
 
 		@Size(max = 20000, message = "상품 설명은 20000자 이하여야 합니다.")
 		String description,
-
-		@Pattern(regexp = ValidationPatterns.URL_OR_PATH, message = "이미지 주소 형식이 올바르지 않습니다.")
-		@Size(max = 500, message = "이미지 주소는 500자 이하여야 합니다.")
-		String imageUrl,
 
 		@NotNull(message = "가격을 입력해 주세요.")
 		@PositiveOrZero(message = "가격은 0 이상이어야 합니다.")
@@ -106,9 +101,6 @@ public record ProductCreateRequest(
 		String shippingEstimate,
 
 		ProductDescriptionFormat descriptionFormat,
-
-		@Size(max = 10, message = "상세 이미지는 10장까지입니다.")
-		List<@NotNull(message = "이미지를 확인해 주세요.") @Valid ProductImageRequest> images,
 
 		@Size(max = 20, message = "사양은 20줄까지입니다.")
 		List<@NotNull(message = "사양을 확인해 주세요.") @Valid ProductSpecificationRequest> specifications,

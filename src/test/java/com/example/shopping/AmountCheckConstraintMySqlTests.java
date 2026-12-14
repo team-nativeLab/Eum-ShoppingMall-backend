@@ -124,7 +124,9 @@ class AmountCheckConstraintMySqlTests {
 				"ck_discount_policy_first_purchase_max", "ck_discount_policy_first_purchase_minimum",
 				"ck_orders_coupon_discount_amount", "ck_orders_business_discount_amount",
 				"ck_orders_first_purchase_discount_amount", "ck_order_item_discount_amount",
-				"ck_order_item_points_amount");
+				"ck_order_item_points_amount",
+				// 배너 칸 번호(1~3, V62, #285)
+				"ck_banner_slot");
 	}
 
 	private long insertSku() {

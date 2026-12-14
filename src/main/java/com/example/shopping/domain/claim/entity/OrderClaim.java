@@ -198,9 +198,10 @@ public class OrderClaim extends BaseTimeEntity {
 		attachments.add(ClaimAttachment.of(fileName, mimeType, sizeBytes));
 	}
 
-	/** 고객 이미지 업로드(1-3)로 올린 파일을 붙인다. */
-	public void addAttachment(String fileName, String mimeType, long sizeBytes, String fileKey, String url) {
-		attachments.add(ClaimAttachment.of(fileName, mimeType, sizeBytes, fileKey, url));
+	/** 고객 이미지 업로드(1-3)로 올린 파일을 붙인다. 비공개로 저장한 사진은 url 없이 storageKey만 있다(#286). */
+	public void addAttachment(String fileName, String mimeType, long sizeBytes, String fileKey, String url,
+			String storageKey) {
+		attachments.add(ClaimAttachment.of(fileName, mimeType, sizeBytes, fileKey, url, storageKey));
 	}
 
 	/** 신청한 상품 금액(주문할 때의 단가 × 수량의 합계) */

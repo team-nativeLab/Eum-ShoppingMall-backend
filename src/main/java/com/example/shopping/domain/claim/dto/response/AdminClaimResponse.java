@@ -2,6 +2,7 @@ package com.example.shopping.domain.claim.dto.response;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.function.Function;
 
 import com.example.shopping.domain.claim.dto.response.ClaimResponse.AttachmentResponse;
 import com.example.shopping.domain.claim.dto.response.ClaimResponse.ItemResponse;
@@ -12,6 +13,7 @@ import com.example.shopping.domain.claim.entity.ClaimStatus;
 import com.example.shopping.domain.claim.entity.ClaimType;
 import com.example.shopping.domain.claim.entity.OrderClaim;
 import com.example.shopping.domain.history.dto.StatusHistoryResponse;
+import com.example.shopping.domain.upload.service.FileStorage.TemporaryUrl;
 
 /**
  * 관리자 취소·반품·교환 신청(#258). 고객 응답에 주문·회원 ID, 내부 메모, 환불 계산, 상태 이력을 더했다.
@@ -31,7 +33,7 @@ import com.example.shopping.domain.history.dto.StatusHistoryResponse;
  * @param returnTrackingNumber   회수 송장번호. 넣기 전이면 null
  * @param exchangeCourier        교환 상품을 보낸 택배사(교환만). 넣기 전이면 null
  * @param exchangeTrackingNumber 교환 상품 송장번호(교환만). 넣기 전이면 null
-	 * @param attachments         호환용 첨부 메타데이터만 반환한다. 파일 바이트와 URL은 저장·반환하지 않는다.
+ * @param attachments         첨부. 비공개로 저장한 증빙 사진은 조회할 때마다 몇 분짜리 임시 주소(url, urlExpiresAt)를 새로 만든다(#286).
  * @param adminMemo           고객에게 보이지 않는 내부 메모
  * @param shippingFee         반품이면 환불에서 뺀 반품 배송비, 교환이면 고객이 낼 교환 배송비(원)
  * @param refundAmount        반품으로 결제 수단에 돌려준 금액(원). shippingFeeRefund가 들어 있다
@@ -53,13 +55,17 @@ public record AdminClaimResponse(Long id, Long orderId, String orderNo, Long mem
 		long shippingFeeRefund, Boolean restock, ClaimRefundStatus refundStatus, LocalDateTime requestedAt,
 		LocalDateTime completedAt, List<StatusHistoryResponse> statusHistory) {
 
-	public static AdminClaimResponse of(OrderClaim claim, List<StatusHistoryResponse> statusHistory) {
+	/**
+	 * @param temporaryUrls 비공개 증빙 사진의 임시 주소를 만드는 함수(FileStorage.temporaryUrl)
+	 */
+	public static AdminClaimResponse of(OrderClaim claim, List<StatusHistoryResponse> statusHistory,
+			Function<String, TemporaryUrl> temporaryUrls) {
 		return new AdminClaimResponse(claim.getId(), claim.getOrderId(), claim.getOrderNo(), claim.getMemberId(),
 				claim.getType(), claim.getStatus(), claim.getReason(), claim.getDescription(),
 				ClaimResponse.items(claim), claim.getReturnMethod(),
 				ReturnAddressResponse.from(claim.getReturnAddress()), claim.getReturnCourier(),
 				claim.getReturnTrackingNumber(), claim.getExchangeCourier(), claim.getExchangeTrackingNumber(),
-				ClaimResponse.attachments(claim),
+				ClaimResponse.attachments(claim, temporaryUrls),
 				claim.getAdminMemo(), claim.getShippingFee(), claim.getRefundAmount(), claim.getRefundPoints(),
 				claim.getCouponDiscountShare(), claim.getShippingFeeRefund(), claim.getRestock(),
 				claim.getRefundStatus(), claim.getCreatedAt(), claim.getCompletedAt(), statusHistory);

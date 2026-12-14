@@ -21,6 +21,7 @@ import com.example.shopping.domain.payment.entity.Payment;
 import com.example.shopping.domain.payment.entity.PaymentStatus;
 import com.example.shopping.domain.payment.gateway.RefundAccount;
 import com.example.shopping.domain.payment.repository.PaymentRepository;
+import com.example.shopping.domain.upload.service.FileStorage;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.PageResponse;
@@ -49,6 +50,7 @@ public class AdminClaimService {
 	private final RefundAccountStore refundAccountStore;
 	private final ClaimTxService claimTxService;
 	private final ClaimRefundService claimRefundService;
+	private final FileStorage fileStorage;
 
 	/** 신청 목록. 조건을 보내지 않으면 그 조건은 보지 않는다. 최근 신청부터 */
 	@Transactional(readOnly = true)
@@ -56,7 +58,7 @@ public class AdminClaimService {
 			Pageable pageable) {
 		String exactOrderNo = orderNo == null || orderNo.isBlank() ? null : orderNo.strip();
 		return PageResponse.from(orderClaimRepository.search(type, status, exactOrderNo, memberId, pageable)
-				.map(claim -> AdminClaimResponse.of(claim, null)));
+				.map(claim -> AdminClaimResponse.of(claim, null, fileStorage::temporaryUrl)));
 	}
 
 	public AdminClaimResponse detail(Long claimId) {
