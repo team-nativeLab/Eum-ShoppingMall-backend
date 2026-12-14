@@ -82,6 +82,7 @@ services:
 volumes:
   mysql-data:
   redis_data:
+  upload-data:
 
 networks:
   default:
