@@ -131,7 +131,8 @@ public class OrderClaim extends BaseTimeEntity {
 	@Column(name = "points_share", nullable = false)
 	private long pointsShare;
 
-	// 반품한 상품 금액에 나눠 붙인 쿠폰 할인 몫. 돌려주지 않는다(주문 상품을 모두 반품하면 쿠폰을 되돌린다).
+	// 반품한 상품에 나눠 붙인 할인 몫(쿠폰·사업자 회원·첫 구매 할인, #283). 돌려주지 않는다(주문 상품을 모두 반품하면 쿠폰 설정대로
+	// 쿠폰을 되돌린다).
 	@ColumnDefault("0")
 	@Column(name = "coupon_discount_share", nullable = false)
 	private long couponDiscountShare;
@@ -197,9 +198,10 @@ public class OrderClaim extends BaseTimeEntity {
 		attachments.add(ClaimAttachment.of(fileName, mimeType, sizeBytes));
 	}
 
-	/** 고객 이미지 업로드(1-3)로 올린 파일을 붙인다. */
-	public void addAttachment(String fileName, String mimeType, long sizeBytes, String fileKey, String url) {
-		attachments.add(ClaimAttachment.of(fileName, mimeType, sizeBytes, fileKey, url));
+	/** 고객 이미지 업로드(1-3)로 올린 파일을 붙인다. 비공개로 저장한 사진은 url 없이 storageKey만 있다(#286). */
+	public void addAttachment(String fileName, String mimeType, long sizeBytes, String fileKey, String url,
+			String storageKey) {
+		attachments.add(ClaimAttachment.of(fileName, mimeType, sizeBytes, fileKey, url, storageKey));
 	}
 
 	/** 신청한 상품 금액(주문할 때의 단가 × 수량의 합계) */

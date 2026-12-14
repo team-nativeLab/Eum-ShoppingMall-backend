@@ -58,8 +58,12 @@ public class OrderController {
 
 	/**
 	 * WEB-015, 016 주문 생성. 주문할 옵션·수량과 배송지, 쓸 쿠폰·적립금을 함께 보낸다 (금액은 서버가 계산한다).
+	 * 상품 쿠폰은 items[].memberCouponId, 주문 쿠폰은 memberCouponId로 보내고, 사업자 회원·첫 구매 할인은 서버가 알아서 넣는다(#283).
 	 * 쿠폰을 쓸 수 없으면 409(COUPON_NOT_APPLICABLE·COUPON_MINIMUM_ORDER_NOT_MET), 남의·없는 쿠폰은 404(COUPON_NOT_FOUND),
-	 * 적립금이 모자라면 409(POINTS_INSUFFICIENT)다.
+	 * 적립금이 모자라면 409(POINTS_INSUFFICIENT)다. 상품 쿠폰을 주문 쿠폰 자리에(또는 반대로) 보내면 400(COUPON_TYPE_MISMATCH),
+	 * 쓸 수 없는 상품이면 409(COUPON_TARGET_MISMATCH), 회원 유형이 맞지 않으면 409(COUPON_MEMBER_TARGET_MISMATCH),
+	 * 쿠폰 설정에서 막은 조합이면 409(COUPON_NOT_COMBINABLE·COUPON_WITH_POINTS_NOT_ALLOWED), 주문서를 연 뒤 다른 주문이 먼저
+	 * 첫 구매 할인을 받았으면 409(FIRST_PURCHASE_DISCOUNT_UNAVAILABLE, 주문서를 다시 불러 금액을 보여 준다)다.
 	 * 주문 버튼을 여러 번 눌러도 주문이 하나만 생기도록 Idempotency-Key 헤더에 주문 시도마다 새 UUID를 넣어 보낸다.
 	 *
 	 * @param idempotencyKey 주문 시도마다 새로 만든 UUID(100자 이하). 같은 키로 다시 보내도 주문은 하나만 생긴다.
@@ -73,7 +77,10 @@ public class OrderController {
 			ErrorCode.ORDER_AMOUNT_TOO_LARGE, ErrorCode.ACCOUNT_SUSPENDED, ErrorCode.SKU_NOT_FOUND,
 			ErrorCode.COUPON_NOT_FOUND, ErrorCode.PRICE_HIDDEN_PRODUCT, ErrorCode.PRODUCT_NOT_ON_SALE,
 			ErrorCode.OUT_OF_STOCK, ErrorCode.ORDER_AMOUNT_INVALID, ErrorCode.COUPON_NOT_APPLICABLE,
-			ErrorCode.COUPON_MINIMUM_ORDER_NOT_MET, ErrorCode.POINTS_INSUFFICIENT, ErrorCode.CONCURRENT_UPDATE })
+			ErrorCode.COUPON_MINIMUM_ORDER_NOT_MET, ErrorCode.POINTS_INSUFFICIENT, ErrorCode.CONCURRENT_UPDATE,
+			ErrorCode.COUPON_TYPE_MISMATCH, ErrorCode.COUPON_TARGET_MISMATCH, ErrorCode.COUPON_MEMBER_TARGET_MISMATCH,
+			ErrorCode.COUPON_NOT_COMBINABLE, ErrorCode.COUPON_WITH_POINTS_NOT_ALLOWED,
+			ErrorCode.FIRST_PURCHASE_DISCOUNT_UNAVAILABLE })
 	public ApiResponse<OrderCreateResponse> createOrder(@AuthenticationPrincipal Jwt jwt,
 			@RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
 			@Valid @RequestBody OrderCreateRequest request) {
@@ -86,16 +93,19 @@ public class OrderController {
 
 	/**
 	 * 주문서 금액 미리 계산(#256). 쿠폰·적립금·배송지를 바꿀 때마다 불러 상품 금액·할인·배송비·결제 금액을 보여 준다.
-	 * 주문과 같은 확인을 하므로 쓸 수 없는 쿠폰(COUPON_NOT_APPLICABLE, COUPON_MINIMUM_ORDER_NOT_MET), 모자란 적립금
+	 * 주문과 같은 확인을 하므로 쓸 수 없는 쿠폰(COUPON_NOT_APPLICABLE, COUPON_MINIMUM_ORDER_NOT_MET, COUPON_TYPE_MISMATCH,
+	 * COUPON_TARGET_MISMATCH, COUPON_MEMBER_TARGET_MISMATCH, COUPON_NOT_COMBINABLE, COUPON_WITH_POINTS_NOT_ALLOWED), 모자란 적립금
 	 * (POINTS_INSUFFICIENT, POINTS_EXCEED_ORDER), 100원 미만 결제(ORDER_PAYMENT_AMOUNT_TOO_SMALL)는 주문과 같은 오류다.
-	 * 주문을 만들지 않고 재고·쿠폰·적립금도 잡지 않는다.
+	 * 응답의 availableCoupons로 쿠폰 고르기 화면을 그린다(#283). 주문을 만들지 않고 재고·쿠폰·적립금도 잡지 않는다.
 	 */
 	@PostMapping("/orders/preview")
 	@ApiErrorCodes({ ErrorCode.POINTS_EXCEED_ORDER, ErrorCode.ORDER_PAYMENT_AMOUNT_TOO_SMALL,
 			ErrorCode.ORDER_AMOUNT_TOO_LARGE, ErrorCode.SKU_NOT_FOUND, ErrorCode.COUPON_NOT_FOUND,
 			ErrorCode.PRICE_HIDDEN_PRODUCT, ErrorCode.PRODUCT_NOT_ON_SALE, ErrorCode.OUT_OF_STOCK,
 			ErrorCode.ORDER_AMOUNT_INVALID, ErrorCode.COUPON_NOT_APPLICABLE, ErrorCode.COUPON_MINIMUM_ORDER_NOT_MET,
-			ErrorCode.POINTS_INSUFFICIENT })
+			ErrorCode.POINTS_INSUFFICIENT, ErrorCode.COUPON_TYPE_MISMATCH, ErrorCode.COUPON_TARGET_MISMATCH,
+			ErrorCode.COUPON_MEMBER_TARGET_MISMATCH, ErrorCode.COUPON_NOT_COMBINABLE,
+			ErrorCode.COUPON_WITH_POINTS_NOT_ALLOWED })
 	public ApiResponse<OrderPreviewResponse> previewOrder(@AuthenticationPrincipal Jwt jwt,
 			@Valid @RequestBody OrderPreviewRequest request) {
 		return ApiResponse.ok(orderService.preview(CurrentMember.id(jwt), request));

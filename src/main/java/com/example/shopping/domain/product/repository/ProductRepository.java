@@ -56,6 +56,14 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Product
 
 	boolean existsByCategoryIdAndStatusNot(Long categoryId, ProductStatus status);
 
+	/** 카테고리마다 그 카테고리에 바로 속한 상품 수(#283). {카테고리 ID, 상품 수}. 상품이 없는 카테고리는 빠진다. */
+	@Query("""
+			select p.category.id, count(p) from Product p
+			where p.status in :statuses
+			group by p.category.id
+			""")
+	List<Object[]> countByCategory(@Param("statuses") Collection<ProductStatus> statuses);
+
 	/**
 	 * 옵션이 속한 상품의 누적 판매 수량을 더한다(결제 완료). 주문 취소 때는 음수를 넘겨 뺀다.
 	 * 어긋난 데이터가 있어도 0 아래로는 내려가지 않게 한다.

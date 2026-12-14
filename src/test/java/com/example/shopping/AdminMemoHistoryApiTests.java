@@ -2,6 +2,7 @@ package com.example.shopping;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -151,9 +152,14 @@ class AdminMemoHistoryApiTests {
 				.andExpect(jsonPath("$.data.statusHistory[0].status").value("WAITING"))
 				.andExpect(jsonPath("$.data.statusHistory[0].note").value("문의 등록"))
 				.andExpect(jsonPath("$.data.statusHistory[1].status").value("ANSWERED"));
-		mockMvc.perform(get("/api/v1/admin/product-questions").with(admin(adminId)))
+		// 목록의 이력은 null로 싣고, 메모가 없으면 null이 아니라 빈 문자열이다(주문·신청 메모와 같다, #279).
+		mockMvc.perform(get("/api/v1/admin/product-questions").with(admin(adminId)).param("page", "0")
+						.param("size", "20"))
 				.andExpect(jsonPath("$.data.content[0].id").value(questionId))
-				.andExpect(jsonPath("$.data.content[0].statusHistory").doesNotExist());
+				.andExpect(jsonPath("$.data.content[0].statusHistory").value(nullValue()))
+				.andExpect(jsonPath("$.data.content[0].adminMemo").value(""));
+		mockMvc.perform(get("/api/v1/admin/product-questions/{id}", questionId).with(admin(adminId)))
+				.andExpect(jsonPath("$.data.adminMemo").value(""));
 	}
 
 	private ResultActions patchJson(String path, RequestPostProcessor user, String body) throws Exception {

@@ -13,6 +13,8 @@ import org.hibernate.type.SqlTypes;
 import org.springframework.util.StringUtils;
 
 import com.example.shopping.global.entity.BaseTimeEntity;
+import com.example.shopping.global.exception.BusinessException;
+import com.example.shopping.global.exception.ErrorCode;
 
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.CollectionTable;
@@ -143,6 +145,19 @@ public class Product extends BaseTimeEntity {
 	@Column(length = 100)
 	private String shippingEstimate;
 
+	// 상품별 배송비 방식(#283). DEFAULT면 쇼핑몰 기본 배송비 정책을 따른다.
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@ColumnDefault("'DEFAULT'")
+	@Column(nullable = false, length = 20)
+	private ShippingFeeType shippingFeeType = ShippingFeeType.DEFAULT;
+
+	// 상품별 배송비(원). FIXED·CONDITIONAL_FREE에서만 쓰고 다른 방식이면 null
+	private Long shippingFee;
+
+	// 조건부 무료 기준(원). 이 상품 금액이 이 값 이상이면 무료. CONDITIONAL_FREE에서만 쓰고 다른 방식이면 null
+	private Long freeShippingThreshold;
+
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@ColumnDefault("'PLAIN'")
@@ -238,10 +253,7 @@ public class Product extends BaseTimeEntity {
 		}
 	}
 
-	/**
-	 * 상세 화면 정보. null인 항목은 바꾸지 않는다. 글은 빈 문자열을 주면 지우고, 갤러리·사양은 보낸 목록으로 통째로 바꾼다.
-	 * 갤러리를 바꾸면 대표 이미지도 첫 이미지로 맞춘다(갤러리를 비우면 대표 이미지도 지운다).
-	 */
+	/** 상세 화면 정보. null인 항목은 바꾸지 않는다. 글은 빈 문자열을 주면 지우고, 사양은 보낸 목록으로 통째로 바꾼다. */
 	public void updateDetail(Detail detail) {
 		if (detail.productCode() != null) {
 			this.productCode = blankToNull(detail.productCode());
@@ -261,21 +273,44 @@ public class Product extends BaseTimeEntity {
 		if (detail.descriptionFormat() != null) {
 			this.descriptionFormat = detail.descriptionFormat();
 		}
-		if (detail.images() != null) {
-			this.images.clear();
-			this.images.addAll(detail.images());
-			this.imageUrl = images.isEmpty() ? null : images.get(0).getUrl();
-		}
 		if (detail.specifications() != null) {
 			this.specifications.clear();
 			this.specifications.addAll(detail.specifications());
 		}
 	}
 
+	/**
+	 * 상품별 배송비(#283). 보낸 값만 바꾸고 나머지는 지금 값을 쓴 뒤, 방식에 맞는지 확인한다.
+	 * 방식에 쓰지 않는 금액은 지운다(DEFAULT·FREE면 배송비와 기준, FIXED면 기준).
+	 */
+	public void changeShipping(ShippingFeeType type, Long fee, Long threshold) {
+		if (type == null && fee == null && threshold == null) {
+			return;
+		}
+		ShippingFeeType nextType = type == null ? this.shippingFeeType : type;
+		Long nextFee = fee == null ? this.shippingFee : fee;
+		Long nextThreshold = threshold == null ? this.freeShippingThreshold : threshold;
+		boolean needsFee = nextType == ShippingFeeType.FIXED || nextType == ShippingFeeType.CONDITIONAL_FREE;
+		boolean needsThreshold = nextType == ShippingFeeType.CONDITIONAL_FREE;
+		if ((needsFee && nextFee == null) || (needsThreshold && nextThreshold == null)) {
+			throw new BusinessException(ErrorCode.PRODUCT_SHIPPING_FEE_INVALID);
+		}
+		this.shippingFeeType = nextType;
+		this.shippingFee = needsFee ? nextFee : null;
+		this.freeShippingThreshold = needsThreshold ? nextThreshold : null;
+	}
+
 	/** 상세 화면 정보. 의미는 updateDetail 참고 */
 	public record Detail(String productCode, String modelName, String summary, String countryOfOrigin,
-			String shippingEstimate, ProductDescriptionFormat descriptionFormat, List<ProductImage> images,
+			String shippingEstimate, ProductDescriptionFormat descriptionFormat,
 			List<ProductSpecification> specifications) {
+	}
+
+	/** 상세 갤러리를 통째로 바꾸고 대표 이미지를 첫 이미지로 맞춘다(#285). */
+	public void replaceImages(List<ProductImage> images) {
+		this.images.clear();
+		this.images.addAll(images);
+		this.imageUrl = this.images.isEmpty() ? null : this.images.get(0).getUrl();
 	}
 
 	public void addSku(String optionName, long price, int stock) {

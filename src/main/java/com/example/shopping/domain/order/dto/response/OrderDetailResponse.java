@@ -20,7 +20,8 @@ import com.example.shopping.domain.payment.entity.PaymentStatus;
  *                        EXPIRED(결제 기한 만료)
  * @param orderName       주문명(예: 안전모 외 2건)
  * @param itemAmount      상품 금액 합계(원)
- * @param discountAmount  쿠폰 할인 금액(원, #256). 쿠폰을 쓰지 않았으면 0
+ * @param discountAmount  할인 합계(원, #256, #283) = couponDiscountAmount + businessDiscountAmount + firstPurchaseDiscountAmount.
+ *                        할인이 없으면 0
  * @param pointsUsed      쓴 적립금(원, #256). 쓰지 않았으면 0
  * @param shippingFee     배송비(원)
  * @param remoteAreaFee   shippingFee에 들어 있는 제주·도서산간 추가 배송비(원, #254). 없으면 0
@@ -35,6 +36,9 @@ import com.example.shopping.domain.payment.entity.PaymentStatus;
  * @param expiresAt       이 시각까지 결제하지 않으면 주문이 만료된다.
  * @param cancellable     지금 고객이 취소할 수 있는지(#231). 결제 완료(PAID)·상품 준비중(PREPARING)이면 true
  * @param refundAccountRequired 취소할 때 환불 계좌(refundAccount)를 보내야 하는지(#241). 가상계좌로 입금까지 끝난 주문이면 true
+ * @param couponDiscountAmount        쿠폰 할인(원, #283). 상품 쿠폰과 주문 쿠폰을 더한 값
+ * @param businessDiscountAmount      사업자 회원 할인(원, #283)
+ * @param firstPurchaseDiscountAmount 첫 구매 할인(원, #283)
  */
 public record OrderDetailResponse(
 		String orderNo,
@@ -55,7 +59,10 @@ public record OrderDetailResponse(
 		LocalDateTime paidAt,
 		LocalDateTime expiresAt,
 		boolean cancellable,
-		boolean refundAccountRequired) {
+		boolean refundAccountRequired,
+		long couponDiscountAmount,
+		long businessDiscountAmount,
+		long firstPurchaseDiscountAmount) {
 
 	public static OrderDetailResponse of(Order order, Payment payment) {
 		return new OrderDetailResponse(order.getOrderNo(), order.getStatus(), order.getOrderName(),
@@ -66,6 +73,8 @@ public record OrderDetailResponse(
 				order.getItems().stream().map(ItemResponse::from).toList(), PaymentResponse.from(payment),
 				order.getCreatedAt(), order.getPaidAt(), order.getExpiresAt(),
 				OrderStatus.CUSTOMER_CANCELLABLE.contains(order.getStatus()),
-				payment != null && payment.isVirtualAccount() && payment.getStatus() == PaymentStatus.DONE);
+				payment != null && payment.isVirtualAccount() && payment.getStatus() == PaymentStatus.DONE,
+				order.getCouponDiscountAmount(), order.getBusinessDiscountAmount(),
+				order.getFirstPurchaseDiscountAmount());
 	}
 }

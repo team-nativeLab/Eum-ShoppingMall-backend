@@ -1,6 +1,7 @@
 package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -159,6 +160,11 @@ class ProductReviewApiTests {
 				.andExpect(jsonPath("$.data.content.length()").value(1))
 				.andExpect(jsonPath("$.data.content[0].authorName").value("구매자2"))
 				.andExpect(jsonPath("$.data.content[0].adminMemo").value("욕설 신고"));
+		// 메모가 없으면 null이 아니라 빈 문자열이다(주문·신청 메모와 같다, #279). 관리자 화면은 메모를 문자열로 읽는다.
+		mockMvc.perform(get("/api/v1/admin/reviews").with(admin(adminId)).param("productId", String.valueOf(productId))
+						.param("page", "0").param("size", "20").param("sort", "id,DESC"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.content[*].adminMemo").value(contains("욕설 신고", "", "")));
 	}
 
 	private ResultActions write(long productId, long memberId, long orderItemId, int rating) throws Exception {

@@ -16,7 +16,7 @@ import com.example.shopping.global.scheduling.ScheduledJobRunner;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * 상품·배너가 쓰지 않는 업로드 이미지를 지운다. 이미지를 바꾸거나 배너를 지운 뒤 남은 파일,
+ * 상품·배너·리뷰·신청 첨부가 쓰지 않는 업로드 이미지(비공개 파일 포함)를 지운다. 이미지를 바꾸거나 배너를 지운 뒤 남은 파일,
  * 올리기만 하고 등록하지 않은 파일(직접 업로드를 끝내지 않은 파일 포함)이 대상이다.
  * 올린 직후 아직 상품에 연결하지 않은 파일을 지우지 않도록 min-age보다 오래된 파일만 본다.
  */
@@ -65,6 +65,8 @@ public class UnusedImageCleaner {
 					usedKeys.add(key);
 				}
 			}
+			// 비공개 파일(반품·교환 증빙 사진, #286)은 주소 대신 저장 위치를 남긴다.
+			usedKeys.addAll(references.findAllPrivateKeys());
 		}
 
 		AtomicInteger deleted = new AtomicInteger();

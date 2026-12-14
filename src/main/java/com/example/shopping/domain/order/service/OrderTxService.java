@@ -124,7 +124,7 @@ public class OrderTxService {
 		}
 		Payment payment = paymentRepository.findById(paymentId).orElseThrow();
 		payment.expireVirtualAccount();
-		releaseHolds(orderId);
+		releaseHolds(orderId, false);
 		return true;
 	}
 
@@ -149,7 +149,7 @@ public class OrderTxService {
 				(from, to) -> orderRepository.expire(orderId, from, to, LocalDateTime.now())) == 0) {
 			return false;
 		}
-		releaseHolds(orderId);
+		releaseHolds(orderId, false);
 		return true;
 	}
 
@@ -163,7 +163,7 @@ public class OrderTxService {
 		for (Long orderId : orderRepository.findPendingIdsByMemberId(memberId)) {
 			if (transition(orderId, "새 주문으로 결제 대기 만료", Set.of(OrderStatus.PENDING), OrderStatus.EXPIRED,
 					(from, to) -> orderRepository.changeStatus(orderId, from, to, now)) == 1) {
-				releaseHolds(orderId);
+				releaseHolds(orderId, false);
 			}
 		}
 	}
@@ -190,7 +190,7 @@ public class OrderTxService {
 			}
 		}
 		orderRepository.cancelItems(orderId);
-		releaseHolds(orderId);
+		releaseHolds(orderId, false);
 	}
 
 	/** PG 취소가 확실히 거절됐을 때 주문을 취소 전 상태로 되돌린다. */
@@ -211,7 +211,7 @@ public class OrderTxService {
 		}
 		if (orderRepository.isCanceled(orderId) && paymentRepository.markCanceled(paymentId) == 1) {
 			orderRepository.cancelItems(orderId);
-			releaseHolds(orderId);
+			releaseHolds(orderId, true);
 			addSalesCount(orderId, -1);
 		}
 	}
@@ -226,14 +226,16 @@ public class OrderTxService {
 	 * 주문이 결제 전에 끝나거나 전액 취소되어 잡아 둔 것을 돌려준다: 재고, 쓴 쿠폰·적립금(#256).
 	 * 처리 중인 취소 신청(#258)은 주문이 끝났으므로 완료로 바꾼다(관리자 처리, 고객 바로 취소, 만료 어느 경로든).
 	 * 부르는 곳은 모두 끝 상태(만료·취소)로 바꾸는 데 성공했을 때만 부르므로 주문마다 한 번만 실행된다.
+	 *
+	 * @param paid 결제한 주문을 취소했는지. 결제한 주문의 쿠폰은 쿠폰 설정(취소하면 돌려주기)대로 돌려준다(#283)
 	 */
-	private void releaseHolds(Long orderId) {
+	private void releaseHolds(Long orderId, boolean paid) {
 		Order order = findOrder(orderId);
 		Long memberId = order.getMemberId();
 		long pointsUsed = order.getPointsUsed();
 		// 재고 쿼리가 영속성 컨텍스트를 비우므로 값을 먼저 꺼내 둔다.
 		orderedQuantities(orderId).forEach(q -> productSkuRepository.increaseStock(q[0], (int) q[1]));
-		orderBenefitService.restore(orderId, memberId, pointsUsed);
+		orderBenefitService.restore(orderId, memberId, pointsUsed, paid);
 		completeCancelClaims(orderId);
 	}
 

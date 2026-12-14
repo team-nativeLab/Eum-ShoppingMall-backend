@@ -6,6 +6,7 @@ import com.example.shopping.domain.product.entity.Product;
 import com.example.shopping.domain.product.entity.ProductDescriptionFormat;
 import com.example.shopping.domain.product.entity.ProductSku;
 import com.example.shopping.domain.product.entity.ProductStatus;
+import com.example.shopping.domain.product.entity.ShippingFeeType;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -35,19 +36,26 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param modelName         모델명. 없으면 null
  * @param summary           한 줄 요약. 없으면 null
  * @param countryOfOrigin   원산지. 없으면 null
- * @param shippingEstimate  이 상품의 배송 예정 문구(예: 평일 기준 2~3일 이내 출고). 배송비·방식은 GET /api/v1/shipping-policy가 기준이며 없으면 null
+ * @param shippingEstimate  이 상품의 배송 예정 문구(예: 평일 기준 2~3일 이내 출고). 없으면 null
  * @param descriptionFormat 설명 서식(PLAIN, RICH_V1). 화면은 어느 쪽이든 텍스트로만 그린다.
  * @param images            상세 갤러리(순서대로). 없으면 빈 배열
  * @param specifications    사양 표(순서대로). 없으면 빈 배열
  * @param featured          베스트 상품으로 지정했는지(#207)
  * @param todayDeal         오늘의 상품으로 지정했는지(#207)
+ * @param shippingFeeType       배송비 방식(#283). DEFAULT면 쇼핑몰 기본 배송비 정책(GET /api/v1/shipping-policy)을 따르고
+ *                              다른 DEFAULT 상품과 금액을 합쳐 무료배송을 정한다. FREE(무료), FIXED(이 상품만 shippingFee),
+ *                              CONDITIONAL_FREE(이 상품 금액이 freeShippingThreshold 이상이면 무료, 아니면 shippingFee).
+ *                              FIXED·CONDITIONAL_FREE는 같은 상품의 옵션을 묶어 한 번 받는다. 제주·도서산간 추가 배송비는 주문마다 한 번 더한다
+ * @param shippingFee           이 상품의 배송비(원). FIXED·CONDITIONAL_FREE가 아니면 null
+ * @param freeShippingThreshold 이 상품의 무료배송 기준(원). CONDITIONAL_FREE가 아니면 null
  */
 public record ProductDetailResponse(Long id, Long categoryId, String name, String brand, String description,
 		String imageUrl, Long price, Long listPrice, boolean priceVisible,
 		List<CertificationResponse> certifications, ProductStatus status, boolean soldOut, List<SkuResponse> skus,
 		Double rating, int reviewCount, String modelName, String summary, String countryOfOrigin,
 		String shippingEstimate, ProductDescriptionFormat descriptionFormat, List<ProductDetailInfo.Image> images,
-		List<ProductDetailInfo.Specification> specifications, boolean featured, boolean todayDeal) {
+		List<ProductDetailInfo.Specification> specifications, boolean featured, boolean todayDeal,
+		ShippingFeeType shippingFeeType, Long shippingFee, Long freeShippingThreshold) {
 
 	/**
 	 * 상품 옵션(SKU). 고객 응답에는 재고 수량을 주지 않고 품절 여부(soldOut)만 준다. 판매를 멈춘(비활성) 옵션은 빠진다.
@@ -80,7 +88,8 @@ public record ProductDetailResponse(Long id, Long categoryId, String name, Strin
 				skus, product.getRating(), product.getReviewCount(), product.getModelName(), product.getSummary(),
 				product.getCountryOfOrigin(), product.getShippingEstimate(), product.getDescriptionFormat(),
 				ProductDetailInfo.images(product), ProductDetailInfo.specifications(product), product.isFeatured(),
-				product.isTodayDeal());
+				product.isTodayDeal(), product.getShippingFeeType(), product.getShippingFee(),
+				product.getFreeShippingThreshold());
 	}
 
 	private static String customerDescription(String description) {

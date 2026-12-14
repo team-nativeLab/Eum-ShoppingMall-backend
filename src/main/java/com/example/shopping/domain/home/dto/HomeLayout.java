@@ -58,6 +58,10 @@ public record HomeLayout(
 		return new HomeLayout(List.of(), List.of(), List.of(), List.of());
 	}
 
+	public HomeLayout withHeroSlides(List<HeroSlide> slides) {
+		return new HomeLayout(slides, promoBanners, serviceBenefits, featuredProductIds);
+	}
+
 	public HomeLayout withFeaturedProductIds(List<Long> productIds) {
 		return new HomeLayout(heroSlides, promoBanners, serviceBenefits, productIds);
 	}

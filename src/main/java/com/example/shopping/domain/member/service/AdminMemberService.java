@@ -1,5 +1,6 @@
 package com.example.shopping.domain.member.service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -13,9 +14,11 @@ import org.springframework.util.StringUtils;
 
 import com.example.shopping.domain.member.dto.response.AdminMemberDetailResponse;
 import com.example.shopping.domain.member.dto.response.AdminMemberSummaryResponse;
+import com.example.shopping.domain.member.entity.BusinessStatus;
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberRole;
 import com.example.shopping.domain.member.entity.MemberStatus;
+import com.example.shopping.domain.member.dto.request.AdminBusinessReviewRequest;
 import com.example.shopping.domain.member.dto.request.AdminMemberStatusUpdateRequest;
 import com.example.shopping.domain.member.repository.MemberRepository;
 import com.example.shopping.domain.order.entity.Order;
@@ -42,12 +45,13 @@ public class AdminMemberService {
 	private final RefreshTokenService refreshTokenService;
 	private final MemberTokenStateCache memberTokenStateCache;
 
-	public PageResponse<AdminMemberSummaryResponse> search(String keyword, MemberStatus status, Pageable pageable) {
+	public PageResponse<AdminMemberSummaryResponse> search(String keyword, MemberStatus status,
+			BusinessStatus businessStatus, Pageable pageable) {
 		SortValidator.requireAllowed(pageable, SORTABLE);
 		String trimmed = StringUtils.hasText(keyword) ? keyword.trim() : null;
 		String emailPattern = trimmed == null ? null : LikePatterns.contains(trimmed.toLowerCase(Locale.ROOT));
 		String namePattern = trimmed == null ? null : LikePatterns.contains(trimmed);
-		return PageResponse.from(memberRepository.search(status, emailPattern, namePattern, pageable)
+		return PageResponse.from(memberRepository.search(status, businessStatus, emailPattern, namePattern, pageable)
 				.map(AdminMemberSummaryResponse::from));
 	}
 
@@ -57,6 +61,30 @@ public class AdminMemberService {
 		List<Order> recentOrders = orderRepository.findByMemberId(memberId,
 				PageRequest.of(0, RECENT_ORDER_COUNT, Sort.by(Sort.Direction.DESC, "createdAt"))).getContent();
 		return AdminMemberDetailResponse.of(member, recentOrders);
+	}
+
+	/**
+	 * 사업자 회원 승인·반려(#283). 자기 자신은 심사하지 않는다. 적립금처럼 다른 요청이 바꾸는 칸을 덮어쓰지 않도록 회원 행을 잠그고 바꾼다.
+	 */
+	@Transactional
+	public AdminMemberDetailResponse reviewBusiness(Long actorId, Long targetId, AdminBusinessReviewRequest request) {
+		if (actorId.equals(targetId)) {
+			throw new BusinessException(ErrorCode.FORBIDDEN);
+		}
+		BusinessStatus status = BusinessStatus.valueOf(request.status());
+		String reason = StringUtils.hasText(request.reason()) ? request.reason().trim() : null;
+		if (status == BusinessStatus.REJECTED && reason == null) {
+			throw new BusinessException(ErrorCode.INVALID_INPUT);
+		}
+		Member target = memberRepository.findByIdForUpdate(targetId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
+		if (target.getBusinessStatus() == null) {
+			throw new BusinessException(ErrorCode.BUSINESS_PROFILE_NOT_FOUND);
+		}
+		target.reviewBusiness(status, reason, LocalDateTime.now());
+		List<Order> recentOrders = orderRepository.findByMemberId(targetId,
+				PageRequest.of(0, RECENT_ORDER_COUNT, Sort.by(Sort.Direction.DESC, "createdAt"))).getContent();
+		return AdminMemberDetailResponse.of(target, recentOrders);
 	}
 
 	@Transactional

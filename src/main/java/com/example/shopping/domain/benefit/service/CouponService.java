@@ -3,6 +3,7 @@ package com.example.shopping.domain.benefit.service;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
@@ -17,6 +18,7 @@ import com.example.shopping.domain.benefit.entity.MemberCoupon;
 import com.example.shopping.domain.benefit.entity.MemberCouponStatus;
 import com.example.shopping.domain.benefit.repository.CouponRepository;
 import com.example.shopping.domain.benefit.repository.MemberCouponRepository;
+import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberStatus;
 import com.example.shopping.domain.member.repository.MemberRepository;
 import com.example.shopping.global.exception.BusinessException;
@@ -55,8 +57,12 @@ public class CouponService {
 		LocalDateTime now = LocalDateTime.now();
 		LocalDate today = now.toLocalDate();
 		Set<Long> owned = memberCouponRepository.findCouponIdsByMemberId(memberId);
+		boolean business = memberRepository.findById(memberId).map(Member::isApprovedBusiness).orElse(false);
+		// 관리자 발급 쿠폰과 회원 유형이 맞지 않는 쿠폰은 받은 것만 보인다(#283).
 		return couponRepository.findActive(today).stream()
-				.filter(coupon -> owned.contains(coupon.getId()) || coupon.issuableOn(today))
+				.filter(coupon -> owned.contains(coupon.getId())
+						|| (coupon.getIssueMethod() != CouponIssueMethod.ADMIN && coupon.allowsMember(business)
+								&& coupon.issuableOn(today)))
 				.map(coupon -> CouponOfferResponse.of(coupon, owned.contains(coupon.getId()), now))
 				.toList();
 	}
@@ -78,8 +84,10 @@ public class CouponService {
 	}
 
 	private MyCouponResponse issue(Long memberId, Coupon coupon) {
-		if (!lockActiveMember(memberId)) {
-			throw new BusinessException(ErrorCode.ACCOUNT_SUSPENDED);
+		Member member = lockActiveMember(memberId)
+				.orElseThrow(() -> new BusinessException(ErrorCode.ACCOUNT_SUSPENDED));
+		if (!coupon.allowsMember(member.isApprovedBusiness())) {
+			throw new BusinessException(ErrorCode.COUPON_MEMBER_TARGET_MISMATCH);
 		}
 		if (memberCouponRepository.existsByMemberIdAndCouponId(memberId, coupon.getId())) {
 			throw new BusinessException(ErrorCode.COUPON_ALREADY_ISSUED);
@@ -101,13 +109,15 @@ public class CouponService {
 		}
 		Set<Long> owned = memberCouponRepository.findCouponIdsByMemberId(memberId);
 		List<Coupon> missing = candidates.stream().filter(coupon -> !owned.contains(coupon.getId())).toList();
-		if (missing.isEmpty() || !lockActiveMember(memberId)) {
+		Optional<Member> member = missing.isEmpty() ? Optional.empty() : lockActiveMember(memberId);
+		if (member.isEmpty()) {
 			return;
 		}
+		boolean business = member.get().isApprovedBusiness();
 		// 잠근 뒤 다시 본다. 그사이 같은 회원의 다른 요청이 발급했을 수 있다.
 		Set<Long> ownedAfterLock = memberCouponRepository.findCouponIdsByMemberId(memberId);
 		for (Coupon coupon : missing) {
-			if (!ownedAfterLock.contains(coupon.getId())) {
+			if (!ownedAfterLock.contains(coupon.getId()) && coupon.allowsMember(business)) {
 				tryIssue(memberId, coupon, now);
 			}
 		}
@@ -120,16 +130,16 @@ public class CouponService {
 		}
 		// 발급 수 UPDATE가 영속성 컨텍스트를 비우므로 유효기간 계산 등 쿠폰 값이 필요한 일을 먼저 한다.
 		MemberCoupon memberCoupon = MemberCoupon.issue(memberId, coupon, now);
+		coupon.loadTargets();
 		if (couponRepository.increaseIssued(coupon.getId()) == 0) {
 			return null;
 		}
 		return memberCouponRepository.save(memberCoupon);
 	}
 
-	/** 회원 행을 잠근다. 정지·탈퇴한 회원이면 false */
-	private boolean lockActiveMember(Long memberId) {
+	/** 회원 행을 잠근다. 정지·탈퇴한 회원이면 빈 값 */
+	private Optional<Member> lockActiveMember(Long memberId) {
 		return memberRepository.findByIdForUpdate(memberId)
-				.filter(member -> member.getStatus() == MemberStatus.ACTIVE)
-				.isPresent();
+				.filter(member -> member.getStatus() == MemberStatus.ACTIVE);
 	}
 }

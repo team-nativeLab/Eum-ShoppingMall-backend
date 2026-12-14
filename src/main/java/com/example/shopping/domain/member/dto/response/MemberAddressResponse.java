@@ -11,7 +11,7 @@ import com.example.shopping.domain.member.entity.MemberAddress;
  * @param recipientPhone 받는 분 연락처
  * @param zipCode        우편번호
  * @param address        주소
- * @param addressDetail  상세 주소
+ * @param addressDetail  상세 주소. 없으면 null
  * @param isDefault      기본 배송지인지
  */
 public record MemberAddressResponse(

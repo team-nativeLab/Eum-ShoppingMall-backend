@@ -1,6 +1,7 @@
 package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -10,11 +11,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -70,6 +73,8 @@ class ClaimApiTests {
 	private static final String PAYMENT_KEY = "pay-key-claim";
 	private static final long ADMIN_ID = 900L;
 	private static final String REFUND_REASON = "반품 환불";
+	/** 비공개 증빙 사진의 임시 주소(로컬 저장소). %s는 저장 위치(private/…) */
+	private static final String PRIVATE_URL = "/files/\\Q%s\\E\\?expires=\\d+&signature=[0-9a-f]{64}";
 	private static final String RETURN_INFO = """
 			"returnMethod":"PICKUP",
 			"returnAddress":{"recipient":"홍길동","recipientPhone":"010-1234-5678","zipCode":"06236",
@@ -205,45 +210,73 @@ class ClaimApiTests {
 	}
 
 	@Test
-	void 고객이_올린_이미지를_fileKey로_신청에_붙이고_남의_이미지는_붙일_수_없다() throws Exception {
+	void 증빙_사진은_비공개로_붙이고_신청한_회원과_관리자에게만_임시_주소로_보여_준다() throws Exception {
 		long sku = insertProductWithSku("사진 첨부 상품", 15000, 10);
 		String orderNo = orderAndPay(buyer, items(sku, 1), null, 0);
 		deliver(orderNo);
 		long itemId = orderItemIds(orderNo).get(0);
 		byte[] jpeg = com.example.shopping.support.TestImages.jpeg();
-		String mine = uploadedFileKey(buyer, jpeg);
-		String others = uploadedFileKey(other, jpeg);
-		String myUrl = jdbcTemplate.queryForObject("select url from customer_upload where file_key = ?", String.class,
-				mine);
+		String mine = uploadedFileKey(buyer, jpeg, "CLAIM");
+		String others = uploadedFileKey(other, jpeg, "CLAIM");
+		// 리뷰용(공개)으로 올린 사진은 증빙으로 붙일 수 없다(#286).
+		String reviewPhoto = uploadedFileKey(buyer, jpeg, "REVIEW");
+		String storageKey = jdbcTemplate.queryForObject("select storage_key from customer_upload where file_key = ?",
+				String.class, mine);
 		String attachments = """
 				"items":[{"orderItemId":%d,"quantity":1}],
 				"attachments":[{"fileName":"damage.jpg","mimeType":"image/jpeg","sizeBytes":10,"fileKey":"%s"},
 				               {"fileName":"memo.pdf","mimeType":"application/pdf","sizeBytes":20}]
 				""";
 
-		claimExpecting(orderNo, """
-				{"type":"RETURN","reason":"상품 불량","description":"흠집이 있어요",%s,%s}
-				""".formatted(RETURN_INFO, attachments.formatted(itemId, others)), 400, "UPLOAD_FILE_KEY_INVALID");
-		claim(buyer, orderNo, """
+		for (String invalid : List.of(others, reviewPhoto)) {
+			claimExpecting(orderNo, """
+					{"type":"RETURN","reason":"상품 불량","description":"흠집이 있어요",%s,%s}
+					""".formatted(RETURN_INFO, attachments.formatted(itemId, invalid)), 400, "UPLOAD_FILE_KEY_INVALID");
+		}
+		String body = claim(buyer, orderNo, """
 				{"type":"RETURN","reason":"상품 불량","description":"흠집이 있어요",%s,%s}
 				""".formatted(RETURN_INFO, attachments.formatted(itemId, mine)))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.data.attachments[0].fileName").value("damage.jpg"))
 				.andExpect(jsonPath("$.data.attachments[0].fileKey").value(mine))
-				.andExpect(jsonPath("$.data.attachments[0].url").value(myUrl))
+				.andExpect(jsonPath("$.data.attachments[0].url").value(org.hamcrest.Matchers.matchesPattern(
+						PRIVATE_URL.formatted(storageKey))))
+				.andExpect(jsonPath("$.data.attachments[0].urlExpiresAt").isString())
 				// fileKey 없이 정보만 보낸 첨부는 예전처럼 저장하고 주소가 없다.
 				.andExpect(jsonPath("$.data.attachments[1].fileName").value("memo.pdf"))
-				.andExpect(jsonPath("$.data.attachments[1].url").doesNotExist());
+				.andExpect(jsonPath("$.data.attachments[1].url").doesNotExist())
+				.andReturn().getResponse().getContentAsString();
+		long claimId = ((Number) JsonPath.read(body, "$.data.id")).longValue();
+		String url = JsonPath.read(body, "$.data.attachments[0].url");
+		mockMvc.perform(get(url).with(anonymous()))
+				.andExpect(status().isOk())
+				.andExpect(content().bytes(jpeg));
+
+		// 신청 목록과 관리자 상세도 볼 때마다 임시 주소를 새로 만든다.
+		mockMvc.perform(get("/api/v1/me/claims").with(member(buyer)))
+				.andExpect(jsonPath("$.data.content[0].attachments[0].url").value(org.hamcrest.Matchers.matchesPattern(
+						PRIVATE_URL.formatted(storageKey))));
+		mockMvc.perform(get("/api/v1/admin/claims/{claimId}", claimId).with(admin()))
+				.andExpect(jsonPath("$.data.attachments[0].url").value(org.hamcrest.Matchers.matchesPattern(
+						PRIVATE_URL.formatted(storageKey))))
+				.andExpect(jsonPath("$.data.attachments[0].urlExpiresAt").isString());
+		mockMvc.perform(get("/api/v1/admin/claims").with(admin()))
+				.andExpect(jsonPath("$.data.content[0].attachments[0].url").value(org.hamcrest.Matchers.matchesPattern(
+						PRIVATE_URL.formatted(storageKey))));
 		entityManager.flush();
 		assertThat(jdbcTemplate.queryForObject("select used_for from customer_upload where file_key = ?", String.class,
 				mine)).isEqualTo("CLAIM");
-		assertThat(claimAttachmentImageReferences.findAllImageUrls()).contains(myUrl);
+		// 공개 주소는 남기지 않고 저장 위치만 남긴다. 참조 없는 이미지 정리는 이 파일을 지우지 않는다.
+		assertThat(jdbcTemplate.queryForList("select url from order_claim_attachment where file_key = ?", String.class,
+				mine)).containsExactly((String) null);
+		assertThat(claimAttachmentImageReferences.findAllPrivateKeys()).contains(storageKey);
 	}
 
-	private String uploadedFileKey(long memberId, byte[] content) throws Exception {
+	private String uploadedFileKey(long memberId, byte[] content, String purpose) throws Exception {
 		String body = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
 						.multipart("/api/v1/me/uploads")
 						.file(new org.springframework.mock.web.MockMultipartFile("file", "photo.jpg", "image/jpeg", content))
+						.param("purpose", purpose)
 						.with(member(memberId)))
 				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 		return JsonPath.read(body, "$.data.fileKey");
@@ -325,6 +358,56 @@ class ClaimApiTests {
 
 		// 모두 반품한 주문에는 더 신청할 수 없다.
 		claimExpecting(orderNo, returnClaim(itemIds.get(0), 1), 400, "CLAIM_QUANTITY_EXCEEDED");
+	}
+
+	@Test
+	void 상품_쿠폰을_쓴_주문은_반품한_상품에_붙은_할인만_빼고_모두_반품해도_쿠폰_설정대로_쿠폰을_돌려준다() throws Exception {
+		long first = insertProductWithSku("반품 상품 A", 10000, 10);
+		long second = insertProductWithSku("반품 상품 B", 20000, 10);
+		long productCoupon = downloadNewCoupon(buyer, 4000, ",\"couponType\":\"PRODUCT\",\"targetType\":\"PRODUCTS\","
+				+ "\"productIds\":[" + productOf(second) + "]");
+		mockMvc.perform(put("/api/v1/admin/coupon-policy").with(admin()).contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"allowProductAndOrderCoupon":true,"allowCouponWithPoints":true,"restoreOnCancel":true,
+								 "restoreOnFullReturn":false}
+								"""))
+				.andExpect(status().isOk());
+		// 상품 30,000원 - B의 상품 쿠폰 4,000원 + 배송비 3,000원 = 29,000원
+		String orderNo = orderAndPay(buyer, items(first, 1) + ","
+				+ "{\"skuId\":%d,\"quantity\":1,\"memberCouponId\":%d}".formatted(second, productCoupon), null, 0);
+		assertThat(totalOf(orderNo)).isEqualTo(29000);
+		deliver(orderNo);
+		List<Long> itemIds = orderItemIds(orderNo);
+
+		// A만 반품(고객 사유): A에는 할인이 없어 10,000 - 반품 배송비 3,000 = 7,000원
+		long firstClaim = claimId(claim(buyer, orderNo, returnClaim(itemIds.get(0), 1)));
+		refundPreview(firstClaim, null)
+				.andExpect(jsonPath("$.data.refundAmount").value(7000))
+				.andExpect(jsonPath("$.data.couponDiscountShare").value(0));
+		when(paymentGateway.cancelPartial(eq(PAYMENT_KEY), eq(REFUND_REASON), anyString(), eq(7000L), isNull()))
+				.thenReturn(pg(orderNo, PgStatus.OTHER, 29000, 22000));
+		complete(firstClaim, null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.refundAmount").value(7000))
+				.andExpect(jsonPath("$.data.couponDiscountShare").value(0));
+
+		// 남은 B를 판매자 사유로 반품: 상품 쿠폰 4,000원을 빼고 처음 배송비 3,000원까지 돌려준다.
+		long secondClaim = claimId(claim(buyer, orderNo, returnClaim(itemIds.get(1), 1)));
+		refundPreview(secondClaim, "false")
+				.andExpect(jsonPath("$.data.refundAmount").value(19000))
+				.andExpect(jsonPath("$.data.couponDiscountShare").value(4000))
+				.andExpect(jsonPath("$.data.couponRestored").value(false));
+		when(paymentGateway.cancelPartial(eq(PAYMENT_KEY), eq(REFUND_REASON), anyString(), eq(19000L), isNull()))
+				.thenReturn(pg(orderNo, PgStatus.OTHER, 29000, 3000));
+		complete(secondClaim, """
+				{"buyerPaysShipping":false,"restock":true}
+				""")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.refundAmount").value(19000))
+				.andExpect(jsonPath("$.data.couponDiscountShare").value(4000))
+				.andExpect(jsonPath("$.data.shippingFeeRefund").value(3000));
+		// 전체 반품 때 쿠폰을 돌려주지 않는 설정이다.
+		myCouponStatusIs(productCoupon, "USED");
 	}
 
 	@Test
@@ -413,6 +496,17 @@ class ClaimApiTests {
 
 		// 거절한 뒤에는 다시 신청할 수 있다.
 		claim(buyer, orderNo, returnClaim(itemId, 2)).andExpect(status().isCreated());
+
+		// 내 신청 목록은 최근 신청부터다. 정렬(sort)은 받지 않으므로 응답 필드 이름(requestedAt)이나 다른 순서를 보내도
+		// 400이 아니라 최근 신청부터 돌려준다(#279, 웹 마이페이지가 sort=requestedAt,desc를 보낸다).
+		for (String sort : List.of("requestedAt,desc", "id,asc")) {
+			mockMvc.perform(get("/api/v1/me/claims").param("page", "0").param("size", "20").param("sort", sort)
+							.with(member(buyer)))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.data.page").value(0))
+					.andExpect(jsonPath("$.data.size").value(20))
+					.andExpect(jsonPath("$.data.content[*].status").value(contains("REQUESTED", "REJECTED", "COMPLETED")));
+		}
 	}
 
 	@Test
@@ -823,6 +917,10 @@ class ClaimApiTests {
 				.andExpect(jsonPath("$.data.status").value(status));
 	}
 
+	private long productOf(long skuId) {
+		return jdbcTemplate.queryForObject("select product_id from product_sku where id = ?", Long.class, skuId);
+	}
+
 	private List<Long> orderItemIds(String orderNo) {
 		return jdbcTemplate.queryForList("select id from order_item where order_id = ? order by id", Long.class,
 				orderId(orderNo));
@@ -830,14 +928,19 @@ class ClaimApiTests {
 
 	/** 받기 쿠폰(정액 할인)을 새로 만들어 회원이 받게 하고 받은 쿠폰 ID를 돌려준다. */
 	private long downloadNewCoupon(long memberId, long discount) throws Exception {
+		return downloadNewCoupon(memberId, discount, "");
+	}
+
+	/** extra는 쿠폰 종류·대상 같은 JSON 필드(#283) */
+	private long downloadNewCoupon(long memberId, long discount, String extra) throws Exception {
 		LocalDate today = LocalDate.now();
 		String coupon = mockMvc.perform(post("/api/v1/admin/coupons").with(admin())
 						.contentType(MediaType.APPLICATION_JSON).content("""
 								{"name":"반품 쿠폰","code":"R%s","benefitType":"AMOUNT","benefitValue":%d,
 								 "maxDiscountAmount":null,"minimumOrderAmount":0,"issueMethod":"DOWNLOAD","issueLimit":null,
-								 "validityMode":"PERIOD","startsAt":"%s","endsAt":"%s","paused":false,"notice":"안내"}
+								 "validityMode":"PERIOD","startsAt":"%s","endsAt":"%s","paused":false,"notice":"안내"%s}
 								""".formatted(UUID.randomUUID().toString().substring(0, 8), discount, today,
-								today.plusDays(5))))
+								today.plusDays(5), extra)))
 				.andExpect(status().isCreated())
 				.andReturn().getResponse().getContentAsString();
 		long couponId = ((Number) JsonPath.read(coupon, "$.data.id")).longValue();

@@ -1,6 +1,7 @@
 package com.example.shopping.domain.claim.service;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -9,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -49,6 +51,7 @@ import com.example.shopping.domain.product.repository.ProductSkuRepository;
 import com.example.shopping.domain.upload.entity.CustomerUpload;
 import com.example.shopping.domain.upload.entity.CustomerUploadUsage;
 import com.example.shopping.domain.upload.service.CustomerUploadService;
+import com.example.shopping.domain.upload.service.FileStorage;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
 
@@ -80,6 +83,7 @@ public class ClaimTxService {
 	private final RefundAccountStore refundAccountStore;
 	private final StatusHistoryService statusHistoryService;
 	private final CustomerUploadService customerUploadService;
+	private final FileStorage fileStorage;
 
 	/** 지금 주문 상태에서 이 유형을 신청할 수 있는지 확인한다. 아니면 409(CLAIM_NOT_ALLOWED) */
 	static void checkClaimable(Order order, ClaimType type) {
@@ -130,12 +134,14 @@ public class ClaimTxService {
 					.filter(StringUtils::hasText)
 					.map(String::strip)
 					.toList();
-			Map<String, String> urls = customerUploadService.use(memberId, fileKeys, CustomerUploadUsage.CLAIM).stream()
-					.collect(Collectors.toMap(CustomerUpload::getFileKey, CustomerUpload::getUrl));
+			// 증빙 사진은 신청 용도(CLAIM)로 올린 비공개 파일만 받는다(#286). 저장 위치만 남기고 볼 때마다 임시 주소를 만든다.
+			Map<String, CustomerUpload> uploads = customerUploadService.use(memberId, fileKeys, CustomerUploadUsage.CLAIM)
+					.stream().collect(Collectors.toMap(CustomerUpload::getFileKey, Function.identity()));
 			request.attachments().forEach(a -> {
 				String fileKey = StringUtils.hasText(a.fileKey()) ? a.fileKey().strip() : null;
+				CustomerUpload upload = fileKey == null ? null : uploads.get(fileKey);
 				claim.addAttachment(a.fileName().strip(), a.mimeType().strip(), a.sizeBytes(), fileKey,
-						fileKey == null ? null : urls.get(fileKey));
+						upload == null ? null : upload.getUrl(), upload == null ? null : upload.getStorageKey());
 			});
 		}
 		orderClaimRepository.save(claim);
@@ -144,7 +150,7 @@ public class ClaimTxService {
 			refundAccountStore.save(order.getId(), refundAccount);
 		}
 		statusHistoryService.record(StatusHistoryTarget.CLAIM, claim.getId(), ClaimStatus.REQUESTED, "구매자 신청 접수");
-		return ClaimResponse.from(claim);
+		return ClaimResponse.from(claim, fileStorage::temporaryUrl);
 	}
 
 	/** 취소는 주문 전체다. 품목을 보내면 모든 품목을 주문 수량 그대로 넣었는지만 확인한다. */
@@ -314,7 +320,7 @@ public class ClaimTxService {
 		}
 		refundAccountStore.delete(orderId);
 		statusHistoryService.record(StatusHistoryTarget.CLAIM, claimId, ClaimStatus.WITHDRAWN, "구매자 철회");
-		return ClaimResponse.from(find(claimId));
+		return ClaimResponse.from(find(claimId), fileStorage::temporaryUrl);
 	}
 
 	/**
@@ -331,13 +337,14 @@ public class ClaimTxService {
 			throw new BusinessException(ErrorCode.CLAIM_STATUS_CHANGE_NOT_ALLOWED);
 		}
 		claim.registerReturnInvoice(request.courier().strip(), request.trackingNumber().strip());
-		return ClaimResponse.from(claim);
+		return ClaimResponse.from(claim, fileStorage::temporaryUrl);
 	}
 
 	/** 관리자 화면에 보여 줄 신청과 상태 이력 */
 	@Transactional(readOnly = true)
 	public AdminClaimResponse adminDetail(Long claimId) {
-		return AdminClaimResponse.of(find(claimId), statusHistoryService.list(StatusHistoryTarget.CLAIM, claimId));
+		return AdminClaimResponse.of(find(claimId), statusHistoryService.list(StatusHistoryTarget.CLAIM, claimId),
+				fileStorage::temporaryUrl);
 	}
 
 	/** 취소를 PG에 요청했지만 결과를 모를 때 접수 → 처리 중으로 바꾼다. 취소가 끝나면(보정 작업 포함) 자동으로 완료된다. */
@@ -455,7 +462,8 @@ public class ClaimTxService {
 		Payment payment = donePayment(order.getId());
 		RefundCalculation calculation = calculateRefund(claim, order, buyerPays);
 		boolean accountRequired = payment.isVirtualAccount() && calculation.result().refundAmount() > 0;
-		return ClaimRefundPreviewResponse.of(calculation.result(), calculation.allReturned(), accountRequired,
+		boolean couponRestored = calculation.allReturned() && orderBenefitService.couponRestoredOnFullReturn();
+		return ClaimRefundPreviewResponse.of(calculation.result(), couponRestored, accountRequired,
 				accountRequired && refundAccountStore.find(order.getId()).isPresent());
 	}
 
@@ -479,12 +487,15 @@ public class ClaimTxService {
 		Map<Long, Integer> claimed = new LinkedHashMap<>();
 		claim.getItems().forEach(item -> claimed.merge(item.getOrderItemId(), item.getQuantity(), Integer::sum));
 		boolean allReturned = true;
+		List<ReturnRefundCalculator.Line> lines = new ArrayList<>();
 		for (OrderItem item : order.getItems()) {
 			int quantity = claimed.getOrDefault(item.getId(), 0);
 			if (quantity > item.returnableQuantity()) {
 				throw new BusinessException(ErrorCode.CLAIM_QUANTITY_EXCEEDED);
 			}
 			allReturned &= item.getReturnedQuantity() + quantity == item.getQuantity();
+			lines.add(new ReturnRefundCalculator.Line(item.getDiscountAmount(), item.getPointsAmount(),
+					item.getQuantity(), item.getReturnedQuantity(), quantity));
 		}
 
 		long returnedBefore = 0;
@@ -500,7 +511,7 @@ public class ClaimTxService {
 		ReturnRefundCalculator.Result result = ReturnRefundCalculator.calculate(new ReturnRefundCalculator.Input(
 				order.getItemAmount(), order.getDiscountAmount(), order.getPointsUsed(), order.getShippingFee(),
 				returnedBefore, benefitBefore, pointsBefore, claim.itemAmount(), allReturned,
-				perClaimFee(policy.getReturnShippingFee(), policy, claim), !buyerPays));
+				perClaimFee(policy.getReturnShippingFee(), policy, claim), !buyerPays, lines));
 		return new RefundCalculation(result, allReturned);
 	}
 
@@ -525,7 +536,7 @@ public class ClaimTxService {
 
 	/**
 	 * 환불이 확인된 반품을 완료한다. 품목에 반품 수량을 더하고, 남은 결제 금액·재고·판매 수량·적립금을 반영하고, 주문 상품을 모두
-	 * 반품했으면 쿠폰을 되돌린다. 두 번 불려도 한 번만 반영된다.
+	 * 반품했으면 쿠폰 설정대로 쿠폰을 되돌린다. 두 번 불려도 한 번만 반영된다.
 	 *
 	 * @param balanceAfter PG가 알려 준 남은 결제 금액. PG를 부르지 않았으면(환불할 돈이 없으면) null
 	 * @return 이번에 완료했으면 true

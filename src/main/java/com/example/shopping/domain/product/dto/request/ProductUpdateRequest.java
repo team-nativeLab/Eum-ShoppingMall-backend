@@ -5,6 +5,7 @@ import java.util.List;
 import com.example.shopping.domain.product.entity.Certification;
 import com.example.shopping.domain.product.entity.ProductDescriptionFormat;
 import com.example.shopping.domain.product.entity.ProductStatus;
+import com.example.shopping.domain.product.entity.ShippingFeeType;
 import com.example.shopping.global.validation.ValidationPatterns;
 
 import jakarta.validation.Valid;
@@ -23,7 +24,6 @@ import jakarta.validation.constraints.Size;
  * @param categoryId        카테고리 ID
  * @param name              상품명(200자 이하)
  * @param description       상품 설명(20,000자 이하). 빈 문자열이면 지운다.
- * @param imageUrl          대표 이미지 주소. 빈 문자열이면 지운다.
  * @param basePrice         대표 판매가(원). 목록·상세의 가격 표시, 가격순 정렬, 할인 표시(정가와 비교)에 쓴다. 주문 단가는 옵션 가격이다.
  * @param listPrice         정가(원). 0이면 지운다.
  * @param brand             브랜드 이름(100자 이하). 빈 문자열이면 지운다.
@@ -38,12 +38,16 @@ import jakarta.validation.constraints.Size;
  * @param countryOfOrigin   원산지(50자 이하). 빈 문자열이면 지운다.
  * @param shippingEstimate  배송 예정 안내(100자 이하). 빈 문자열이면 지운다.
  * @param descriptionFormat 상품 설명 서식. PLAIN(평문), RICH_V1(제한된 서식)
- * @param images            상세 갤러리. 보내면 통째로 바꾸고 첫 이미지가 대표 이미지(imageUrl)가 된다(빈 목록은 둘 다 지움). 나머지 상세 정보는
- *                          ProductDetailFields 참고
+ *                          (이미지는 이 요청에 넣지 않고 multipart의 images 파일로 보낸다, #285. 나머지 상세 정보는 ProductDetailFields 참고)
  * @param specifications    사양 표(20줄까지). 보내면 통째로 바꾸고, 빈 목록이면 모두 지운다.
  * @param featured          베스트 상품 목록(?collection=featured)에 넣을지(#207). 생략하면 그대로
  * @param todayDeal         오늘의 상품 목록(?collection=today)에 넣을지(#207). 생략하면 그대로
  * @param supplierId        발주처 ID(#208). 없는 발주처는 404. 생략하면 그대로
+ * @param shippingFeeType       상품별 배송비 방식(#283). DEFAULT(쇼핑몰 기본 정책), FREE(무료), FIXED(고정 배송비),
+ *                              CONDITIONAL_FREE(이 상품 금액이 기준 이상이면 무료). 생략하면 그대로
+ * @param shippingFee           상품별 배송비(원). FIXED·CONDITIONAL_FREE에 필요하고 다른 방식이면 무시한다
+ * @param freeShippingThreshold 조건부 무료 기준(원). CONDITIONAL_FREE에 필요하고 다른 방식이면 무시한다.
+ *                              필요한 값이 없으면 400(PRODUCT_SHIPPING_FEE_INVALID)
  */
 public record ProductUpdateRequest(
 		Long categoryId,
@@ -54,10 +58,6 @@ public record ProductUpdateRequest(
 
 		@Size(max = 20000, message = "상품 설명은 20000자 이하여야 합니다.")
 		String description,
-
-		@Pattern(regexp = ValidationPatterns.URL_OR_PATH_OR_EMPTY, message = "이미지 주소 형식이 올바르지 않습니다.")
-		@Size(max = 500, message = "이미지 주소는 500자 이하여야 합니다.")
-		String imageUrl,
 
 		@PositiveOrZero(message = "가격은 0 이상이어야 합니다.")
 		@Max(value = ValidationPatterns.MAX_PRICE, message = "가격이 너무 큽니다.")
@@ -98,9 +98,6 @@ public record ProductUpdateRequest(
 
 		ProductDescriptionFormat descriptionFormat,
 
-		@Size(max = 10, message = "상세 이미지는 10장까지입니다.")
-		List<@NotNull(message = "이미지를 확인해 주세요.") @Valid ProductImageRequest> images,
-
 		@Size(max = 20, message = "사양은 20줄까지입니다.")
 		List<@NotNull(message = "사양을 확인해 주세요.") @Valid ProductSpecificationRequest> specifications,
 
@@ -109,6 +106,16 @@ public record ProductUpdateRequest(
 		Boolean todayDeal,
 
 		@Positive(message = "발주처를 확인해 주세요.")
-		Long supplierId)
+		Long supplierId,
+
+		ShippingFeeType shippingFeeType,
+
+		@PositiveOrZero(message = "배송비는 0원 이상이어야 합니다.")
+		@Max(value = 1_000_000, message = "배송비는 100만 원 이하로 입력해 주세요.")
+		Long shippingFee,
+
+		@Positive(message = "무료배송 기준 금액은 1원 이상이어야 합니다.")
+		@Max(value = ValidationPatterns.MAX_PRICE, message = "무료배송 기준 금액이 너무 큽니다.")
+		Long freeShippingThreshold)
 		implements ProductDetailFields {
 }

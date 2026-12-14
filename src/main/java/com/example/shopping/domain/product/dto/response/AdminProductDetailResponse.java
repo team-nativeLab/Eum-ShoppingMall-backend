@@ -7,6 +7,7 @@ import com.example.shopping.domain.product.entity.Product;
 import com.example.shopping.domain.product.entity.ProductDescriptionFormat;
 import com.example.shopping.domain.product.entity.ProductSku;
 import com.example.shopping.domain.product.entity.ProductStatus;
+import com.example.shopping.domain.product.entity.ShippingFeeType;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -33,13 +34,17 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param modelName         모델명. 없으면 null
  * @param summary           한 줄 요약. 없으면 null
  * @param countryOfOrigin   원산지. 없으면 null
- * @param shippingEstimate  이 상품의 배송 예정 문구. 배송비·방식은 전역 배송 정책이 기준이며 없으면 null
+ * @param shippingEstimate  이 상품의 배송 예정 문구. 없으면 null
  * @param descriptionFormat 상품 설명 서식. PLAIN(평문), RICH_V1(제한된 서식)
  * @param images            상세 갤러리. 첫 이미지가 대표 이미지(imageUrl)다.
  * @param specifications    사양 표(순서대로)
  * @param featured          베스트 상품으로 지정했는지
  * @param todayDeal         오늘의 상품으로 지정했는지
  * @param supplierId        발주처 ID. 없으면 null
+ * @param shippingFeeType       상품별 배송비 방식(#283). DEFAULT(쇼핑몰 기본 정책), FREE(무료), FIXED(고정 배송비),
+ *                              CONDITIONAL_FREE(이 상품 금액이 기준 이상이면 무료)
+ * @param shippingFee           상품별 배송비(원). FIXED·CONDITIONAL_FREE가 아니면 null
+ * @param freeShippingThreshold 조건부 무료 기준(원). CONDITIONAL_FREE가 아니면 null
  */
 public record AdminProductDetailResponse(Long id, Long categoryId, String name, String brand, String description,
 		String imageUrl, long basePrice, Long listPrice, boolean priceVisible,
@@ -48,7 +53,7 @@ public record AdminProductDetailResponse(Long id, Long categoryId, String name, 
 		String modelName, String summary, String countryOfOrigin, String shippingEstimate,
 		ProductDescriptionFormat descriptionFormat, List<ProductDetailInfo.Image> images,
 		List<ProductDetailInfo.Specification> specifications, boolean featured, boolean todayDeal,
-		Long supplierId) {
+		Long supplierId, ShippingFeeType shippingFeeType, Long shippingFee, Long freeShippingThreshold) {
 
 	/**
 	 * 관리자 상품 옵션(SKU)
@@ -80,6 +85,7 @@ public record AdminProductDetailResponse(Long id, Long categoryId, String name, 
 				product.getSummary(), product.getCountryOfOrigin(), product.getShippingEstimate(),
 				product.getDescriptionFormat(), ProductDetailInfo.images(product),
 				ProductDetailInfo.specifications(product), product.isFeatured(), product.isTodayDeal(),
-				product.getSupplierId());
+				product.getSupplierId(), product.getShippingFeeType(), product.getShippingFee(),
+				product.getFreeShippingThreshold());
 	}
 }

@@ -2,6 +2,7 @@ package com.example.shopping.domain.product.dto.response;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
 import com.example.shopping.domain.history.dto.StatusHistoryResponse;
 import com.example.shopping.domain.member.entity.Member;
@@ -24,7 +25,7 @@ import com.example.shopping.domain.product.entity.ProductQuestionStatus;
  * @param answer        답변. 답변 전이면 null
  * @param answeredAt    답변 시각. 답변 전이면 null
  * @param answeredBy    답변한 관리자의 회원 ID. 답변 전이면 null
- * @param adminMemo     고객에게 보이지 않는 내부 메모(#223)
+ * @param adminMemo     고객에게 보이지 않는 내부 메모(#223). 없으면 빈 문자열(주문·신청과 같다)
  * @param statusHistory 상태가 바뀐 기록. 오래된 것부터(#223). 목록에서는 싣지 않는다(null).
  */
 public record AdminProductQuestionResponse(
@@ -54,6 +55,6 @@ public record AdminProductQuestionResponse(
 				question.getProduct().getName(), question.getMemberId(), author == null ? null : author.getName(),
 				question.getTitle(), question.getContent(), question.isPrivateQuestion(), question.getStatus(),
 				question.getCreatedAt(), question.getAnswer(), question.getAnsweredAt(), question.getAnsweredBy(),
-				question.getAdminMemo(), statusHistory);
+				Objects.requireNonNullElse(question.getAdminMemo(), ""), statusHistory);
 	}
 }
