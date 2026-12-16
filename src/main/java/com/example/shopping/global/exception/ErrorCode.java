@@ -60,6 +60,7 @@ public enum ErrorCode {
 	BUSINESS_REGISTRATION_NUMBER_INVALID(HttpStatus.BAD_REQUEST, "사업자등록번호를 다시 확인해 주세요."),
 	ADDRESS_NOT_FOUND(HttpStatus.NOT_FOUND, "배송지를 찾을 수 없습니다."),
 	ADDRESS_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "배송지는 10개까지 저장할 수 있습니다. 쓰지 않는 배송지를 지워 주세요."),
+	WISHLIST_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "찜은 1,000개까지 할 수 있습니다. 찜 목록에서 정리한 뒤 다시 시도해 주세요."),
 	CURRENT_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
 	PROFILE_PHONE_NOT_EDITABLE(HttpStatus.BAD_REQUEST, "연락처는 내 정보 수정에서 바꿀 수 없습니다. 이름만 보내 주세요."),
 	PASSWORD_NOT_CHANGED(HttpStatus.BAD_REQUEST, "새 비밀번호가 현재 비밀번호와 같습니다."),
