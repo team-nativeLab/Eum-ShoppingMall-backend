@@ -95,9 +95,20 @@ public class FcmPushSender implements PushSender {
 		}
 		Map<String, Object> body = Map.of("message", Map.of("token", token,
 				"notification", Map.of("title", message.title(), "body", message.body()), "data", data));
+		String bearer;
+		try {
+			bearer = accessToken();
+		} catch (HttpClientErrorException e) {
+			// 서비스 계정 키 문제다. 기기 토큰과 상관없으므로 토큰을 지우지 않는다.
+			log.warn("FCM 인증 토큰을 받지 못했습니다: 구글 OAuth 응답 {}", e.getStatusCode().value());
+			return PushResult.FAILED;
+		} catch (RestClientException | IllegalStateException e) {
+			log.warn("FCM 인증 토큰을 받지 못했습니다: {}", e.getClass().getSimpleName());
+			return PushResult.FAILED;
+		}
 		try {
 			restClient.post().uri(sendUrl)
-					.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken())
+					.header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
 					.contentType(MediaType.APPLICATION_JSON)
 					.body(body)
 					.retrieve()
@@ -114,7 +125,7 @@ public class FcmPushSender implements PushSender {
 			}
 			log.warn("앱 푸시를 보내지 못했습니다: FCM 응답 {}", status);
 			return PushResult.FAILED;
-		} catch (RestClientException | IllegalStateException e) {
+		} catch (RestClientException e) {
 			log.warn("앱 푸시를 보내지 못했습니다: {}", e.getClass().getSimpleName());
 			return PushResult.FAILED;
 		}
