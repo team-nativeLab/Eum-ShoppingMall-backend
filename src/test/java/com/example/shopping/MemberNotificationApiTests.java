@@ -1,0 +1,219 @@
+package com.example.shopping;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 알림함과 수신 설정 */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Transactional
+class MemberNotificationApiTests {
+
+	private static final String PASSWORD = "test-pass-1234";
+	private static final String INVOICE = ",\"courier\":\"CJ대한통운\",\"trackingNumber\":\"1234567890\"";
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
+
+	@Autowired
+	private PasswordEncoder passwordEncoder;
+
+	private long adminId;
+
+	@BeforeEach
+	void setUp() {
+		adminId = insertMember("notification-admin@example.com", "ADMIN");
+	}
+
+	@Test
+	void 주문을_발송하고_배송_완료하면_알림함에_남고_읽음_처리한다() throws Exception {
+		long buyerId = insertMember("notified-buyer@example.com", "USER");
+		RequestPostProcessor buyer = member(buyerId);
+		long orderId = insertOrder(buyerId, "NT-1", "PREPARING");
+
+		changeOrder(orderId, "{\"status\":\"SHIPPED\"" + INVOICE + "}").andExpect(status().isOk());
+		changeOrder(orderId, "{\"status\":\"DELIVERED\"}").andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/me/notifications").with(buyer))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.totalElements").value(2))
+				.andExpect(jsonPath("$.data.content[0].type").value("ORDER_DELIVERED"))
+				.andExpect(jsonPath("$.data.content[0].linkPath").value("/mypage/orders/NT-1"))
+				.andExpect(jsonPath("$.data.content[0].read").value(false))
+				.andExpect(jsonPath("$.data.content[1].type").value("ORDER_SHIPPED"))
+				.andExpect(jsonPath("$.data.content[1].title").value("상품이 발송되었습니다"))
+				.andExpect(jsonPath("$.data.content[1].body").value(org.hamcrest.Matchers.containsString("NT-1")));
+		mockMvc.perform(get("/api/v1/me/notifications/unread-count").with(buyer))
+				.andExpect(jsonPath("$.data.count").value(2));
+
+		long latest = jdbcTemplate.queryForObject(
+				"select max(id) from member_notification where member_id = ?", Long.class, buyerId);
+		// 남의 알림은 없는 알림과 똑같이 404다.
+		RequestPostProcessor other = member(insertMember("other-reader@example.com", "USER"));
+		mockMvc.perform(patch("/api/v1/me/notifications/{id}/read", latest).with(other))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("NOTIFICATION_NOT_FOUND"));
+		mockMvc.perform(get("/api/v1/me/notifications").with(other))
+				.andExpect(jsonPath("$.data.totalElements").value(0));
+
+		mockMvc.perform(patch("/api/v1/me/notifications/{id}/read", latest).with(buyer)).andExpect(status().isOk());
+		mockMvc.perform(patch("/api/v1/me/notifications/{id}/read", latest).with(buyer)).andExpect(status().isOk());
+		mockMvc.perform(get("/api/v1/me/notifications/unread-count").with(buyer))
+				.andExpect(jsonPath("$.data.count").value(1));
+		mockMvc.perform(patch("/api/v1/me/notifications/read-all").with(buyer)).andExpect(status().isOk());
+		mockMvc.perform(get("/api/v1/me/notifications/unread-count").with(buyer))
+				.andExpect(jsonPath("$.data.count").value(0));
+		mockMvc.perform(get("/api/v1/me/notifications")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void 회원_문의에_처음_답변하면_알림을_남기고_비회원_문의와_답변_수정은_남기지_않는다() throws Exception {
+		long buyerId = insertMember("inquiry-buyer@example.com", "USER");
+		long memberInquiry = insertInquiry(buyerId);
+		long guestInquiry = insertInquiry(null);
+
+		answer(memberInquiry, "교환해 드리겠습니다.").andExpect(status().isOk());
+		answer(memberInquiry, "교환해 드리겠습니다. 회수는 내일입니다.").andExpect(status().isOk());
+		answer(guestInquiry, "확인했습니다.").andExpect(status().isOk());
+
+		mockMvc.perform(get("/api/v1/me/notifications").with(member(buyerId)))
+				.andExpect(jsonPath("$.data.totalElements").value(1))
+				.andExpect(jsonPath("$.data.content[0].type").value("INQUIRY_ANSWERED"))
+				.andExpect(jsonPath("$.data.content[0].linkPath").value("/mypage/inquiries/" + memberInquiry))
+				// 고객이 쓴 문의 제목은 넣지 않는다.
+				.andExpect(jsonPath("$.data.content[0].body").value("남기신 1:1 문의에 답변이 등록되었습니다."));
+		assertThat(jdbcTemplate.queryForObject("select count(*) from member_notification where link_path = ?",
+				Long.class, "/mypage/inquiries/" + guestInquiry)).isZero();
+	}
+
+	@Test
+	void 수신_설정은_기본값이_있고_광고성_푸시는_마케팅_동의가_있어야_켠다() throws Exception {
+		long memberId = insertMember("settings@example.com", "USER");
+		RequestPostProcessor member = member(memberId);
+
+		mockMvc.perform(get("/api/v1/me/notification-settings").with(member))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.orderShipping").value(true))
+				.andExpect(jsonPath("$.data.claim").value(true))
+				.andExpect(jsonPath("$.data.inquiryAnswer").value(true))
+				.andExpect(jsonPath("$.data.marketingPush").value(false));
+
+		putJson(member, "/api/v1/me/notification-settings", settings(false, true, true, true))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("MARKETING_CONSENT_REQUIRED"));
+		putJson(member, "/api/v1/me/notification-settings", "{\"orderShipping\":false}")
+				.andExpect(status().isBadRequest());
+
+		putJson(member, "/api/v1/me/marketing-consent", "{\"agreed\":true}").andExpect(status().isOk());
+		putJson(member, "/api/v1/me/notification-settings", settings(false, true, true, true))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.orderShipping").value(false))
+				.andExpect(jsonPath("$.data.marketingPush").value(true));
+
+		// 마케팅 동의를 철회하면 설정값과 관계없이 광고성 푸시는 꺼진 것으로 보인다.
+		putJson(member, "/api/v1/me/marketing-consent", "{\"agreed\":false}").andExpect(status().isOk());
+		mockMvc.perform(get("/api/v1/me/notification-settings").with(member))
+				.andExpect(jsonPath("$.data.orderShipping").value(false))
+				.andExpect(jsonPath("$.data.marketingPush").value(false));
+	}
+
+	@Test
+	void 탈퇴하면_알림과_설정을_모두_지운다() throws Exception {
+		long memberId = insertMember("leaving-notification@example.com", "USER");
+		RequestPostProcessor member = member(memberId);
+		jdbcTemplate.update("""
+				insert into member_notification (member_id, type, title, body, created_at, updated_at)
+				values (?, 'ORDER_SHIPPED', '상품이 발송되었습니다', '내용', now(), now())
+				""", memberId);
+		putJson(member, "/api/v1/me/notification-settings", settings(false, false, false, false))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(delete("/api/v1/me").with(member).contentType(MediaType.APPLICATION_JSON)
+						.content("{\"password\":\"" + PASSWORD + "\"}"))
+				.andExpect(status().isOk());
+
+		for (String table : new String[] { "member_notification", "notification_setting" }) {
+			assertThat(jdbcTemplate.queryForObject("select count(*) from " + table + " where member_id = ?",
+					Long.class, memberId)).as(table).isZero();
+		}
+	}
+
+	private ResultActions changeOrder(long orderId, String body) throws Exception {
+		return mockMvc.perform(patch("/api/v1/admin/orders/{id}", orderId).with(admin())
+				.contentType(MediaType.APPLICATION_JSON).content(body));
+	}
+
+	private ResultActions answer(long inquiryId, String answer) throws Exception {
+		return mockMvc.perform(patch("/api/v1/admin/inquiries/{id}", inquiryId).with(admin())
+				.contentType(MediaType.APPLICATION_JSON).content("{\"answer\":\"" + answer + "\"}"));
+	}
+
+	private ResultActions putJson(RequestPostProcessor member, String path, String body) throws Exception {
+		return mockMvc.perform(put(path).with(member).contentType(MediaType.APPLICATION_JSON).content(body));
+	}
+
+	private static String settings(boolean orderShipping, boolean claim, boolean inquiryAnswer, boolean marketing) {
+		return "{\"orderShipping\":%s,\"claim\":%s,\"inquiryAnswer\":%s,\"marketingPush\":%s}"
+				.formatted(orderShipping, claim, inquiryAnswer, marketing);
+	}
+
+	private RequestPostProcessor admin() {
+		return jwt().jwt(token -> token.subject(String.valueOf(adminId)))
+				.authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+	}
+
+	private RequestPostProcessor member(long memberId) {
+		return jwt().jwt(token -> token.subject(String.valueOf(memberId)))
+				.authorities(new SimpleGrantedAuthority("ROLE_USER"));
+	}
+
+	private long insertMember(String email, String role) {
+		jdbcTemplate.update("""
+				insert into member (email, password_hash, name, phone, role, status, created_at, updated_at)
+				values (?, ?, '홍길동', '01012345678', ?, 'ACTIVE', now(), now())
+				""", email, passwordEncoder.encode(PASSWORD), role);
+		return jdbcTemplate.queryForObject("select id from member where email = ?", Long.class, email);
+	}
+
+	private long insertOrder(long memberId, String orderNo, String status) {
+		jdbcTemplate.update("""
+				insert into orders (order_no, member_id, status, total_amount, item_amount, discount_amount,
+				                    shipping_fee, order_name, recipient, expires_at, version, created_at, updated_at)
+				values (?, ?, ?, 30000, 30000, 0, 0, '안전용품', '홍길동', now(), 0, now(), now())
+				""", orderNo, memberId, status);
+		return jdbcTemplate.queryForObject("select id from orders where order_no = ?", Long.class, orderNo);
+	}
+
+	private long insertInquiry(Long memberId) {
+		jdbcTemplate.update("""
+				insert into inquiry (member_id, contact_email, inquiry_type, title, content, status, created_at, updated_at)
+				values (?, 'guest@example.com', '교환', '알림 테스트 문의', '내용', 'RECEIVED', now(), now())
+				""", memberId);
+		return jdbcTemplate.queryForObject("select max(id) from inquiry", Long.class);
+	}
+}

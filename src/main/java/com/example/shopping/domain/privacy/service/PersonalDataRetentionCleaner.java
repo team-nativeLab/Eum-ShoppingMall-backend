@@ -130,6 +130,13 @@ public class PersonalDataRetentionCleaner {
 				""", now.minusDays(notificationDays), """
 				delete from notification_message where id in (:ids)
 				""", now);
+		// 알림함은 알림톡 발송 기록과 같은 기간만 둔다.
+		purgeBatches(stats, "member_notification", """
+				select id from member_notification where created_at < ?
+				order by id limit ?
+				""", now.minusDays(notificationDays), """
+				delete from member_notification where id in (:ids)
+				""", now);
 	}
 
 	private void purgeBatches(JobStats stats, String type, String selectSql, LocalDateTime cutoff, String purgeSql,
