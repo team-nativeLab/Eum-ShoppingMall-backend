@@ -145,6 +145,19 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 - **제한:** 회원마다 10개까지 저장합니다(`400 ADDRESS_LIMIT_EXCEEDED`). 남의 배송지는 없는 배송지와 똑같이 `404 ADDRESS_NOT_FOUND`입니다.
 - 주문은 배송지를 따로 복사해 두므로, 주소록을 고치거나 지워도 지난 주문은 그대로입니다.
 
+## 찜
+
+- **API(회원):** 목록 `GET /api/v1/me/wishlist`(최근에 찜한 상품부터, `page`·`size`), 찜한 상품 ID 전체 `GET /api/v1/me/wishlist/product-ids`(하트 표시용), 등록 `PUT /api/v1/me/wishlist/{productId}`, 해제 `DELETE /api/v1/me/wishlist/{productId}`.
+- **규칙:** 등록·해제는 여러 번 보내도 결과가 같습니다(200). 회원당 1,000개(넘으면 400 `WISHLIST_LIMIT_EXCEEDED`). 숨김·삭제된 상품은 새로 찜할 수 없고(404 `PRODUCT_NOT_FOUND`) 목록에서 빠지며, 품절 상품은 목록에 남습니다(`soldOut`). 탈퇴하면 모두 지웁니다.
+
+## 알림함과 앱 푸시
+
+- **알림함(회원):** 목록 `GET /api/v1/me/notifications`(최근 알림부터), 안 읽은 수 `GET /api/v1/me/notifications/unread-count`, 읽음 `PATCH /api/v1/me/notifications/{notificationId}/read`, 모두 읽음 `PATCH /api/v1/me/notifications/read-all`.
+- **남기는 알림:** 주문 발송·배송 완료, 취소·반품·교환 완료·거절, 회원의 1:1 문의 답변. 상태 이력을 남길 때(`StatusHistoryService.record`) 함께 남깁니다. 고객이 쓴 문의 제목·내용은 넣지 않습니다. 90일(`NOTIFICATION_RETENTION_DAYS`)이 지나면 지웁니다.
+- **앱 푸시:** 앱이 `PUT /api/v1/me/push-tokens`(`deviceId`, `platform`, FCM `token`)로 기기를 등록하면, 알림을 남긴 트랜잭션이 커밋된 뒤 FCM HTTP v1으로 그 회원의 기기에 보냅니다. 로그아웃 전에 `DELETE /api/v1/me/push-tokens/{deviceId}`로 해제합니다. 실패한 푸시는 다시 보내지 않고(알림함에는 남음), 지워진 앱의 토큰과 270일 동안 다시 등록하지 않은 기기는 지웁니다.
+- **수신 설정:** `GET/PUT /api/v1/me/notification-settings`(`orderShipping`, `claim`, `inquiryAnswer`, `marketingPush`). 앱 푸시에만 적용되고 알림함에는 늘 남깁니다. 광고성 푸시는 마케팅 정보 수신 동의가 있어야 켤 수 있습니다(400 `MARKETING_CONSENT_REQUIRED`).
+- **설정:** `FCM_SERVICE_ACCOUNT_BASE64`에 Firebase 서비스 계정 키 JSON을 base64로 넣습니다(`base64 -w0 key.json`). 비어 있으면 푸시를 보내지 않습니다. iOS는 Firebase 콘솔에 APNs 키를 등록해야 받습니다.
+
 ## 상품 상세 정보
 
 관리자 상품 등록(`POST /api/v1/admin/products`)·수정(`PATCH /api/v1/admin/products/{productId}`)에 상세 화면 정보를 함께 보냅니다. 수정은 보낸 항목만 바꾸고, 글은 빈 문자열을 보내면 지웁니다.
