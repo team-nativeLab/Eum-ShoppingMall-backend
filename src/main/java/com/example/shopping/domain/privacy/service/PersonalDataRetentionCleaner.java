@@ -40,6 +40,8 @@ public class PersonalDataRetentionCleaner {
 	static final String PURGED_TEXT = "(보유 기간이 지나 삭제됨)";
 	static final int MIN_ORDER_DAYS = 1825;
 	static final int MIN_INQUIRY_DAYS = 1095;
+	/** 다시 등록하지 않은 앱 푸시 기기를 두는 기간(일) */
+	static final int PUSH_TOKEN_DAYS = 270;
 	private static final String JOB_NAME = "purgeExpiredPersonalData";
 	private static final Duration LOCK_DURATION = Duration.ofMinutes(15);
 	private static final Duration TIME_LIMIT = Duration.ofMinutes(5);
@@ -136,6 +138,13 @@ public class PersonalDataRetentionCleaner {
 				order by id limit ?
 				""", now.minusDays(notificationDays), """
 				delete from member_notification where id in (:ids)
+				""", now);
+		// FCM 안내대로 270일 동안 앱이 다시 등록하지 않은 기기는 쓰지 않는 기기로 보고 지운다.
+		purgeBatches(stats, "push_token", """
+				select id from push_token where last_registered_at < ?
+				order by id limit ?
+				""", now.minusDays(PUSH_TOKEN_DAYS), """
+				delete from push_token where id in (:ids)
 				""", now);
 	}
 

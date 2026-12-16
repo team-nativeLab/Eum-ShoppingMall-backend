@@ -24,7 +24,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 알림함과 수신 설정 */
+/** 알림함, 앱 푸시 기기 등록, 수신 설정 */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -143,13 +143,68 @@ class MemberNotificationApiTests {
 	}
 
 	@Test
-	void 탈퇴하면_알림과_설정을_모두_지운다() throws Exception {
+	void 기기는_기기_식별자로_덮어쓰고_다른_계정으로_로그인하면_옮기며_해제한다() throws Exception {
+		long first = insertMember("device-first@example.com", "USER");
+		long second = insertMember("device-second@example.com", "USER");
+
+		putJson(member(first), "/api/v1/me/push-tokens", token("device-1", "ANDROID", "token-a"))
+				.andExpect(status().isOk());
+		putJson(member(first), "/api/v1/me/push-tokens", token("device-1", "ANDROID", "token-b"))
+				.andExpect(status().isOk());
+		assertThat(jdbcTemplate.queryForObject("select token from push_token where device_id = 'device-1'",
+				String.class)).isEqualTo("token-b");
+
+		// 같은 기기로 다른 계정에 로그인했다.
+		putJson(member(second), "/api/v1/me/push-tokens", token("device-1", "ANDROID", "token-b"))
+				.andExpect(status().isOk());
+		assertThat(jdbcTemplate.queryForObject("select member_id from push_token where device_id = 'device-1'",
+				Long.class)).isEqualTo(second);
+		// 앱을 다시 설치해 기기 식별자가 바뀌었으면 같은 토큰의 예전 줄을 지운다.
+		putJson(member(second), "/api/v1/me/push-tokens", token("device-2", "IOS", "token-b"))
+				.andExpect(status().isOk());
+		assertThat(jdbcTemplate.queryForList("select device_id from push_token", String.class))
+				.containsExactly("device-2");
+
+		// 남의 기기는 해제되지 않는다.
+		mockMvc.perform(delete("/api/v1/me/push-tokens/{deviceId}", "device-2").with(member(first)))
+				.andExpect(status().isOk());
+		assertThat(jdbcTemplate.queryForObject("select count(*) from push_token", Long.class)).isEqualTo(1);
+		mockMvc.perform(delete("/api/v1/me/push-tokens/{deviceId}", "device-2").with(member(second)))
+				.andExpect(status().isOk());
+		assertThat(jdbcTemplate.queryForObject("select count(*) from push_token", Long.class)).isZero();
+
+		putJson(member(first), "/api/v1/me/push-tokens", token("bad id!", "ANDROID", "token-c"))
+				.andExpect(status().isBadRequest());
+		putJson(member(first), "/api/v1/me/push-tokens", token("device-3", "WINDOWS", "token-c"))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void 기기는_회원당_10개까지_두고_넘으면_가장_오래_등록하지_않은_기기를_지운다() throws Exception {
+		long memberId = insertMember("many-devices@example.com", "USER");
+		for (int i = 1; i <= 10; i++) {
+			jdbcTemplate.update("""
+					insert into push_token (member_id, device_id, platform, token, last_registered_at, created_at, updated_at)
+					values (?, ?, 'ANDROID', ?, dateadd('DAY', ?, now()), now(), now())
+					""", memberId, "old-" + i, "old-token-" + i, -100 + i);
+		}
+		putJson(member(memberId), "/api/v1/me/push-tokens", token("new-device", "IOS", "new-token"))
+				.andExpect(status().isOk());
+
+		assertThat(jdbcTemplate.queryForList("select device_id from push_token where member_id = ? order by device_id",
+				String.class, memberId)).hasSize(10).contains("new-device").doesNotContain("old-1");
+	}
+
+	@Test
+	void 탈퇴하면_알림_기기_설정을_모두_지운다() throws Exception {
 		long memberId = insertMember("leaving-notification@example.com", "USER");
 		RequestPostProcessor member = member(memberId);
 		jdbcTemplate.update("""
 				insert into member_notification (member_id, type, title, body, created_at, updated_at)
 				values (?, 'ORDER_SHIPPED', '상품이 발송되었습니다', '내용', now(), now())
 				""", memberId);
+		putJson(member, "/api/v1/me/push-tokens", token("leaving-device", "ANDROID", "leaving-token"))
+				.andExpect(status().isOk());
 		putJson(member, "/api/v1/me/notification-settings", settings(false, false, false, false))
 				.andExpect(status().isOk());
 
@@ -157,7 +212,7 @@ class MemberNotificationApiTests {
 						.content("{\"password\":\"" + PASSWORD + "\"}"))
 				.andExpect(status().isOk());
 
-		for (String table : new String[] { "member_notification", "notification_setting" }) {
+		for (String table : new String[] { "member_notification", "push_token", "notification_setting" }) {
 			assertThat(jdbcTemplate.queryForObject("select count(*) from " + table + " where member_id = ?",
 					Long.class, memberId)).as(table).isZero();
 		}
@@ -180,6 +235,10 @@ class MemberNotificationApiTests {
 	private static String settings(boolean orderShipping, boolean claim, boolean inquiryAnswer, boolean marketing) {
 		return "{\"orderShipping\":%s,\"claim\":%s,\"inquiryAnswer\":%s,\"marketingPush\":%s}"
 				.formatted(orderShipping, claim, inquiryAnswer, marketing);
+	}
+
+	private static String token(String deviceId, String platform, String token) {
+		return "{\"deviceId\":\"%s\",\"platform\":\"%s\",\"token\":\"%s\"}".formatted(deviceId, platform, token);
 	}
 
 	private RequestPostProcessor admin() {

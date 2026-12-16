@@ -287,3 +287,8 @@ app:
       inquiry-answer-template: ${ALIMTALK_INQUIRY_ANSWER_TEMPLATE:INQUIRY_ANSWER}
       # 이메일 찾기 알림톡 템플릿 코드(#234). 템플릿 변수: #{이름}, #{이메일}(가입한 이메일, 여러 개면 쉼표로 구분)
       find-email-template: ${ALIMTALK_FIND_EMAIL_TEMPLATE:FIND_EMAIL}
+    fcm:
+      # 앱 푸시(FCM) 서비스 계정 키. Firebase 콘솔 → 프로젝트 설정 → 서비스 계정 → 새 비공개 키 생성으로 받은 JSON 파일을
+      # 한 줄 base64로 바꿔 넣는다(예: base64 -w0 key.json). 비어 있으면 앱 푸시를 보내지 않는다(알림함에는 남는다).
+      # 키는 저장소에 올리지 않고 서버 .env에만 넣는다.
+      service-account-base64: ${FCM_SERVICE_ACCOUNT_BASE64:}
