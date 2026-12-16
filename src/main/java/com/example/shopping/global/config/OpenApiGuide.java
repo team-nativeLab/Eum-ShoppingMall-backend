@@ -74,6 +74,13 @@ final class OpenApiGuide {
 			실제 할인 금액은 주문서 미리 계산 `POST /api/v1/orders/preview`가 정합니다.
 			- **배송지 관리:** 목록 `GET /api/v1/me/addresses`, 등록 `POST /api/v1/me/addresses`, \
 			수정 `PUT /api/v1/me/addresses/{addressId}`, 삭제 `DELETE /api/v1/me/addresses/{addressId}`
+			- **찜:** 목록 `GET /api/v1/me/wishlist`, 하트 표시용 찜한 상품 ID `GET /api/v1/me/wishlist/product-ids`, \
+			등록 `PUT /api/v1/me/wishlist/{productId}`, 해제 `DELETE /api/v1/me/wishlist/{productId}`(여러 번 보내도 200)
+			- **알림함:** 목록 `GET /api/v1/me/notifications`, 안 읽은 수 `GET /api/v1/me/notifications/unread-count`, \
+			읽음 `PATCH /api/v1/me/notifications/{notificationId}/read`, 모두 읽음 `PATCH /api/v1/me/notifications/read-all`
+			- **앱 푸시(앱):** 기기 등록·갱신 `PUT /api/v1/me/push-tokens`(로그인 뒤·앱을 켤 때·토큰이 바뀔 때), \
+			해제 `DELETE /api/v1/me/push-tokens/{deviceId}`(로그아웃 전), \
+			수신 설정 `GET /api/v1/me/notification-settings`, `PUT /api/v1/me/notification-settings`(광고성 푸시는 마케팅 동의가 있어야 켬)
 			- **회원 탈퇴:** 탈퇴할 수 있는지 확인 `GET /api/v1/me/withdrawal-check` → 탈퇴 `DELETE /api/v1/me`
 			- **리뷰 쓰기·관리:** 쓸 수 있는 주문 상품 `GET /api/v1/me/reviewable-items` → 사진 올리기(선택) `POST /api/v1/me/uploads` → \
 			작성 `POST /api/v1/products/{productId}/reviews`, \
@@ -226,8 +233,8 @@ final class OpenApiGuide {
 			일부 상품만 취소(받은 뒤 반품으로 신청), \
 			구매 적립·적립금 자동 소멸, 전액을 쿠폰·적립금으로 내는 0원 결제, \
 			옵션 그룹(다중 옵션), 상품별 배송 방식·구매 안내(공통 안내는 위 배송 문서), 평점순 정렬, 리뷰 사진 바꾸기, 내가 쓴 리뷰·상품 문의만 모아 보기, \
-			연락처 변경·본인인증, 문자 인증번호·휴대폰 본인인증으로 계정 찾기. 찜·최근 본 상품은 서버에 저장하지 않으므로 \
-			화면 저장소에 둡니다. 없는 값을 만들어 보여 주지 않습니다.
+			연락처 변경·본인인증, 문자 인증번호·휴대폰 본인인증으로 계정 찾기, 택배사 실시간 배송 추적(주문 상세의 택배사·송장번호로 \
+			택배사 조회 화면을 엽니다). 최근 본 상품은 서버에 저장하지 않으므로 화면 저장소에 둡니다. 없는 값을 만들어 보여 주지 않습니다.
 			""";
 
 	/** 관리자: 메뉴별 관리자 API 목록. 그룹의 모든 API가 이 목록에 있어야 한다(OpenApiDocsTests). */

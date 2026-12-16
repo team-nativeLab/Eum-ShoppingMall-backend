@@ -20,9 +20,13 @@ import com.example.shopping.domain.member.entity.BusinessRegistrationNumber;
 import com.example.shopping.domain.member.entity.Member;
 import com.example.shopping.domain.member.entity.MemberStatus;
 import com.example.shopping.domain.member.repository.MemberAddressRepository;
+import com.example.shopping.domain.notification.repository.MemberNotificationRepository;
+import com.example.shopping.domain.notification.repository.NotificationSettingRepository;
+import com.example.shopping.domain.notification.repository.PushTokenRepository;
 import com.example.shopping.domain.member.repository.MemberRepository;
 import com.example.shopping.domain.cart.repository.CartItemRepository;
 import com.example.shopping.domain.order.repository.OrderRepository;
+import com.example.shopping.domain.wishlist.repository.WishlistItemRepository;
 import com.example.shopping.global.exception.BusinessException;
 import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.security.MemberTokenStateCache;
@@ -43,6 +47,10 @@ public class MemberService {
 	private final MemberTokenStateCache memberTokenStateCache;
 	private final SocialAuthService socialAuthService;
 	private final ConsentService consentService;
+	private final WishlistItemRepository wishlistItemRepository;
+	private final MemberNotificationRepository memberNotificationRepository;
+	private final PushTokenRepository pushTokenRepository;
+	private final NotificationSettingRepository notificationSettingRepository;
 
 	/** 관리자 세션 복원(#248). 관리자 API 권한은 토큰으로 확인하고, 그 사이 역할이 바뀌었으면 막는다. */
 	public AdminMeResponse getAdminMe(Long memberId) {
@@ -117,6 +125,10 @@ public class MemberService {
 		}
 		cartItemRepository.deleteAllByMemberId(memberId);
 		memberAddressRepository.deleteAllByMemberId(memberId);
+		wishlistItemRepository.deleteAllByMemberId(memberId);
+		memberNotificationRepository.deleteAllByMemberId(memberId);
+		pushTokenRepository.deleteAllByMemberId(memberId);
+		notificationSettingRepository.deleteByMemberId(memberId);
 		socialAuthService.unlinkAllForWithdrawal(memberId);
 		member.withdraw(text(reason), text(reasonDetail));
 		memberRepository.save(member);
