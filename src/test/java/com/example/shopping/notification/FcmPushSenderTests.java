@@ -92,6 +92,16 @@ class FcmPushSenderTests {
 	}
 
 	@Test
+	void 구글_인증이_실패하면_기기_토큰을_무효로_보지_않는다() {
+		server.expect(once(), requestTo(TOKEN_URI)).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+				.contentType(MediaType.APPLICATION_JSON)
+				.body("{\"error\":\"invalid_grant\",\"error_description\":\"INVALID_ARGUMENT: Invalid JWT Signature.\"}"));
+
+		assertThat(sender.send("device-token", MESSAGE)).isEqualTo(PushResult.FAILED);
+		server.verify();
+	}
+
+	@Test
 	void 키에_필수_값이_없으면_서버가_뜨지_않는다() {
 		assertThatThrownBy(() -> new FcmPushSender(RestClient.create(), Clock.systemUTC(), "{\"project_id\":\"p\"}",
 				"https://fcm.test")).isInstanceOf(IllegalStateException.class).hasMessageContaining("private_key");

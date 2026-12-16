@@ -22,6 +22,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 알림함, 앱 푸시 기기 등록, 수신 설정 */
@@ -195,26 +196,37 @@ class MemberNotificationApiTests {
 				String.class, memberId)).hasSize(10).contains("new-device").doesNotContain("old-1");
 	}
 
+	/**
+	 * 탈퇴는 트랜잭션 없이 돈다. 테스트 트랜잭션으로 감싸면 삭제 쿼리의 트랜잭션 누락이 가려지므로 이 테스트만 커밋하고 끝나면 직접 지운다.
+	 */
 	@Test
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	void 탈퇴하면_알림_기기_설정을_모두_지운다() throws Exception {
 		long memberId = insertMember("leaving-notification@example.com", "USER");
-		RequestPostProcessor member = member(memberId);
-		jdbcTemplate.update("""
-				insert into member_notification (member_id, type, title, body, created_at, updated_at)
-				values (?, 'ORDER_SHIPPED', '상품이 발송되었습니다', '내용', now(), now())
-				""", memberId);
-		putJson(member, "/api/v1/me/push-tokens", token("leaving-device", "ANDROID", "leaving-token"))
-				.andExpect(status().isOk());
-		putJson(member, "/api/v1/me/notification-settings", settings(false, false, false, false))
-				.andExpect(status().isOk());
+		try {
+			RequestPostProcessor member = member(memberId);
+			jdbcTemplate.update("""
+					insert into member_notification (member_id, type, title, body, created_at, updated_at)
+					values (?, 'ORDER_SHIPPED', '상품이 발송되었습니다', '내용', now(), now())
+					""", memberId);
+			putJson(member, "/api/v1/me/push-tokens", token("leaving-device", "ANDROID", "leaving-token"))
+					.andExpect(status().isOk());
+			putJson(member, "/api/v1/me/notification-settings", settings(false, false, false, false))
+					.andExpect(status().isOk());
 
-		mockMvc.perform(delete("/api/v1/me").with(member).contentType(MediaType.APPLICATION_JSON)
-						.content("{\"password\":\"" + PASSWORD + "\"}"))
-				.andExpect(status().isOk());
+			mockMvc.perform(delete("/api/v1/me").with(member).contentType(MediaType.APPLICATION_JSON)
+							.content("{\"password\":\"" + PASSWORD + "\"}"))
+					.andExpect(status().isOk());
 
-		for (String table : new String[] { "member_notification", "push_token", "notification_setting" }) {
-			assertThat(jdbcTemplate.queryForObject("select count(*) from " + table + " where member_id = ?",
-					Long.class, memberId)).as(table).isZero();
+			for (String table : new String[] { "member_notification", "push_token", "notification_setting" }) {
+				assertThat(jdbcTemplate.queryForObject("select count(*) from " + table + " where member_id = ?",
+						Long.class, memberId)).as(table).isZero();
+			}
+		} finally {
+			for (String table : new String[] { "member_notification", "push_token", "notification_setting" }) {
+				jdbcTemplate.update("delete from " + table + " where member_id = ?", memberId);
+			}
+			jdbcTemplate.update("delete from member where id in (?, ?)", memberId, adminId);
 		}
 	}
 
