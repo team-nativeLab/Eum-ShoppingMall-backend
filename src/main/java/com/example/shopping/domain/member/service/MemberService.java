@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import com.example.shopping.domain.consent.dto.response.MarketingConsentResponse;
@@ -51,6 +52,7 @@ public class MemberService {
 	private final MemberNotificationRepository memberNotificationRepository;
 	private final PushTokenRepository pushTokenRepository;
 	private final NotificationSettingRepository notificationSettingRepository;
+	private final TransactionTemplate transactionTemplate;
 
 	/** 관리자 세션 복원(#248). 관리자 API 권한은 토큰으로 확인하고, 그 사이 역할이 바뀌었으면 막는다. */
 	public AdminMeResponse getAdminMe(Long memberId) {
@@ -113,26 +115,35 @@ public class MemberService {
 		return new WithdrawalCheckResponse(activeOrders == 0, activeOrders, member.hasPassword());
 	}
 
-	/** @param reason 탈퇴 사유(#234). 화면의 선택지 문구. 상세는 reasonDetail */
+	/**
+	 * 비밀번호는 트랜잭션 밖에서 확인하고(해시 계산 동안 DB 커넥션을 잡지 않는다), 진행 중 주문 확인·회원 데이터 삭제·탈퇴 처리는
+	 * 한 트랜잭션으로 묶는다. 중간에 실패하면 아무것도 지우지 않고, 카카오·구글 연결 끊기는 커밋된 뒤에 부른다.
+	 *
+	 * @param reason 탈퇴 사유(#234). 화면의 선택지 문구. 상세는 reasonDetail
+	 */
 	public void withdraw(Long memberId, String password, String reason, String reasonDetail) {
 		Member member = findActive(memberId);
 		if (member.hasPassword() && (!StringUtils.hasText(password)
 				|| !passwordEncoder.matches(password, member.getPasswordHash()))) {
 			throw new BusinessException(ErrorCode.CURRENT_PASSWORD_MISMATCH);
 		}
-		if (orderRepository.countOrdersBlockingWithdrawal(memberId) > 0) {
-			throw new BusinessException(ErrorCode.ACCOUNT_HAS_ACTIVE_ORDERS);
-		}
-		cartItemRepository.deleteAllByMemberId(memberId);
-		memberAddressRepository.deleteAllByMemberId(memberId);
-		wishlistItemRepository.deleteAllByMemberId(memberId);
-		memberNotificationRepository.deleteAllByMemberId(memberId);
-		pushTokenRepository.deleteAllByMemberId(memberId);
-		notificationSettingRepository.deleteByMemberId(memberId);
-		socialAuthService.unlinkAllForWithdrawal(memberId);
-		member.withdraw(text(reason), text(reasonDetail));
-		memberRepository.save(member);
-		memberTokenStateCache.refresh(member);
+		Member withdrawn = transactionTemplate.execute(status -> {
+			if (orderRepository.countOrdersBlockingWithdrawal(memberId) > 0) {
+				throw new BusinessException(ErrorCode.ACCOUNT_HAS_ACTIVE_ORDERS);
+			}
+			cartItemRepository.deleteAllByMemberId(memberId);
+			memberAddressRepository.deleteAllByMemberId(memberId);
+			wishlistItemRepository.deleteAllByMemberId(memberId);
+			memberNotificationRepository.deleteAllByMemberId(memberId);
+			pushTokenRepository.deleteAllByMemberId(memberId);
+			notificationSettingRepository.deleteByMemberId(memberId);
+			socialAuthService.unlinkAllForWithdrawal(memberId);
+			// 위 삭제 쿼리가 영속성 컨텍스트를 비우므로 회원을 다시 읽어 바꾼다.
+			Member current = findActive(memberId);
+			current.withdraw(text(reason), text(reasonDetail));
+			return memberRepository.save(current);
+		});
+		memberTokenStateCache.refresh(withdrawn);
 		refreshTokenService.revokeAll(memberId);
 	}
 

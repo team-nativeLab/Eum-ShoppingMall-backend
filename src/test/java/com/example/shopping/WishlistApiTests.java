@@ -22,6 +22,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 찜 */
@@ -119,19 +120,27 @@ class WishlistApiTests {
 		mockMvc.perform(put("/api/v1/me/wishlist/{id}", seed)).andExpect(status().isUnauthorized());
 	}
 
+	/** 탈퇴는 트랜잭션 없이 돈다. 삭제 쿼리의 트랜잭션 누락이 가려지지 않게 이 테스트만 커밋하고 끝나면 직접 지운다. */
 	@Test
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	void 탈퇴하면_찜을_모두_지운다() throws Exception {
 		long memberId = insertMember("leaving-wish@example.com");
-		RequestPostProcessor member = member(memberId);
-		mockMvc.perform(put("/api/v1/me/wishlist/{id}", insertProduct("안전화", "ON_SALE")).with(member))
-				.andExpect(status().isOk());
+		long productId = insertProduct("탈퇴 테스트 안전화", "ON_SALE");
+		try {
+			RequestPostProcessor member = member(memberId);
+			mockMvc.perform(put("/api/v1/me/wishlist/{id}", productId).with(member)).andExpect(status().isOk());
 
-		mockMvc.perform(delete("/api/v1/me").with(member).contentType(MediaType.APPLICATION_JSON)
-						.content("{\"password\":\"" + PASSWORD + "\"}"))
-				.andExpect(status().isOk());
+			mockMvc.perform(delete("/api/v1/me").with(member).contentType(MediaType.APPLICATION_JSON)
+							.content("{\"password\":\"" + PASSWORD + "\"}"))
+					.andExpect(status().isOk());
 
-		assertThat(jdbcTemplate.queryForObject("select count(*) from wishlist_item where member_id = ?", Long.class,
-				memberId)).isZero();
+			assertThat(jdbcTemplate.queryForObject("select count(*) from wishlist_item where member_id = ?",
+					Long.class, memberId)).isZero();
+		} finally {
+			jdbcTemplate.update("delete from wishlist_item where member_id = ?", memberId);
+			jdbcTemplate.update("delete from member where id = ?", memberId);
+			jdbcTemplate.update("delete from product where id = ?", productId);
+		}
 	}
 
 	private RequestPostProcessor member(long memberId) {
