@@ -86,8 +86,8 @@ final class OpenApiGuide {
 			작성 `POST /api/v1/products/{productId}/reviews`, \
 			수정 `PATCH /api/v1/products/{productId}/reviews/{reviewId}`, 삭제 `DELETE /api/v1/products/{productId}/reviews/{reviewId}`
 			- **고객센터:** 공지 `GET /api/v1/notices`, `GET /api/v1/notices/{noticeId}`, FAQ `GET /api/v1/faqs`, \
-			1:1 문의 접수 `POST /api/v1/support/inquiries`, 내 문의 목록 `GET /api/v1/support/inquiries`, \
-			내 문의 하나 `GET /api/v1/support/inquiries/{inquiryId}`
+			1:1 문의 접수 `POST /api/v1/support/inquiries`(재전송은 `Idempotency-Key`), 내 문의 목록 `GET /api/v1/support/inquiries`, \
+			내 문의 하나 `GET /api/v1/support/inquiries/{inquiryId}`, 답변 전 문의 취소 `DELETE /api/v1/support/inquiries/{inquiryId}`
 			- **견적 문의:** 접수(로그인 없이도) `POST /api/v1/quotes`, 내 견적 내역 `GET /api/v1/quotes`
 			- **회사소개·약관·정책:** 회사소개 `GET /api/v1/contents/{code}`(`company`, 등록 전에는 200과 빈 `title`·`body`), \
 			약관·정책 문서 `GET /api/v1/legal-documents/{type}`(`terms` 이용약관, `privacy` 개인정보 처리방침, `guide` 이용안내, \
@@ -227,7 +227,7 @@ final class OpenApiGuide {
 			보여 줍니다(수정 요청으로는 사진을 바꾸지 않음). 사진 리뷰 수는 리뷰 요약의 `photoReviewCount`입니다. \
 			다른 사람의 리뷰는 `POST /api/v1/products/{productId}/reviews/{reviewId}/reports`(`reason`, `detail`)로 신고합니다. \
 			같은 리뷰를 다시 신고하면 409 `REVIEW_REPORT_DUPLICATED`, 내 리뷰는 400 `REVIEW_REPORT_OWN_REVIEW`입니다. \
-			상품 문의는 답변 전에만 지울 수 있습니다. 1:1 문의는 목록과 하나씩 보기(`GET /api/v1/support/inquiries/{inquiryId}`)가 있습니다.
+			상품 문의와 1:1 문의는 답변 전에만 지울 수 있습니다(답변 뒤에는 409). 1:1 문의는 목록과 하나씩 보기(`GET /api/v1/support/inquiries/{inquiryId}`)가 있습니다.
 
 			#### 서버에 없는 기능 (real 모드에서는 숨깁니다)
 			일부 상품만 취소(받은 뒤 반품으로 신청), \
