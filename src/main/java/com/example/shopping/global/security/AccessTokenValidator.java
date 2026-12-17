@@ -28,6 +28,11 @@ public class AccessTokenValidator implements OAuth2TokenValidator<Jwt> {
 	private final MemberTokenStateCache memberTokenStateCache;
 	private final AccessTokenStateStore stateStore;
 
+	/** 로그아웃한 로그인 세션을 차단 저장소에 남길 때 쓰는 키. Access 토큰 ID(UUID)와 겹치지 않는다. */
+	public static String sessionKey(String sessionId) {
+		return "session:" + sessionId;
+	}
+
 	@Override
 	public OAuth2TokenValidatorResult validate(Jwt jwt) {
 		try {
@@ -46,6 +51,11 @@ public class AccessTokenValidator implements OAuth2TokenValidator<Jwt> {
 			if (tokenId != null) {
 				try {
 					if (stateStore.isRevoked(tokenId)) {
+						return OAuth2TokenValidatorResult.failure(INVALID_TOKEN);
+					}
+					// 로그아웃한 로그인 세션의 토큰(#298). 재발급 응답을 받지 못한 Access 토큰도 여기서 막힌다.
+					String sessionId = jwt.getClaimAsString(JwtTokenProvider.SESSION_CLAIM);
+					if (sessionId != null && stateStore.isRevoked(sessionKey(sessionId))) {
 						return OAuth2TokenValidatorResult.failure(INVALID_TOKEN);
 					}
 				} catch (AccessTokenStateStore.AccessTokenStateUnavailableException unavailable) {

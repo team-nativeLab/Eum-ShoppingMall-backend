@@ -271,8 +271,8 @@ class SecurityTests {
 		// 배포 전에 받은 토큰은 키 없는 SHA-256으로 저장돼 있다.
 		String legacyToken = "legacy-refresh-token-0123456789abcdefghij";
 		jdbcTemplate.update("""
-				insert into refresh_token (member_id, token_hash, expires_at, used_at, token_version)
-				values (?, ?, ?, null, 0)
+				insert into refresh_token (member_id, token_hash, expires_at, used_at, token_version, family_id)
+				values (?, ?, ?, null, 0, 'legacy-family')
 				""", memberId, sha256Hex(legacyToken), LocalDateTime.now().plusDays(1));
 
 		Cookie rotated = refresh(new Cookie(REFRESH_COOKIE, legacyToken))
@@ -299,6 +299,7 @@ class SecurityTests {
 	}
 
 	@Test
+	/** 사용한 토큰은 Refresh 수명(14일) 동안 남긴다(#298). 그 사용으로 발급된 토큰이 살아 있는 동안 계열을 찾기 위해서다. */
 	void 오래된_사용_토큰과_만료_토큰을_500개씩_나눠_지우고_최근_사용_토큰은_남긴다() {
 		long memberId = insertMember(EMAIL, "USER");
 		LocalDateTime now = LocalDateTime.now();
@@ -307,20 +308,20 @@ class SecurityTests {
 			tokens.add(new Object[] {memberId, String.format("%064x", i + 1), now.minusDays(2), null});
 		}
 		for (int i = 0; i < 600; i++) {
-			tokens.add(new Object[] {memberId, String.format("%064x", i + 601), now.plusDays(12), now.minusDays(2)});
+			tokens.add(new Object[] {memberId, String.format("%064x", i + 601), now.plusDays(12), now.minusDays(15)});
 		}
 		tokens.add(new Object[] {memberId, String.format("%064x", 1201), now.plusDays(12), now.minusHours(1)});
 		tokens.add(new Object[] {memberId, String.format("%064x", 1202), now.plusDays(12), null});
 		jdbcTemplate.batchUpdate("""
-				INSERT INTO refresh_token (member_id, token_hash, expires_at, used_at, token_version)
-				VALUES (?, ?, ?, ?, 0)
+				INSERT INTO refresh_token (member_id, token_hash, expires_at, used_at, token_version, family_id)
+				VALUES (?, ?, ?, ?, 0, 'purge-family')
 				""", tokens);
 
 		assertThat(refreshTokenService.purgeExpired()).isEqualTo(1000);
 		assertThat(refreshTokenService.purgeExpired()).isEqualTo(200);
 		assertThat(jdbcTemplate.queryForObject("select count(*) from refresh_token", Long.class)).isEqualTo(2);
 		assertThat(jdbcTemplate.queryForObject("select count(*) from refresh_token where used_at >= ?", Long.class,
-				now.minusDays(1))).isEqualTo(1);
+				now.minusDays(14))).isEqualTo(1);
 		assertThat(jdbcTemplate.queryForObject("select count(*) from refresh_token where used_at is null", Long.class))
 				.isEqualTo(1);
 	}
@@ -431,7 +432,7 @@ class SecurityTests {
 				.andExpect(status().isOk());
 
 		// A pre-change refresh generation must not mint a usable token after the password update.
-		String lateRefresh = refreshTokenService.issue(memberId, 0);
+		String lateRefresh = refreshTokenService.issue(memberId, 0, RefreshTokenService.newFamilyId());
 		refresh(new Cookie(REFRESH_COOKIE, lateRefresh)).andExpect(status().isUnauthorized());
 
 		login(EMAIL, PASSWORD).andExpect(status().isUnauthorized());
