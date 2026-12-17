@@ -88,6 +88,18 @@ public class ProductController {
 	}
 
 	/**
+	 * 상품 여러 개의 상세(#300). 비회원 장바구니처럼 상품 ID 여러 개의 상세(옵션·SKU 포함)가 필요할 때 상품마다 부르지 않고 한 번에 받는다.
+	 * 항목은 GET /api/v1/products/{productId}와 같다. 고객에게 보이는 상품만 요청한 순서대로 한 번씩 주고, 없거나 숨긴 상품은 빠진다
+	 * (빠진 상품은 장바구니에서 "주문할 수 없는 상품"으로 처리한다). ID가 없거나 숫자가 아니거나 50개를 넘으면 400(INVALID_INPUT)
+	 *
+	 * @param ids 상품 ID 목록. 쉼표로 잇거나(ids=1,2,3) 여러 번 보낸다(ids=1&amp;ids=2). 최대 50개
+	 */
+	@GetMapping("/products/details")
+	public ApiResponse<List<ProductDetailResponse>> details(@RequestParam List<Long> ids) {
+		return ApiResponse.ok(productService.getDetails(ids));
+	}
+
+	/**
 	 * WEB-005, 006 상품 상세. 옵션은 skus 한 목록(옵션 그룹 없음)이다. 배송비는 GET /api/v1/shipping-policy,
 	 * 배송·교환·반품 안내는 GET /api/v1/legal-documents/shipping(쇼핑몰 공통, 없으면 404라 숨김)에서 따로 받는다.
 	 *

@@ -8,8 +8,10 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -19,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.type.TypeReference;
 
+import com.example.shopping.domain.cart.entity.CartItem;
 import com.example.shopping.domain.product.dto.response.CategoryResponse;
 import com.example.shopping.domain.product.dto.response.ProductDetailResponse;
 import com.example.shopping.domain.product.dto.response.ProductFacetsResponse;
@@ -47,6 +50,9 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ProductService {
+
+	/** 한 번에 상세를 받을 수 있는 상품 수. 장바구니에 담을 수 있는 상품 종류 수(CartItem.MAX_KINDS)와 같다. */
+	static final int MAX_DETAIL_IDS = CartItem.MAX_KINDS;
 	private static final TypeReference<List<CategoryResponse>> CATEGORY_LIST = new TypeReference<>() {};
 	private static final TypeReference<List<ProductSuggestionResponse>> SUGGESTION_LIST = new TypeReference<>() {};
 	private static final TypeReference<PageResponse<ProductSummaryResponse>> SEARCH_PAGE = new TypeReference<>() {};
@@ -163,6 +169,22 @@ public class ProductService {
 
 	public ProductDetailResponse getDetail(Long productId) {
 		return ProductDetailResponse.from(visibleProduct(productId));
+	}
+
+	/**
+	 * 상품 여러 개의 상세(#300). 고객에게 보이는 상품만 요청한 순서대로 한 번씩 준다. 없거나 숨긴 상품은 빠진다.
+	 * ID가 없거나 50개(장바구니 최대 상품 종류 수)를 넘으면 400이다.
+	 */
+	public List<ProductDetailResponse> getDetails(List<Long> productIds) {
+		List<Long> ids = productIds == null ? List.of()
+				: productIds.stream().filter(Objects::nonNull).distinct().toList();
+		if (ids.isEmpty() || ids.size() > MAX_DETAIL_IDS) {
+			throw new BusinessException(ErrorCode.INVALID_INPUT);
+		}
+		Map<Long, Product> found = productRepository.findAllById(ids).stream()
+				.filter(product -> ProductStatus.CUSTOMER_VISIBLE.contains(product.getStatus()))
+				.collect(Collectors.toMap(Product::getId, Function.identity()));
+		return ids.stream().map(found::get).filter(Objects::nonNull).map(ProductDetailResponse::from).toList();
 	}
 
 	/**

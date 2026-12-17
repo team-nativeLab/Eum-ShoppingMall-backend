@@ -1,6 +1,8 @@
 package com.example.shopping.domain.member.service;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -129,7 +131,7 @@ public class AuthService {
 	 * @param clientIp 서버가 확인한 클라이언트 IP. 로봇 확인 서비스가 토큰을 받은 IP와 비교한다.
 	 */
 	public AuthTokens login(LoginRequest request, String clientIp) {
-		return issueTokens(authenticate(request, clientIp, false));
+		return issueTokens(authenticate(request, clientIp, false), RefreshTokenService.newFamilyId());
 	}
 
 	/**
@@ -141,14 +143,15 @@ public class AuthService {
 	public WebLoginResult webLogin(LoginRequest request, String clientIp) {
 		Member member = authenticate(request, clientIp, true);
 		if (!member.getRole().canAccessAdminApi()) {
-			return new WebLoginResult(member.getRole(), issueTokens(member), false, null);
+			return new WebLoginResult(member.getRole(), issueTokens(member, RefreshTokenService.newFamilyId()), false,
+					null);
 		}
 		if (adminMfaService.isRequiredFor(member)) {
 			AdminMfaService.Challenge challenge = adminMfaService.start(member);
 			recordAdminLogin(member.getId(), clientIp, null, 200, ADMIN_PASSWORD_VERIFIED);
 			return new WebLoginResult(member.getRole(), null, true, challenge);
 		}
-		AuthTokens tokens = issueAdminTokens(member, newAdminSessionExpiry());
+		AuthTokens tokens = issueAdminTokens(member, newAdminSessionExpiry(), RefreshTokenService.newFamilyId());
 		recordAdminLogin(member.getId(), clientIp, null, 200, ADMIN_LOGIN_SUCCEEDED);
 		return new WebLoginResult(member.getRole(), tokens, true, null);
 	}
@@ -163,7 +166,7 @@ public class AuthService {
 			recordAdminLogin(null, clientIp, admin.getEmail(), e.getErrorCode().getStatus().value(), ADMIN_OTP_FAILED);
 			throw e;
 		}
-		AuthTokens tokens = issueAdminTokens(admin, newAdminSessionExpiry());
+		AuthTokens tokens = issueAdminTokens(admin, newAdminSessionExpiry(), RefreshTokenService.newFamilyId());
 		recordAdminLogin(admin.getId(), clientIp, null, 200, enrolled ? ADMIN_LOGIN_ENROLLED : ADMIN_LOGIN_SUCCEEDED);
 		return tokens;
 	}
@@ -199,20 +202,33 @@ public class AuthService {
 		if (consumed.getTokenVersion() != member.getAccessTokenVersion()) {
 			throw new BusinessException(ErrorCode.UNAUTHORIZED);
 		}
+		AuthTokens tokens;
 		if (!adminSession) {
-			return issueTokens(member);
+			tokens = issueTokens(member, consumed.getFamilyId());
+		} else {
+			// 관리자 세션은 로그인할 때 정한 종료 시각을 넘기지 못한다(#164). 이 값이 없는 토큰(#164 전에 받은 것)은 받지 않는다.
+			if (consumed.getSessionExpiresAt() == null) {
+				throw new BusinessException(ErrorCode.UNAUTHORIZED);
+			}
+			tokens = issueAdminTokens(member, consumed.getSessionExpiresAt(), consumed.getFamilyId());
 		}
-		// 관리자 세션은 로그인할 때 정한 종료 시각을 넘기지 못한다(#164). 이 값이 없는 토큰(#164 전에 받은 것)은 받지 않는다.
-		if (consumed.getSessionExpiresAt() == null) {
-			throw new BusinessException(ErrorCode.UNAUTHORIZED);
-		}
-		return issueAdminTokens(member, consumed.getSessionExpiresAt());
+		// 새 토큰을 넣는 사이 로그아웃·탈퇴로 세션이 끝났으면 새 토큰을 지우고 401이다(#298).
+		refreshTokenService.confirmNotRevoked(consumed);
+		return tokens;
 	}
 
-	/** Refresh 토큰과 요청에 포함된 유효한 Access 토큰을 폐기한다. */
+	/**
+	 * 로그아웃(#298). 보낸 Refresh 토큰이나 Access 토큰이 속한 로그인 세션을 끝낸다. 그 세션에서 재발급된 Refresh 토큰을 모두 지우고,
+	 * 그 세션의 Access 토큰은 수명이 끝날 때까지 거절한다. 다른 기기의 로그인은 그대로다. 모르는 토큰·이미 끝난 세션이어도 성공한다.
+	 */
 	public void logout(String refreshToken, String authorizationHeader) {
-		accessTokenService.revokeIfValid(authorizationHeader);
-		refreshTokenService.revoke(refreshToken);
+		Set<String> sessions = new LinkedHashSet<>();
+		accessTokenService.revokeIfValid(authorizationHeader).ifPresent(sessions::add);
+		refreshTokenService.revoke(refreshToken).ifPresent(sessions::add);
+		for (String sessionId : sessions) {
+			refreshTokenService.revokeFamily(sessionId);
+			accessTokenService.revokeSession(sessionId);
+		}
 	}
 
 	/**
@@ -255,26 +271,27 @@ public class AuthService {
 
 	/** 다른 방법으로 본인을 확인한 회원(카카오·구글 로그인, #225)에게 회원 토큰을 준다. 상태·권한은 부르는 쪽이 확인한다. */
 	AuthTokens issueMemberTokens(Member member) {
-		return issueTokens(member);
+		return issueTokens(member, RefreshTokenService.newFamilyId());
 	}
 
-	private AuthTokens issueTokens(Member member) {
-		String refreshToken = refreshTokenService.issue(member.getId(), member.getAccessTokenVersion());
-		return new AuthTokens(accessToken(member), jwtTokenProvider.accessTokenExpiry(), refreshToken,
+	/** @param sessionId 로그인 세션(Refresh 토큰 계열) ID. 로그인이면 새 ID, 재발급이면 사용한 토큰의 계열 */
+	private AuthTokens issueTokens(Member member, String sessionId) {
+		String refreshToken = refreshTokenService.issue(member.getId(), member.getAccessTokenVersion(), sessionId);
+		return new AuthTokens(accessToken(member, sessionId), jwtTokenProvider.accessTokenExpiry(), refreshToken,
 				refreshTokenService.memberTokenLifetimeSeconds());
 	}
 
 	/** 관리자 세션: 30분 동안 재발급하지 않거나 로그인한 지 8시간이 지나면 끝난다(security.admin, #164). */
-	private AuthTokens issueAdminTokens(Member admin, LocalDateTime sessionExpiresAt) {
+	private AuthTokens issueAdminTokens(Member admin, LocalDateTime sessionExpiresAt, String sessionId) {
 		RefreshTokenService.IssuedToken refreshToken = refreshTokenService.issueAdmin(admin.getId(),
-				admin.getAccessTokenVersion(), sessionExpiresAt, adminSecurity.sessionIdleTimeout());
-		return new AuthTokens(accessToken(admin), jwtTokenProvider.accessTokenExpiry(), refreshToken.token(),
+				admin.getAccessTokenVersion(), sessionExpiresAt, adminSecurity.sessionIdleTimeout(), sessionId);
+		return new AuthTokens(accessToken(admin, sessionId), jwtTokenProvider.accessTokenExpiry(), refreshToken.token(),
 				refreshToken.expiresIn());
 	}
 
-	private String accessToken(Member member) {
+	private String accessToken(Member member, String sessionId) {
 		return jwtTokenProvider.createAccessToken(member.getId(), member.getRole().name(),
-				member.getAccessTokenVersion());
+				member.getAccessTokenVersion(), sessionId);
 	}
 
 	private LocalDateTime newAdminSessionExpiry() {

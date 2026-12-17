@@ -63,6 +63,9 @@ public class AdminAuthController {
 	 * 응답에는 토큰만 있다. 화면을 새로 고친 뒤 관리자 정보는 GET /api/v1/admin/me로 복원한다(#248).
 	 * 쿠키가 없거나 만료·폐기·재사용됐거나 30분 미사용·8시간이 지났거나, 계정이 정지되거나 권한·비밀번호가 바뀌었으면
 	 * 401(UNAUTHORIZED)이니 다시 로그인한다. 관리자 화면 주소(CORS_ADMIN_ORIGINS)가 아닌 Origin에서 보내면 403(FORBIDDEN)이다.
+	 * 재발급은 멱등하지 않다. 응답을 못 받아 같은 Refresh 토큰을 10초 안에 다시 보내면 401이고, 10초가 지나 다시 보내면 탈취로 보고
+	 * 그 계정의 모든 기기의 Refresh 토큰을 폐기한다(이미 받은 Access 토큰은 만료까지 남는다). 응답을 못 받았으면 다시 로그인한다
+	 * (docs/auth-session.md).
 	 *
 	 * @param refreshToken 관리자 Refresh 토큰 쿠키(admin_refresh_token). 브라우저가 자동으로 붙인다.
 	 */
@@ -75,6 +78,9 @@ public class AdminAuthController {
 
 	/**
 	 * Authorization 헤더의 Access 토큰과 관리자 Refresh 쿠키를 폐기한다. 쿠키·토큰이 없거나 이미 끝났어도 성공한다.
+	 * 그 로그인 세션(로그인 한 번에서 이어진 Refresh 토큰 전체와 Access 토큰)을 끝낸다. 재발급 응답을 못 받아 예전 토큰만 가지고 있어도
+	 * 그 뒤에 발급된 토큰까지 함께 끊긴다. 다른 기기의 로그인은 그대로다. 토큰이 없거나 이미 끝났어도 성공하므로 여러 번 보내도 된다
+	 * (docs/auth-session.md).
 	 * 관리자 화면 주소(CORS_ADMIN_ORIGINS)가 아닌 Origin에서 보내면 403(FORBIDDEN)이다.
 	 *
 	 * @param refreshToken        관리자 Refresh 토큰 쿠키(admin_refresh_token). 브라우저가 자동으로 붙인다.

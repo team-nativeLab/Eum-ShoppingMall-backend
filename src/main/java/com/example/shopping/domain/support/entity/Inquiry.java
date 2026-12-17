@@ -1,6 +1,7 @@
 package com.example.shopping.domain.support.entity;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -66,6 +67,10 @@ public class Inquiry extends BaseTimeEntity {
 	@Column(length = 40)
 	private String privacyPolicyVersion;
 
+	// 접수 재전송 키(#299). 같은 키로 7일 안에 다시 보내면 처음 접수 건을 돌려준다. 7일이 지나면 새 접수에 쓸 수 있게 비운다.
+	@Column(length = 128, unique = true)
+	private String idempotencyKey;
+
 	// 보유 기간이 지나 연락처·내용을 지운 시각(#134). PersonalDataRetentionCleaner만 채운다. 동의 기록은 남긴다.
 	private LocalDateTime personalDataPurgedAt;
 
@@ -80,6 +85,18 @@ public class Inquiry extends BaseTimeEntity {
 		inquiry.contactPhone = contactPhone;
 		inquiry.contactEmail = contactEmail;
 		return inquiry;
+	}
+
+	public void useIdempotencyKey(String idempotencyKey) {
+		this.idempotencyKey = idempotencyKey;
+	}
+
+	/** 같은 사람이 같은 유형·제목·내용·연락처로 보낸 접수인지(#299). 재전송인지 가릴 때 쓴다. */
+	public boolean sameSubmission(Long memberId, String inquiryType, String title, String content, String contactPhone,
+			String contactEmail) {
+		return Objects.equals(this.memberId, memberId) && this.inquiryType.equals(inquiryType)
+				&& this.title.equals(title) && this.content.equals(content)
+				&& Objects.equals(this.contactPhone, contactPhone) && Objects.equals(this.contactEmail, contactEmail);
 	}
 
 	public void recordPrivacyConsent(LocalDateTime agreedAt, String policyVersion) {

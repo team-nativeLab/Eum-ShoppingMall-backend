@@ -34,7 +34,14 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
 	@Query("delete from RefreshToken t where t.memberId = :memberId")
 	int deleteAllByMemberId(@Param("memberId") Long memberId);
 
-	@Query("select t.id from RefreshToken t where t.expiresAt < :now order by t.expiresAt asc, t.id asc")
+	/** 로그인 세션 하나(토큰 계열)의 토큰을 모두 지운다. 이미 쓴 토큰과 재발급된 토큰이 함께 지워진다. */
+	@Transactional
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("delete from RefreshToken t where t.familyId = :familyId")
+	int deleteByFamilyId(@Param("familyId") String familyId);
+
+	/** 만료된 미사용 토큰. 사용한 토큰은 그 뒤에 발급된 토큰을 찾을 수 있게 findUsedIdsBefore 기준으로 따로 지운다. */
+	@Query("select t.id from RefreshToken t where t.expiresAt < :now and t.usedAt is null order by t.expiresAt asc, t.id asc")
 	List<Long> findExpiredIds(@Param("now") LocalDateTime now, Pageable pageable);
 
 	@Query("select t.id from RefreshToken t where t.usedAt < :usedBefore order by t.usedAt asc, t.id asc")

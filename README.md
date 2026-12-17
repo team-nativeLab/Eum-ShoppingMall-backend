@@ -160,6 +160,8 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 
 ## 상품 상세 정보
 
+고객은 `GET /api/v1/products/{productId}`로 상품 하나를, `GET /api/v1/products/details?ids=1,2,3`으로 여러 개(최대 50개)를 한 번에 받습니다. 여러 개 조회는 비회원 장바구니 복원용이고, 보이는 상품만 요청 순서대로 한 번씩 주며 없거나 숨긴 상품은 빠집니다(#300).
+
 관리자 상품 등록(`POST /api/v1/admin/products`)·수정(`PATCH /api/v1/admin/products/{productId}`)에 상세 화면 정보를 함께 보냅니다. 수정은 보낸 항목만 바꾸고, 글은 빈 문자열을 보내면 지웁니다.
 
 - **갤러리(`images`):** `[{url, alt}]` 10장까지. 업로드 API가 돌려준 주소만 받고(이미 저장된 주소는 다시 보내도 됩니다), 보낸 목록으로 통째로 바꿉니다. 첫 이미지가 대표 이미지(`imageUrl`)가 되며, 빈 목록을 보내면 대표 이미지도 지웁니다. 참조 없는 이미지 정리는 갤러리 이미지를 지우지 않습니다.
@@ -232,6 +234,17 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 - **공지:** 고객은 `GET /api/v1/notices`(공개 공지), 관리자는 `GET`·`POST /api/v1/admin/notices`, `PATCH`·`DELETE /api/v1/admin/notices/{noticeId}`를 씁니다. 고정 공지(`pinned`)가 먼저, 그다음 정렬 순서(`sortOrder`, 작을수록 앞, 0~9999, 없으면 0), 같으면 최신순입니다(#220).
 - **공지 예약 게시:** 등록·수정 때 `publishedAt`(시간대를 포함한 ISO 8601)을 보내면 그 시각부터 고객 목록·상세에 보입니다(그 전에는 목록에서 빠지고 상세는 404). 보내지 않으면 등록하자마자 게시합니다. 고객 응답의 `publishedAt`은 게시일(예약하지 않았으면 등록 시각)이고, 목록은 이 시각 기준 최신순입니다. 관리자 응답에는 게시 상태 `status`(`PUBLISHED`, `SCHEDULED`, `HIDDEN`)가 있고, 관리자 목록은 `?status=`로 나눠 봅니다. 예약을 풀고 바로 게시하려면 지금이나 지난 시각을 보냅니다(#231).
 - **FAQ:** 고객 `GET /api/v1/faqs`는 노출하는 FAQ(`visible`)만 정렬 순서대로 줍니다. 관리자는 `GET /api/v1/admin/faqs`로 숨긴 FAQ까지 보고, `POST`·`PATCH`·`DELETE`로 관리합니다. `visible`은 등록할 때 없으면 노출이고, 수정할 때 생략하면 그대로입니다(#220).
+
+## 1:1 문의
+
+- **회원:** 접수 `POST /api/v1/support/inquiries`, 내 목록 `GET /api/v1/support/inquiries`, 하나 `GET /api/v1/support/inquiries/{inquiryId}`, 답변 전 취소 `DELETE /api/v1/support/inquiries/{inquiryId}`(답변 뒤 409 `INQUIRY_ANSWERED`, 남의 문의는 404, #299).
+- **비회원:** 연락처(전화·이메일 중 하나)와 `privacyAgreed=true`가 있어야 접수됩니다. 접수 응답에 연락처를 돌려주지 않고, 비회원은 접수한 문의를 다시 조회할 수 없습니다.
+- **중복 접수:** `Idempotency-Key`(선택, 7일)로 같은 요청을 다시 보내면 처음 접수 건을 돌려주고 `Idempotency-Replayed: true`를 붙입니다. 키가 없어도 같은 사람이 같은 내용을 1분 안에 다시 보내면 처음 접수 건을 돌려줍니다.
+- 계약(파라미터·페이지·필드·오류·예시)과 비회원 문의의 검증·요청 제한·동의 기록·보유·파기 정책은 [docs/inquiry-api.md](docs/inquiry-api.md)에 있습니다.
+
+## 디버그용 비운영 환경
+
+`docker compose -f compose.debug.yaml up -d --build`로 운영과 분리된 서버·DB·Redis를 띄웁니다. 주소는 `http://localhost:18080`(Swagger `/swagger-ui/index.html`)이고 가짜 데이터만 씁니다. 확인 시나리오는 [docs/debug-environment.md](docs/debug-environment.md)에 있습니다(#301).
 
 ## 이벤트·기획전
 
@@ -320,6 +333,7 @@ Access 토큰은 웹·앱 모두 응답 본문으로 받아 `Authorization: Bear
 - **앱 토큰 보관:** 앱은 Refresh 토큰을 기기 보안 저장소(iOS Keychain, Android Keystore)에 두고 로그에 남기지 않습니다. 재발급할 때마다 새 Refresh 토큰으로 바꿔 저장합니다. 한 번 쓴 토큰을 다시 보내면 401이고, 잠시 뒤 다시 쓰면 탈취된 것으로 보고 그 회원의 Refresh 토큰을 모두 폐기합니다(웹과 같음).
 - **앱 API를 브라우저에서 막는 이유:** 앱 API는 Refresh 토큰을 본문으로 주므로, 웹 페이지의 스크립트가 부를 수 있으면 HttpOnly 쿠키 보호가 소용없어집니다. 네이티브 앱의 HTTP 요청에는 Origin 헤더가 없습니다.
 - **같은 규칙:** 로그인 실패 제한·로봇 확인, 관리자 계정 거절, IP별 요청 제한(로그인끼리·재발급끼리 한 묶음)은 웹과 같습니다. 회원가입·이메일 인증·비밀번호 재설정은 앱도 `/api/v1/auth`의 같은 API를 씁니다.
+- **로그인 세션 폐기(#298):** 로그인 한 번에서 재발급으로 이어진 토큰을 한 세션(`refresh_token.family_id`, Access 토큰의 `sid`)으로 묶습니다. 로그아웃은 Refresh·Access 토큰 중 하나만 보내도 그 세션 전체(재발급 응답을 못 받은 새 토큰 포함)를 끝내고 다른 기기는 그대로 둡니다. 여러 번 보내도 200입니다. 탈퇴는 모든 기기의 세션을 끝냅니다. 보장과 한계는 [docs/auth-session.md](docs/auth-session.md)에 있습니다.
 
 ## 카카오·구글 로그인
 

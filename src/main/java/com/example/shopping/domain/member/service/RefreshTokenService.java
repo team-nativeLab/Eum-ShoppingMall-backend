@@ -9,6 +9,8 @@ import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -25,6 +27,7 @@ import lombok.extern.slf4j.Slf4j;
 
 /**
  * Refresh 토큰 발급·교체·폐기. 토큰은 재발급할 때마다 새것으로 바뀌고(rotation) 쓴 토큰은 다시 쓸 수 없다.
+ * 로그인 한 번에서 이어진 토큰들은 같은 계열(familyId)이고, 로그아웃하면 계열 전체를 지운다(#298).
  * 실패해도 폐기 처리는 남아야 하므로 메서드를 트랜잭션으로 묶지 않고 리포지토리 호출 단위로 반영한다.
  */
 @Slf4j
@@ -33,7 +36,6 @@ public class RefreshTokenService {
 
 	// 프론트가 동시에 보낸 재발급 요청 중 늦은 쪽을 탈취로 오인하지 않기 위한 여유 시간
 	private static final int REUSE_GRACE_SECONDS = 10;
-	private static final Duration USED_TOKEN_REPLAY_RETENTION = Duration.ofDays(1);
 	private static final int PURGE_BATCH_SIZE = 500;
 
 	private final RefreshTokenRepository refreshTokenRepository;
@@ -48,11 +50,21 @@ public class RefreshTokenService {
 		this.tokenHashes = secretHashes.forPurpose(SecretHashes.REFRESH_TOKEN);
 	}
 
-	/** 회원 세션. 쓸 때마다 새 토큰으로 바뀌고, 마지막 재발급부터 14일 동안 쓸 수 있다. @return 클라이언트에 내려줄 토큰 원문 */
-	public String issue(Long memberId, long tokenVersion) {
+	/** 새 로그인 세션(토큰 계열) ID */
+	public static String newFamilyId() {
+		return UUID.randomUUID().toString();
+	}
+
+	/**
+	 * 회원 세션. 쓸 때마다 새 토큰으로 바뀌고, 마지막 재발급부터 14일 동안 쓸 수 있다.
+	 *
+	 * @param familyId 로그인이면 {@link #newFamilyId()}, 재발급이면 사용한 토큰의 계열
+	 * @return 클라이언트에 내려줄 토큰 원문
+	 */
+	public String issue(Long memberId, long tokenVersion, String familyId) {
 		String token = newToken();
 		LocalDateTime expiresAt = LocalDateTime.now().plusSeconds(jwtProperties.refreshTokenExpiry());
-		refreshTokenRepository.save(RefreshToken.create(memberId, hash(token), expiresAt, tokenVersion));
+		refreshTokenRepository.save(RefreshToken.create(memberId, hash(token), expiresAt, tokenVersion, familyId));
 		return token;
 	}
 
@@ -68,7 +80,7 @@ public class RefreshTokenService {
 	 * @param sessionExpiresAt 로그인할 때 정한 세션 종료 시각. 재발급할 때는 전 토큰의 값을 그대로 넘긴다.
 	 */
 	public IssuedToken issueAdmin(Long memberId, long tokenVersion, LocalDateTime sessionExpiresAt,
-			Duration idleTimeout) {
+			Duration idleTimeout, String familyId) {
 		LocalDateTime now = LocalDateTime.now();
 		LocalDateTime idleExpiresAt = now.plus(idleTimeout);
 		LocalDateTime expiresAt = idleExpiresAt.isBefore(sessionExpiresAt) ? idleExpiresAt : sessionExpiresAt;
@@ -77,7 +89,7 @@ public class RefreshTokenService {
 		}
 		String token = newToken();
 		refreshTokenRepository.save(RefreshToken.create(memberId, hash(token), expiresAt, tokenVersion,
-				sessionExpiresAt));
+				sessionExpiresAt, familyId));
 		return new IssuedToken(token, Math.max(1, Duration.between(now, expiresAt).toSeconds()));
 	}
 
@@ -117,11 +129,37 @@ public class RefreshTokenService {
 		return stored;
 	}
 
-	public void revoke(String token) {
-		if (token != null && !token.isBlank()) {
-			refreshTokenRepository.deleteByTokenHash(hash(token));
-			refreshTokenRepository.deleteByTokenHash(legacyHash(token));
+	/**
+	 * 재발급으로 새 토큰을 넣은 뒤 부른다. 사용한 토큰이 그사이 지워졌으면(로그아웃·탈퇴·재사용 감지) 그 계열을 다시 지우고 401이다.
+	 * 로그아웃이 재발급과 겹쳐 새 토큰을 넣기 전에 계열을 지웠더라도 새 토큰이 남지 않는다.
+	 */
+	public void confirmNotRevoked(RefreshToken consumed) {
+		if (!refreshTokenRepository.existsById(consumed.getId())) {
+			refreshTokenRepository.deleteByFamilyId(consumed.getFamilyId());
+			throw new BusinessException(ErrorCode.UNAUTHORIZED);
 		}
+	}
+
+	/**
+	 * 로그아웃: 이 토큰이 속한 로그인 세션의 토큰을 모두 지운다. 이미 사용한 토큰이어도 된다(재발급 응답을 못 받은 경우).
+	 * 모르는 토큰이면 아무것도 하지 않는다.
+	 *
+	 * @return 지운 계열 ID. 모르는 토큰이면 비어 있다.
+	 */
+	public Optional<String> revoke(String token) {
+		if (token == null || token.isBlank()) {
+			return Optional.empty();
+		}
+		Optional<String> familyId = refreshTokenRepository.findByTokenHash(hash(token))
+				.or(() -> refreshTokenRepository.findByTokenHash(legacyHash(token)))
+				.map(RefreshToken::getFamilyId);
+		familyId.ifPresent(refreshTokenRepository::deleteByFamilyId);
+		return familyId;
+	}
+
+	/** 로그인 세션 하나의 토큰을 모두 지운다(Access 토큰만 보내 로그아웃한 경우). */
+	public void revokeFamily(String familyId) {
+		refreshTokenRepository.deleteByFamilyId(familyId);
 	}
 
 	/** 비밀번호 변경 등으로 모든 기기를 로그아웃시킬 때 */
@@ -134,8 +172,9 @@ public class RefreshTokenService {
 		List<Long> expiredIds = refreshTokenRepository.findExpiredIds(now, PageRequest.of(0, PURGE_BATCH_SIZE));
 		int deleted = deleteBatch(expiredIds);
 
-		List<Long> usedIds = refreshTokenRepository.findUsedIdsBefore(now.minus(USED_TOKEN_REPLAY_RETENTION),
-				PageRequest.of(0, PURGE_BATCH_SIZE));
+		// 사용한 토큰은 Refresh 수명만큼 남긴다. 그 사용으로 발급된 토큰이 살아 있는 동안 이전 토큰으로 로그아웃해도 계열을 찾는다.
+		List<Long> usedIds = refreshTokenRepository.findUsedIdsBefore(
+				now.minusSeconds(jwtProperties.refreshTokenExpiry()), PageRequest.of(0, PURGE_BATCH_SIZE));
 		return deleted + deleteBatch(usedIds);
 	}
 

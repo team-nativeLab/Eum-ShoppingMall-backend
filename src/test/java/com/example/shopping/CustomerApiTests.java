@@ -109,7 +109,7 @@ class CustomerApiTests {
 	@Test
 	void 회원은_비밀번호를_확인해_탈퇴하고_진행중_주문이_있으면_탈퇴할_수_없다() throws Exception {
 		long memberId = insertMember("withdraw@example.com", "ACTIVE");
-		refreshTokenService.issue(memberId, 0);
+		refreshTokenService.issue(memberId, 0, RefreshTokenService.newFamilyId());
 		mockMvc.perform(delete("/api/v1/me").with(member(memberId)).contentType(MediaType.APPLICATION_JSON)
 				.content("{\"password\":\"wrong-password\"}"))
 			.andExpect(status().isBadRequest());

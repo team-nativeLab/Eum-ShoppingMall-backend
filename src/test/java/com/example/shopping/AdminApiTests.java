@@ -174,7 +174,7 @@ class AdminApiTests {
 	void 설정된_초기_관리자_계정은_없을_때만_만들고_기존_계정은_건드리지_않는다() throws Exception {
 		insertMember("existing@example.com", "기존회원", "USER");
 		long existingAdminId = insertMember("existing-admin@example.com", "기존 관리자", "ADMIN");
-		refreshTokenService.issue(existingAdminId, 0);
+		refreshTokenService.issue(existingAdminId, 0, RefreshTokenService.newFamilyId());
 
 		AdminAccountInitializer initializer = new AdminAccountInitializer(
 				new AdminBootstrapProperties("Boot@Example.com", PASSWORD), memberRepository, passwordEncoder,
@@ -218,7 +218,7 @@ class AdminApiTests {
 		long memberId = insertMember("role-target@example.com", "대상 회원", "ADMIN");
 		String accessToken = JsonPath.read(adminLogin("role-target@example.com", PASSWORD)
 				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.data.accessToken");
-		refreshTokenService.issue(memberId, 0);
+		refreshTokenService.issue(memberId, 0, RefreshTokenService.newFamilyId());
 		mockMvc.perform(patch("/api/v1/admin/users/{userId}/role", memberId).with(anonymous())
 				.contentType(MediaType.APPLICATION_JSON).content("""
 						{"role":"USER"}
@@ -467,7 +467,7 @@ class AdminApiTests {
 	void 관리자가_회원_계정을_정지하고_해제한다() throws Exception {
 		long adminId = insertMember("status-admin@example.com", "운영자", "ADMIN");
 		long memberId = insertMember("status-target@example.com", "대상", "USER");
-		refreshTokenService.issue(memberId, 0);
+		refreshTokenService.issue(memberId, 0, RefreshTokenService.newFamilyId());
 
 		mockMvc.perform(patch("/api/v1/admin/users/{userId}/status", memberId).with(admin(adminId))
 				.contentType(MediaType.APPLICATION_JSON).content("""
