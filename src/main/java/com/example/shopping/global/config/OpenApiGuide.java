@@ -41,7 +41,8 @@ final class OpenApiGuide {
 			삭제(답변 전 내 문의만) `DELETE /api/v1/products/{productId}/questions/{questionId}`, \
 			장바구니 담기 `POST /api/v1/cart/items`. 금액 미표시 상품(`priceVisible` false)은 견적 문의 `POST /api/v1/quotes`로 보냅니다.
 			- **장바구니:** 조회 `GET /api/v1/cart`, 담기 `POST /api/v1/cart/items`, 수량·선택 `PATCH /api/v1/cart/items/{skuId}`, \
-			빼기 `DELETE /api/v1/cart/items/{skuId}`
+			빼기 `DELETE /api/v1/cart/items/{skuId}`, \
+			비회원 장바구니(브라우저 저장) 복원 때 상품 여러 개 상세 `GET /api/v1/products/details`(`ids=1,2,3`, 최대 50개)
 			- **주문서·결제:** 배송비·배송 요청 문구·결제 수단 `GET /api/v1/checkout/options`, 저장한 배송지 `GET /api/v1/me/addresses`, \
 			배송지의 제주·도서산간 추가 배송비 `GET /api/v1/shipping-policy/remote-area`, \
 			쓸 수 있는 쿠폰 `GET /api/v1/me/coupons?status=AVAILABLE`, 보유 적립금 `GET /api/v1/me`(`pointBalance`), \
