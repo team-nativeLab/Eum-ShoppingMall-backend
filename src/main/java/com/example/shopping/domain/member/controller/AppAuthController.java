@@ -44,6 +44,9 @@ public class AppAuthController {
 	/**
 	 * 앱 토큰 재발급. 본문의 Refresh 토큰으로 Access 토큰을 다시 발급하고 Refresh 토큰도 새것으로 바꾼다.
 	 * 응답의 Refresh 토큰으로 바꿔 저장해야 하며, 한 번 쓴 토큰을 다시 보내면 401이다.
+	 * 재발급은 멱등하지 않다. 응답을 못 받아 같은 Refresh 토큰을 10초 안에 다시 보내면 401이고, 10초가 지나 다시 보내면 탈취로 보고
+	 * 그 계정의 모든 기기의 Refresh 토큰을 폐기한다(이미 받은 Access 토큰은 만료까지 남는다). 응답을 못 받았으면 다시 로그인한다
+	 * (docs/auth-session.md).
 	 */
 	@PostMapping("/refresh")
 	public ApiResponse<AppTokenResponse> refresh(@Valid @RequestBody AppRefreshRequest request) {
@@ -52,6 +55,9 @@ public class AppAuthController {
 
 	/**
 	 * 앱 로그아웃. 본문의 Refresh 토큰과 Authorization 헤더의 Access 토큰을 폐기한다. 앱은 저장한 토큰도 지운다.
+	 * 그 로그인 세션(로그인 한 번에서 이어진 Refresh 토큰 전체와 Access 토큰)을 끝낸다. 재발급 응답을 못 받아 예전 토큰만 가지고 있어도
+	 * 그 뒤에 발급된 토큰까지 함께 끊긴다. 다른 기기의 로그인은 그대로다. 토큰이 없거나 이미 끝났어도 성공하므로 여러 번 보내도 된다
+	 * (docs/auth-session.md).
 	 *
 	 * @param authorizationHeader Bearer {Access 토큰}. 보내면 그 Access 토큰도 바로 폐기한다.
 	 */

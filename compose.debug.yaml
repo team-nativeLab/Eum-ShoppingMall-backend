@@ -1,0 +1,62 @@
+# 디버그용 비운영 환경(#301). 이 PC에서만 열리는 별도 서버·DB·Redis로, 운영 DB나 운영 .env를 쓰지 않는다.
+# 실행:   docker compose -f compose.debug.yaml up -d --build
+# 주소:   http://localhost:18080 (Swagger http://localhost:18080/swagger-ui/index.html)
+# 정리:   docker compose -f compose.debug.yaml down -v   (DB까지 지운다)
+# 설정은 local 프로파일(application-local.yaml)을 쓴다. 그 파일의 키·관리자 계정은 저장소에 공개된 개발용 값이다.
+# 실제 개인정보는 넣지 않는다. 테스트 연락처는 example.com 이메일과 010-0000-0000 같은 가짜 번호를 쓴다(docs/inquiry-api.md).
+name: shopping-debug
+
+services:
+  debug-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_DATASOURCE_URL: jdbc:mysql://debug-db:3306/shopping
+      SPRING_DATASOURCE_USERNAME: debug
+      SPRING_DATASOURCE_PASSWORD: debug-only-password
+      REDIS_HOST: debug-redis
+      REDIS_PORT: "6379"
+      # 접속 로그·SQL 로그에 개인정보가 남지 않게 SQL 출력을 끈다.
+      SPRING_JPA_SHOW_SQL: "false"
+    ports:
+      - "127.0.0.1:18080:8080"
+    depends_on:
+      debug-db:
+        condition: service_healthy
+      debug-redis:
+        condition: service_healthy
+
+  debug-db:
+    image: mysql:8.4
+    # V25 트리거를 SUPER 권한이 없는 계정으로 만들려면 필요하다.
+    command: ["--log-bin-trust-function-creators=1"]
+    environment:
+      MYSQL_DATABASE: shopping
+      MYSQL_USER: debug
+      MYSQL_PASSWORD: debug-only-password
+      MYSQL_ROOT_PASSWORD: debug-only-root-password
+      TZ: Asia/Seoul
+    ports:
+      - "127.0.0.1:13306:3306"
+    volumes:
+      - debug-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  debug-redis:
+    image: redis:7
+    ports:
+      - "127.0.0.1:16379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  debug-mysql-data:
