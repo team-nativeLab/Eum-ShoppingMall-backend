@@ -10,11 +10,11 @@ import java.util.regex.Pattern;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import org.springframework.util.StringUtils;
 
 import com.example.shopping.domain.consent.service.ConsentService;
@@ -49,6 +49,7 @@ public class SupportService {
 	private final ConsentService consentService;
 	private final StatusHistoryService statusHistoryService;
 	private final TransactionTemplate transactionTemplate;
+	private final PasswordEncoder passwordEncoder;
 
 	static final Duration IDEMPOTENCY_RETENTION = Duration.ofDays(7);
 	static final Duration DUPLICATE_WINDOW = Duration.ofMinutes(1);
@@ -75,7 +76,6 @@ public class SupportService {
 				.toList();
 	}
 
-	/** @param memberId 로그인한 회원의 ID. 비회원이면 null */
 	/**
 	 * 1:1 문의 접수. 같은 접수를 다시 보내면 새로 만들지 않고 처음 접수 건을 돌려준다(#299).
 	 * <ul>
@@ -83,8 +83,11 @@ public class SupportService {
 	 * 동시에 들어와도 unique 키가 한 건만 남긴다.</li>
 	 * <li>키가 없으면 같은 사람(회원은 회원 ID, 비회원은 같은 전화번호나 이메일)이 같은 유형·제목·내용·연락처를 1분 안에 다시 보낼 때
 	 * 처음 건을 돌려준다(동시 요청까지 막지는 않는다).</li>
+	 * <li>비회원이 정한 비밀번호가 다르면 다른 내용으로 본다. 새로 정한 비밀번호로 조회할 수 있어야 하기 때문이다(#303).</li>
 	 * </ul>
 	 * 저장 트랜잭션이 unique 키 경합으로 롤백된 뒤 이긴 쪽을 읽으려고 이 메서드는 트랜잭션을 열지 않는다(테스트처럼 이미 있으면 따른다).
+	 *
+	 * @param memberId 로그인한 회원의 ID. 비회원이면 null
 	 */
 	@Transactional(propagation = Propagation.SUPPORTS)
 	public InquiryCreation createInquiry(Long memberId, InquiryCreateRequest request, String idempotencyKey) {
@@ -100,11 +103,16 @@ public class SupportService {
 		PrivacyConsent consent = consentService.privacyConsentForSubmission(memberId, request.privacyAgreed());
 		Inquiry submission = Inquiry.create(memberId, request.inquiryType().trim(), request.title().trim(),
 				request.content(), phone, email);
+		// 회원은 로그인해서 조회·취소하므로 비밀번호를 두지 않는다.
+		String guestPassword = memberId == null ? request.guestPassword() : null;
 
-		Optional<Inquiry> earlier = idempotencyKey != null ? sameKey(idempotencyKey, submission)
-				: recentDuplicate(submission);
+		Optional<Inquiry> earlier = idempotencyKey != null ? sameKey(idempotencyKey, submission, guestPassword)
+				: recentDuplicate(submission, guestPassword);
 		if (earlier.isPresent()) {
 			return new InquiryCreation(InquiryResponse.from(earlier.get()), true);
+		}
+		if (guestPassword != null) {
+			submission.protectWithGuestPassword(passwordEncoder.encode(guestPassword));
 		}
 		if (consent != null) {
 			submission.recordPrivacyConsent(consent.agreedAt(), consent.policyVersion());
@@ -118,34 +126,41 @@ public class SupportService {
 			});
 		} catch (DataIntegrityViolationException e) {
 			// 같은 키로 동시에 들어온 요청에 졌다. 이긴 쪽의 접수 건을 돌려준다.
-			Optional<Inquiry> winner = idempotencyKey == null ? Optional.empty() : sameKey(idempotencyKey, submission);
+			Optional<Inquiry> winner = idempotencyKey == null ? Optional.empty()
+					: sameKey(idempotencyKey, submission, guestPassword);
 			return winner.map(found -> new InquiryCreation(InquiryResponse.from(found), true)).orElseThrow(() -> e);
 		}
 	}
 
 	/** 같은 키로 접수한 건. 보존 기간이 지난 키는 비우고, 내용이 다르면 409(IDEMPOTENCY_KEY_CONFLICT) */
-	private Optional<Inquiry> sameKey(String idempotencyKey, Inquiry submission) {
+	private Optional<Inquiry> sameKey(String idempotencyKey, Inquiry submission, String guestPassword) {
 		inquiryRepository.releaseIdempotencyKey(idempotencyKey, LocalDateTime.now().minus(IDEMPOTENCY_RETENTION));
 		Optional<Inquiry> found = inquiryRepository.findByIdempotencyKey(idempotencyKey);
-		if (found.isPresent() && !sameSubmission(found.get(), submission)) {
+		if (found.isPresent() && !sameSubmission(found.get(), submission, guestPassword)) {
 			throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_CONFLICT);
 		}
 		return found;
 	}
 
-	private Optional<Inquiry> recentDuplicate(Inquiry submission) {
+	private Optional<Inquiry> recentDuplicate(Inquiry submission, String guestPassword) {
 		LocalDateTime since = LocalDateTime.now().minus(DUPLICATE_WINDOW);
 		PageRequest recent = PageRequest.of(0, DUPLICATE_CANDIDATES);
 		List<Inquiry> candidates = submission.getMemberId() != null
 				? inquiryRepository.findRecentByMember(submission.getMemberId(), since, recent)
 				: inquiryRepository.findRecentGuest(since, submission.getContactPhone(), submission.getContactEmail(),
 						recent);
-		return candidates.stream().filter(candidate -> sameSubmission(candidate, submission)).findFirst();
+		return candidates.stream().filter(candidate -> sameSubmission(candidate, submission, guestPassword)).findFirst();
 	}
 
-	private static boolean sameSubmission(Inquiry stored, Inquiry submission) {
+	private boolean sameSubmission(Inquiry stored, Inquiry submission, String guestPassword) {
 		return stored.sameSubmission(submission.getMemberId(), submission.getInquiryType(), submission.getTitle(),
-				submission.getContent(), submission.getContactPhone(), submission.getContactEmail());
+				submission.getContent(), submission.getContactPhone(), submission.getContactEmail())
+				&& sameGuestPassword(stored.getGuestPasswordHash(), guestPassword);
+	}
+
+	private boolean sameGuestPassword(String storedHash, String guestPassword) {
+		return storedHash == null || guestPassword == null ? storedHash == null && guestPassword == null
+				: passwordEncoder.matches(guestPassword, storedHash);
 	}
 
 	/**
@@ -170,7 +185,6 @@ public class SupportService {
 	public record InquiryCreation(InquiryResponse response, boolean replayed) {
 	}
 
-	/** 본인이 로그인 상태로 접수한 문의만 조회된다. */
 	/** 내 1:1 문의 하나(#234). 남의 문의나 비회원으로 접수한 문의는 404 */
 	public InquiryResponse getMyInquiry(Long memberId, Long inquiryId) {
 		return inquiryRepository.findById(inquiryId)
@@ -179,6 +193,7 @@ public class SupportService {
 				.orElseThrow(() -> new BusinessException(ErrorCode.INQUIRY_NOT_FOUND));
 	}
 
+	/** 본인이 로그인 상태로 접수한 문의만 조회된다. */
 	public PageResponse<InquiryResponse> getMyInquiries(Long memberId, Pageable pageable) {
 		SortValidator.requireAllowed(pageable, Set.of("id", "createdAt"));
 		return PageResponse.from(inquiryRepository.findByMemberId(memberId, pageable).map(InquiryResponse::from));

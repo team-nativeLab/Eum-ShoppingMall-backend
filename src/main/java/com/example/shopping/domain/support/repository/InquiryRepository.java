@@ -52,4 +52,10 @@ public interface InquiryRepository extends JpaRepository<Inquiry, Long> {
 	@Query("delete from Inquiry i where i.id = :id and i.memberId = :memberId and i.status = :status")
 	int deleteByIdAndMemberIdAndStatus(@Param("id") Long id, @Param("memberId") Long memberId,
 			@Param("status") InquiryStatus status);
+
+	/** 답변 전 비회원 문의만 지운다(#303). 비밀번호를 확인한 뒤 부른다. 조건이 맞지 않으면 0이다. */
+	@Transactional
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("delete from Inquiry i where i.id = :id and i.memberId is null and i.status = :status")
+	int deleteGuestByIdAndStatus(@Param("id") Long id, @Param("status") InquiryStatus status);
 }

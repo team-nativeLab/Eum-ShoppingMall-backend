@@ -103,11 +103,14 @@ public final class ApiPolicy {
 
 	/**
 	 * 로그인 없이 보내는 요청(POST). 견적 문의·1:1 문의는 비회원도 접수하고, 같은 경로의 GET(내 내역)은 로그인이 필요하다.
+	 * 비회원 문의 조회·취소(#303)는 문의번호와 비밀번호로 확인한다.
 	 * PG 웹훅은 저장한 비밀값과 PG 재조회로 확인한다.
 	 */
 	public static final List<String> PUBLIC_POST = List.of(
 			"/api/v1/quotes",
 			"/api/v1/support/inquiries",
+			"/api/v1/support/guest-inquiries/lookup",
+			"/api/v1/support/guest-inquiries/cancel",
 			"/api/v1/payments/webhook");
 
 	/** 관리자 API. 이미지 업로드는 /admin 밖에 있지만 관리자만 쓴다. */
@@ -209,6 +212,9 @@ public final class ApiPolicy {
 			new RateLimit(HttpMethod.DELETE, "/api/v1/me", "PASSWORD /api/v1/me", Limit.DEFAULT),
 			post("/api/v1/quotes"),
 			post("/api/v1/support/inquiries"),
+			// 비회원 문의 조회·취소(#303)는 비밀번호를 확인하므로 한 묶음으로 센다.
+			new RateLimit(HttpMethod.POST, "/api/v1/support/guest-inquiries/*", "POST /api/v1/support/guest-inquiries",
+					Limit.DEFAULT),
 			// 회원만 쓰지만 공개 게시판이라 도배를 막는다.
 			post("/api/v1/products/*/questions"),
 			// 리뷰 신고(1-2)도 신고 도배를 막는다.
