@@ -212,6 +212,8 @@ public enum ErrorCode {
 	FAQ_NOT_FOUND(HttpStatus.NOT_FOUND, "FAQ를 찾을 수 없습니다."),
 	INQUIRY_NOT_FOUND(HttpStatus.NOT_FOUND, "문의를 찾을 수 없습니다."),
 	INQUIRY_ANSWERED(HttpStatus.CONFLICT, "답변이 달린 문의는 취소할 수 없습니다."),
+	INQUIRY_DAILY_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS, "같은 연락처로 하루에 접수할 수 있는 문의 수를 넘었습니다. 24시간 뒤에 다시 시도해 주세요."),
+	INQUIRY_PASSWORD_LOCKED(HttpStatus.TOO_MANY_REQUESTS, "비밀번호를 여러 번 틀려 잠시 제한되었습니다. 1시간 뒤에 다시 시도해 주세요."),
 	NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "알림을 찾을 수 없습니다."),
 
 	// 견적

@@ -50,6 +50,8 @@ docker compose -f compose.debug.yaml down -v
 3. `privacyAgreed` 없이 비회원 접수 → 400 `PRIVACY_CONSENT_REQUIRED`.
 4. 회원으로 접수 → 목록·상세 → 취소 200 → 상세 404. 다른 회원의 취소는 404, 답변된 문의 취소는 409 `INQUIRY_ANSWERED`.
 5. 1분 안에 같은 IP에서 11번 접수 → 429와 `Retry-After`.
+6. 비회원으로 `guestPassword`를 넣어 접수 → 응답의 `id`와 비밀번호로 `POST /api/v1/support/guest-inquiries/lookup` 200, 틀린 비밀번호는 404 → `cancel` 200 → 다시 조회 404.
+7. 같은 이메일로 내용을 바꿔 6번 접수 → 6번째는 429 `INQUIRY_DAILY_LIMIT_EXCEEDED`.
 
 ### 상품 여러 개 상세
 

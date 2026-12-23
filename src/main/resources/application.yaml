@@ -137,6 +137,11 @@ security:
     # 공개 상품 조회의 IP별 분당 한도. 목록·필터 개수(브랜드 포함)·상세를 각각 따로 세고, 자동 완성은 이 값의 두 배다.
     # 한 사무실 직원들이 같은 공인 IP로 접속하므로 넉넉하게 둔다. 크롤링 같은 대량 요청은 프록시·WAF에서 막는다.
     public-product-requests-per-minute: ${PUBLIC_PRODUCT_RATE_LIMIT_PER_MINUTE:300}
+  guest-inquiry:
+    # 비회원이 같은 전화번호나 이메일로 24시간 동안 접수할 수 있는 1:1 문의 수(#303)
+    daily-limit: ${GUEST_INQUIRY_DAILY_LIMIT:5}
+    # 비회원 문의 조회·취소에서 한 문의번호에 1시간 동안 이만큼 틀리면 그 시간이 끝날 때까지 막는다.
+    max-password-failures: ${GUEST_INQUIRY_MAX_PASSWORD_FAILURES:10}
   login-lock:
     # 한 이메일이 첫 실패부터 10분 안에 이만큼 틀리면 다음 로그인부터 로봇 확인을 요구한다(app.captcha를 켰을 때). IP를 바꿔 가며 비밀번호를 넣어 보는 공격 대비.
     # 막지 않으므로 남이 일부러 틀려도 주인은 로그인할 수 있다(#141).
@@ -212,6 +217,8 @@ app:
     order-days: ${ORDER_PERSONAL_DATA_RETENTION_DAYS:1825}
     # 답변한 1:1 문의의 연락처·내용. 소비자 불만·분쟁 처리 기록(3년)보다 짧게는 받지 않는다.
     inquiry-days: ${INQUIRY_PERSONAL_DATA_RETENTION_DAYS:1095}
+    # 답변하지 않은 비회원 1:1 문의(개월, #303). 지나면 행을 지운다. 답변 전 회원 문의는 지우지 않는다.
+    unanswered-guest-inquiry-months: ${UNANSWERED_GUEST_INQUIRY_RETENTION_MONTHS:3}
     # 완료한 견적 문의의 회사·담당자·연락처·내용
     quote-days: ${QUOTE_PERSONAL_DATA_RETENTION_DAYS:1095}
     # 보냈거나 최종 실패한 알림 발송 기록(수신 번호·답변 내용)

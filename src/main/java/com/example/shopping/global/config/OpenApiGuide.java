@@ -88,7 +88,9 @@ final class OpenApiGuide {
 			수정 `PATCH /api/v1/products/{productId}/reviews/{reviewId}`, 삭제 `DELETE /api/v1/products/{productId}/reviews/{reviewId}`
 			- **고객센터:** 공지 `GET /api/v1/notices`, `GET /api/v1/notices/{noticeId}`, FAQ `GET /api/v1/faqs`, \
 			1:1 문의 접수 `POST /api/v1/support/inquiries`(재전송은 `Idempotency-Key`), 내 문의 목록 `GET /api/v1/support/inquiries`, \
-			내 문의 하나 `GET /api/v1/support/inquiries/{inquiryId}`, 답변 전 문의 취소 `DELETE /api/v1/support/inquiries/{inquiryId}`
+			내 문의 하나 `GET /api/v1/support/inquiries/{inquiryId}`, 답변 전 문의 취소 `DELETE /api/v1/support/inquiries/{inquiryId}`, \
+			비회원 문의 조회·취소(문의번호와 접수 때 정한 비밀번호) `POST /api/v1/support/guest-inquiries/lookup`, \
+			`POST /api/v1/support/guest-inquiries/cancel`
 			- **견적 문의:** 접수(로그인 없이도) `POST /api/v1/quotes`, 내 견적 내역 `GET /api/v1/quotes`
 			- **회사소개·약관·정책:** 회사소개 `GET /api/v1/contents/{code}`(`company`, 등록 전에는 200과 빈 `title`·`body`), \
 			약관·정책 문서 `GET /api/v1/legal-documents/{type}`(`terms` 이용약관, `privacy` 개인정보 처리방침, `guide` 이용안내, \

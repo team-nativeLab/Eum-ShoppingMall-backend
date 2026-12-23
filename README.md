@@ -238,7 +238,8 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 ## 1:1 문의
 
 - **회원:** 접수 `POST /api/v1/support/inquiries`, 내 목록 `GET /api/v1/support/inquiries`, 하나 `GET /api/v1/support/inquiries/{inquiryId}`, 답변 전 취소 `DELETE /api/v1/support/inquiries/{inquiryId}`(답변 뒤 409 `INQUIRY_ANSWERED`, 남의 문의는 404, #299).
-- **비회원:** 연락처(전화·이메일 중 하나)와 `privacyAgreed=true`가 있어야 접수됩니다. 접수 응답에 연락처를 돌려주지 않고, 비회원은 접수한 문의를 다시 조회할 수 없습니다.
+- **비회원:** 연락처(전화·이메일 중 하나)와 `privacyAgreed=true`가 있어야 접수됩니다. 응답에 연락처를 돌려주지 않습니다. 접수할 때 `guestPassword`(선택)를 정하면 문의번호와 그 비밀번호로 `POST /api/v1/support/guest-inquiries/lookup`(조회)·`/cancel`(답변 전 취소)을 쓸 수 있습니다. 틀리면 이유를 구분하지 않고 404, 한 문의번호에 1시간 동안 10번(`GUEST_INQUIRY_MAX_PASSWORD_FAILURES`) 틀리면 429 `INQUIRY_PASSWORD_LOCKED`입니다(#303).
+- **비회원 접수 제한:** 같은 전화번호나 이메일로 24시간에 5건(`GUEST_INQUIRY_DAILY_LIMIT`)까지 받고, 넘으면 429 `INQUIRY_DAILY_LIMIT_EXCEEDED`입니다. IP별 분당 제한은 그대로 함께 적용합니다(#303).
 - **중복 접수:** `Idempotency-Key`(선택, 7일)로 같은 요청을 다시 보내면 처음 접수 건을 돌려주고 `Idempotency-Replayed: true`를 붙입니다. 키가 없어도 같은 사람이 같은 내용을 1분 안에 다시 보내면 처음 접수 건을 돌려줍니다.
 - 계약(파라미터·페이지·필드·오류·예시)과 비회원 문의의 검증·요청 제한·동의 기록·보유·파기 정책은 [docs/inquiry-api.md](docs/inquiry-api.md)에 있습니다.
 
@@ -262,11 +263,12 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 |---|---|---|---|
 | 배송·취소·만료가 끝난 주문 | 5년(`ORDER_PERSONAL_DATA_RETENTION_DAYS`, 전자상거래법 거래 기록) | 받는 사람, 연락처, 주소, 배송 요청, 관리자 내부 메모 | 금액, 품목, 상태(매출 통계), 상태 변경 이력 |
 | 완료·거절·철회한 취소·반품·교환 신청 | 주문과 같음(청약철회 기록) | 회수지(받는 사람, 연락처, 주소), 상세 설명, 관리자 내부 메모 | 유형, 사유, 품목, 환불 금액, 상태 변경 이력 |
-| 답변한 1:1 문의 | 3년(`INQUIRY_PERSONAL_DATA_RETENTION_DAYS`, 소비자 분쟁 처리 기록) | 연락처, 이메일, 제목, 내용, 답변, 관리자 내부 메모 | 유형, 상태, 동의 시각, 상태 변경 이력 |
+| 답변한 1:1 문의 | 3년(`INQUIRY_PERSONAL_DATA_RETENTION_DAYS`, 소비자 분쟁 처리 기록) | 연락처, 이메일, 제목, 내용, 답변, 관리자 내부 메모, 조회 비밀번호 | 유형, 상태, 동의 시각, 상태 변경 이력 |
+| 답변하지 않은 비회원 1:1 문의(#303) | 3개월(`UNANSWERED_GUEST_INQUIRY_RETENTION_MONTHS`) | 행 전체 | 상태 변경 이력 |
 | 완료한 견적 문의 | 3년(`QUOTE_PERSONAL_DATA_RETENTION_DAYS`) | 회사명, 담당자, 연락처, 이메일, 내용 | 상태, 동의 시각 |
 | 보냈거나 최종 실패한 알림 | 90일(`NOTIFICATION_RETENTION_DAYS`) | 행 전체 | - |
 
-- 기간은 마지막으로 바뀐 시각(`updated_at`)부터 셉니다. 진행 중인 주문, 답변 전 문의, 끝나지 않은 견적은 기간이 지나도 두고, 동의 기록은 분쟁 근거이므로 지우지 않습니다(#21). 주문·문의 기간은 법정 기간보다 짧게 설정할 수 없습니다.
+- 기간은 마지막으로 바뀐 시각(`updated_at`)부터 셉니다. 진행 중인 주문, 답변 전 회원 문의, 끝나지 않은 견적은 기간이 지나도 두고, 남는 행의 동의 기록은 분쟁 근거이므로 지우지 않습니다(#21). 주문·문의 기간은 법정 기간보다 짧게 설정할 수 없습니다.
 - 지운 행에는 `personal_data_purged_at`이 남고, 종류별 처리 건수는 `personal.data.purged{type}` 지표로 남습니다(파기 기록). 실패하면 정기 작업 실패 알림이 갑니다(#32).
 - **백업:** 지운 개인정보도 RDS 자동 백업(7일)과 Redis 스냅샷(1일)에는 그동안 남습니다. RDS를 지울 때 남기는 최종 스냅샷(`<name>-mysql-final`)은 기한 없이 남으므로, 개인정보 처리방침에 백업 보관 기간을 적고 최종 스냅샷은 필요가 없어지면 직접 지웁니다.
 

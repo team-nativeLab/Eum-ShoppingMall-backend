@@ -26,10 +26,11 @@ import lombok.extern.slf4j.Slf4j;
  * <li>취소·반품·교환 신청(완료·거절·철회한 것, #258): 회수지(받는 사람·연락처·주소)·상세 설명·메모를 지운다. 유형·사유·품목·금액은 남긴다.
  * 주문과 같은 기간(청약철회 기록 5년).</li>
  * <li>1:1 문의(답변한 것): 연락처·이메일·제목·내용·답변을 지운다. 기본 3년(소비자 불만·분쟁 처리 기록).</li>
+ * <li>답변하지 않은 비회원 1:1 문의(#303): 행을 지운다. 기본 3개월.</li>
  * <li>견적 문의(완료한 것): 회사명·담당자·연락처·이메일·내용을 지운다. 기본 3년.</li>
  * <li>알림 발송 기록(보냈거나 최종 실패한 것): 행을 지운다. 기본 90일.</li>
  * </ul>
- * 진행 중인 주문, 답변 전 문의, 끝나지 않은 견적은 기간이 지나도 두고, 동의 시각(privacy_agreed_at)은 분쟁 근거이므로 남긴다(#21).
+ * 진행 중인 주문, 답변 전 회원 문의, 끝나지 않은 견적은 기간이 지나도 두고, 동의 시각(privacy_agreed_at)은 분쟁 근거이므로 남긴다(#21).
  * 지운 행은 personal_data_purged_at을 채워 다시 읽지 않는다. DB를 오래 잠그지 않도록 500건씩 나눠 처리하고 한 번에 5분까지만 돈다.
  * 종류별 처리 건수를 personal.data.purged{type} 지표로 남긴다(파기 기록). 실패하면 정기 작업 실패 알림이 간다(#32).
  */
@@ -53,6 +54,7 @@ public class PersonalDataRetentionCleaner {
 	private final MeterRegistry meterRegistry;
 	private final int orderDays;
 	private final int inquiryDays;
+	private final int unansweredGuestInquiryMonths;
 	private final int quoteDays;
 	private final int notificationDays;
 
@@ -60,12 +62,16 @@ public class PersonalDataRetentionCleaner {
 			ScheduledJobRunner jobRunner, MeterRegistry meterRegistry,
 			@Value("${app.retention.order-days:1825}") int orderDays,
 			@Value("${app.retention.inquiry-days:1095}") int inquiryDays,
+			@Value("${app.retention.unanswered-guest-inquiry-months:3}") int unansweredGuestInquiryMonths,
 			@Value("${app.retention.quote-days:1095}") int quoteDays,
 			@Value("${app.retention.notification-days:90}") int notificationDays) {
 		Assert.isTrue(orderDays >= MIN_ORDER_DAYS,
 				"ORDER_PERSONAL_DATA_RETENTION_DAYS는 " + MIN_ORDER_DAYS + " 이상이어야 합니다. (전자상거래법 거래 기록 5년)");
 		Assert.isTrue(inquiryDays >= MIN_INQUIRY_DAYS,
 				"INQUIRY_PERSONAL_DATA_RETENTION_DAYS는 " + MIN_INQUIRY_DAYS + " 이상이어야 합니다. (소비자 분쟁 처리 기록 3년)");
+		// 0이면 접수하자마자 지우게 되므로 막는다.
+		Assert.isTrue(unansweredGuestInquiryMonths > 0,
+				"UNANSWERED_GUEST_INQUIRY_RETENTION_MONTHS는 1 이상이어야 합니다.");
 		Assert.isTrue(quoteDays > 0 && notificationDays > 0, "보유 기간은 1일 이상이어야 합니다.");
 		this.jdbcTemplate = jdbcTemplate;
 		this.namedJdbcTemplate = namedJdbcTemplate;
@@ -73,6 +79,7 @@ public class PersonalDataRetentionCleaner {
 		this.meterRegistry = meterRegistry;
 		this.orderDays = orderDays;
 		this.inquiryDays = inquiryDays;
+		this.unansweredGuestInquiryMonths = unansweredGuestInquiryMonths;
 		this.quoteDays = quoteDays;
 		this.notificationDays = notificationDays;
 	}
@@ -112,8 +119,16 @@ public class PersonalDataRetentionCleaner {
 				""", now.minusDays(inquiryDays), """
 				update inquiry
 				set contact_phone = null, contact_email = null, title = :purged, content = :purged, answer = null,
-				    admin_memo = '', personal_data_purged_at = :now
+				    admin_memo = '', guest_password_hash = null, personal_data_purged_at = :now
 				where id in (:ids) and personal_data_purged_at is null
+				""", now);
+		// 고른 뒤 관리자가 답변했으면 답변한 문의의 보유 기간을 따르도록 지울 때 상태를 다시 확인한다.
+		purgeBatches(stats, "inquiry_unanswered_guest", """
+				select id from inquiry
+				where personal_data_purged_at is null and status = 'RECEIVED' and member_id is null and updated_at < ?
+				order by id limit ?
+				""", now.minusMonths(unansweredGuestInquiryMonths), """
+				delete from inquiry where id in (:ids) and status = 'RECEIVED' and member_id is null
 				""", now);
 		purgeBatches(stats, "quote_inquiry", """
 				select id from quote_inquiry

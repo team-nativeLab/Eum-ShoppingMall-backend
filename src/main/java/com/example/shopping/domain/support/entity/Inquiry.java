@@ -71,6 +71,10 @@ public class Inquiry extends BaseTimeEntity {
 	@Column(length = 128, unique = true)
 	private String idempotencyKey;
 
+	// 비회원이 조회·취소할 때 쓰는 비밀번호의 BCrypt 해시(#303). 회원 문의와 비밀번호 없이 접수한 문의는 null이다.
+	@Column(length = 100)
+	private String guestPasswordHash;
+
 	// 보유 기간이 지나 연락처·내용을 지운 시각(#134). PersonalDataRetentionCleaner만 채운다. 동의 기록은 남긴다.
 	private LocalDateTime personalDataPurgedAt;
 
@@ -89,6 +93,10 @@ public class Inquiry extends BaseTimeEntity {
 
 	public void useIdempotencyKey(String idempotencyKey) {
 		this.idempotencyKey = idempotencyKey;
+	}
+
+	public void protectWithGuestPassword(String guestPasswordHash) {
+		this.guestPasswordHash = guestPasswordHash;
 	}
 
 	/** 같은 사람이 같은 유형·제목·내용·연락처로 보낸 접수인지(#299). 재전송인지 가릴 때 쓴다. */

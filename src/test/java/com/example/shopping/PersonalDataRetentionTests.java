@@ -122,6 +122,9 @@ class PersonalDataRetentionTests {
 		LocalDateTime fourYearsAgo = LocalDateTime.now().minusYears(4);
 		long oldAnswered = insertInquiry("ANSWERED", fourYearsAgo);
 		long oldReceived = insertInquiry("RECEIVED", fourYearsAgo);
+		// 답변 전 회원 문의는 기간이 지나도 둔다. 답변 전 비회원 문의는 아래 테스트에서 따로 확인한다(#303).
+		jdbcTemplate.update("update inquiry set member_id = 1 where id = ?", oldReceived);
+		jdbcTemplate.update("update inquiry set guest_password_hash = 'hash' where id = ?", oldAnswered);
 		long recentAnswered = insertInquiry("ANSWERED", LocalDateTime.now().minusYears(2));
 		long oldCompleted = insertQuote("COMPLETED", fourYearsAgo);
 		long oldInProgress = insertQuote("IN_PROGRESS", fourYearsAgo);
@@ -132,6 +135,7 @@ class PersonalDataRetentionTests {
 		assertThat(inquiry.get("CONTACT_PHONE")).isNull();
 		assertThat(inquiry.get("CONTACT_EMAIL")).isNull();
 		assertThat(inquiry.get("ANSWER")).isNull();
+		assertThat(inquiry.get("GUEST_PASSWORD_HASH")).isNull();
 		assertThat(inquiry.get("TITLE")).isEqualTo(PURGED);
 		assertThat(inquiry.get("CONTENT")).isEqualTo(PURGED);
 		assertThat(inquiry.get("PRIVACY_AGREED_AT")).isNotNull();
@@ -180,13 +184,33 @@ class PersonalDataRetentionTests {
 	}
 
 	@Test
+	void 답변하지_않은_비회원_문의는_3개월이_지나면_행을_지운다() {
+		LocalDateTime now = LocalDateTime.now();
+		long expired = insertInquiry("RECEIVED", now.minusMonths(3).minusDays(1));
+		long recent = insertInquiry("RECEIVED", now.minusMonths(3).plusDays(1));
+		long answered = insertInquiry("ANSWERED", now.minusMonths(4));
+		long member = insertInquiry("RECEIVED", now.minusMonths(4));
+		jdbcTemplate.update("update inquiry set member_id = 1 where id = ?", member);
+		double before = purgedCount("inquiry_unanswered_guest");
+
+		cleaner.purgeExpiredPersonalData();
+
+		assertThat(jdbcTemplate.queryForList("select id from inquiry where id in (?, ?, ?, ?)", Long.class, expired,
+				recent, answered, member)).containsExactlyInAnyOrder(recent, answered, member);
+		assertThat(contactEmailOf(answered)).isEqualTo("guest@example.com");
+		assertThat(purgedCount("inquiry_unanswered_guest") - before).isEqualTo(1);
+	}
+
+	@Test
 	void 법정_보관_기간보다_짧은_보유_기간은_받지_않는다() {
 		assertThatThrownBy(() -> new PersonalDataRetentionCleaner(jdbcTemplate, namedJdbcTemplate, jobRunner,
-				meterRegistry, 365, 1095, 1095, 90)).isInstanceOf(IllegalArgumentException.class)
+				meterRegistry, 365, 1095, 3, 1095, 90)).isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("ORDER_PERSONAL_DATA_RETENTION_DAYS");
 		assertThatThrownBy(() -> new PersonalDataRetentionCleaner(jdbcTemplate, namedJdbcTemplate, jobRunner,
-				meterRegistry, 1825, 30, 1095, 90)).isInstanceOf(IllegalArgumentException.class)
+				meterRegistry, 1825, 30, 3, 1095, 90)).isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("INQUIRY_PERSONAL_DATA_RETENTION_DAYS");
+		assertThatThrownBy(() -> new PersonalDataRetentionCleaner(jdbcTemplate, namedJdbcTemplate, jobRunner,
+				meterRegistry, 1825, 1095, 0, 1095, 90)).isInstanceOf(IllegalArgumentException.class);
 	}
 
 	private long insertMember() {
