@@ -41,6 +41,7 @@ security:
     max-failures: 100000
   guest-inquiry:
     # 센 횟수는 테스트 사이에도 서버 메모리에 남으므로 사실상 끈다. 제한 동작은 GuestInquiryLimitTests에서 따로 검증한다.
+    daily-limit: 100000
     max-password-failures: 100000
   admin:
     # 관리자 로그인 테스트가 많아 OTP는 끈다. OTP 흐름은 AdminMfaTests에서 켜고 검증한다.

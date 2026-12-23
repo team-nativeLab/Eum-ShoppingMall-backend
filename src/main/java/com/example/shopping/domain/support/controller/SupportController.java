@@ -78,10 +78,11 @@ public class SupportController {
 	 * 키가 없어도 같은 사람이 같은 유형·제목·내용·연락처를 1분 안에 다시 보내면 처음 접수 건을 돌려준다.
 	 * 비회원이 guestPassword를 함께 보내면 응답의 id(문의번호)와 그 비밀번호로 나중에 조회·취소할 수 있다(#303).
 	 * IP별 요청 제한을 받는다(기본 1분 10번, RATE_LIMIT_PER_MINUTE. 넘으면 429 TOO_MANY_REQUESTS와 Retry-After).
+	 * 비회원은 같은 전화번호나 이메일로 24시간에 5건까지 접수한다(넘으면 429 INQUIRY_DAILY_LIMIT_EXCEEDED). 다시 보낸 접수는 세지 않는다.
 	 */
 	@PostMapping("/support/inquiries")
 	@ApiErrorCodes({ ErrorCode.PRIVACY_CONSENT_REQUIRED, ErrorCode.IDEMPOTENCY_KEY_INVALID,
-			ErrorCode.IDEMPOTENCY_KEY_CONFLICT })
+			ErrorCode.IDEMPOTENCY_KEY_CONFLICT, ErrorCode.INQUIRY_DAILY_LIMIT_EXCEEDED })
 	@io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201",
 			description = "접수했거나, 같은 접수를 다시 보내 처음 접수 건을 돌려줬다.",
 			headers = @io.swagger.v3.oas.annotations.headers.Header(name = "Idempotency-Replayed",

@@ -50,6 +50,7 @@ public class SupportService {
 	private final StatusHistoryService statusHistoryService;
 	private final TransactionTemplate transactionTemplate;
 	private final PasswordEncoder passwordEncoder;
+	private final GuestInquiryGuard guestInquiryGuard;
 
 	static final Duration IDEMPOTENCY_RETENTION = Duration.ofDays(7);
 	static final Duration DUPLICATE_WINDOW = Duration.ofMinutes(1);
@@ -85,6 +86,7 @@ public class SupportService {
 	 * 처음 건을 돌려준다(동시 요청까지 막지는 않는다).</li>
 	 * <li>비회원이 정한 비밀번호가 다르면 다른 내용으로 본다. 새로 정한 비밀번호로 조회할 수 있어야 하기 때문이다(#303).</li>
 	 * </ul>
+	 * 비회원은 같은 연락처로 하루에 접수할 수 있는 수가 정해져 있다(GuestInquiryGuard). 다시 보낸 접수는 세지 않는다.
 	 * 저장 트랜잭션이 unique 키 경합으로 롤백된 뒤 이긴 쪽을 읽으려고 이 메서드는 트랜잭션을 열지 않는다(테스트처럼 이미 있으면 따른다).
 	 *
 	 * @param memberId 로그인한 회원의 ID. 비회원이면 null
@@ -110,6 +112,9 @@ public class SupportService {
 				: recentDuplicate(submission, guestPassword);
 		if (earlier.isPresent()) {
 			return new InquiryCreation(InquiryResponse.from(earlier.get()), true);
+		}
+		if (memberId == null) {
+			guestInquiryGuard.countSubmission(phone, email);
 		}
 		if (guestPassword != null) {
 			submission.protectWithGuestPassword(passwordEncoder.encode(guestPassword));
