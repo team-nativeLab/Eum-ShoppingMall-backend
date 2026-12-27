@@ -88,7 +88,7 @@ V56은 2026-12-07 공개 응답 스냅샷에서 확인된 손상 콘텐츠를 �
 S3를 쓰려면 `UPLOAD_STORAGE=s3`, `AWS_REGION`, `UPLOAD_S3_BUCKET`, `UPLOAD_CDN_BASE_URL`, `UPLOAD_S3_ACCESS_KEY`, `UPLOAD_S3_SECRET_KEY`를 설정합니다. 키는 버킷의 `products/` 경로만 쓸 수 있는 전용 IAM 사용자의 것이며, 키가 없으면 앱이 시작되지 않습니다. 서버 환경변수나 시크릿으로 넘기고 커밋하는 파일에는 넣지 않습니다.
 
 - **저장 방식:** S3에 올린 파일은 `products/YYYY/MM/{UUID}.{extension}` 경로에, 파일 내용으로 판별한 이미지 MIME 타입과 1년 불변 캐시 헤더를 붙여 저장합니다. 클라이언트에는 CDN 주소를 돌려줍니다.
-- **이미지 주소:** 상품과 배너의 `imageUrl`은 업로드 API가 돌려준 주소여야 합니다.
+- **상품·배너 이미지:** 주소가 아니라 파일로 받습니다(#285). 상품 등록·수정 JSON에 `imageUrl`·`images`를 넣으면 400(`INVALID_INPUT`)입니다(#305).
 - **직접 업로드:** S3에서는 관리자가 직접 올릴 수도 있습니다. `POST /api/v1/uploads/presigned-url`은 Presigned PUT URL과 함께 보낼 헤더를 돌려주고, `POST /api/v1/uploads/complete`는 올린 파일을 다시 검사(이미지 디코딩, 5 MiB)한 뒤 CDN 주소를 돌려줍니다.
 - **서버 업로드 계약:** `POST /api/v1/uploads`도 관리자 Bearer 인증이 필요합니다. JPEG·PNG·GIF·WEBP만 받고 파일은 5 MiB(5,242,880바이트)까지입니다. 브라우저 MIME과 파일명·확장자는 저장에 사용하지 않고 실제 이미지 형식과 크기를 확인한 뒤 디코딩합니다. 서버가 UUID 이름과 확장자를 정합니다. `/files/{UUID}.{ext}` 주소는 공개 읽기이므로 개인 사진을 올리지 않습니다.
 - **정리 작업:** 매일 한 번(`UPLOAD_CLEANUP_CRON`, 기본 04:30) 올린 지 24시간이 지났고 어떤 상품이나 배너도 쓰지 않는 이미지를 지웁니다.
@@ -164,11 +164,11 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 
 관리자 상품 등록(`POST /api/v1/admin/products`)·수정(`PATCH /api/v1/admin/products/{productId}`)에 상세 화면 정보를 함께 보냅니다. 수정은 보낸 항목만 바꾸고, 글은 빈 문자열을 보내면 지웁니다.
 
-- **갤러리(`images`):** `[{url, alt}]` 10장까지. 업로드 API가 돌려준 주소만 받고(이미 저장된 주소는 다시 보내도 됩니다), 보낸 목록으로 통째로 바꿉니다. 첫 이미지가 대표 이미지(`imageUrl`)가 되며, 빈 목록을 보내면 대표 이미지도 지웁니다. 참조 없는 이미지 정리는 갤러리 이미지를 지우지 않습니다.
+- **갤러리(`images`):** multipart/form-data로 `request`(상품 정보 JSON)와 `images`(파일 10장까지, 한 장 5 MiB)를 보냅니다(#285). 보낸 파일로 통째로 바꾸고 첫 장이 대표 이미지(`imageUrl`)가 되며, 보내지 않으면 그대로 둡니다. 참조 없는 이미지 정리는 갤러리 이미지를 지우지 않습니다.
 - **사양 표(`specifications`):** `[{label, value}]` 20줄까지, 보낸 목록으로 통째로 바꿉니다. 제조사·재질·크기·중량 같은 항목도 사양 행으로 보냅니다.
 - **글:** `modelName`(모델명), `summary`(한 줄 요약), `countryOfOrigin`(원산지), `shippingEstimate`(배송 예정 안내)
 - **설명 서식(`descriptionFormat`):** `PLAIN`(기본) 또는 `RICH_V1`(굵게·기울임·밑줄·http(s) 링크·목록만 쓰는 제한된 서식). 화면은 어느 쪽이든 HTML로 해석하지 않고 그립니다.
-- **SKU 가격·재고:** 상품 상세 `skus[].price`는 기본가에 더하는 금액이 아니라 옵션 한 개의 최종 판매 단가입니다. `basePrice`는 상품 대표 표시가이며 주문 금액 계산은 SKU 가격을 씁니다. SKU별 재고만으로 `skus[].soldOut`을 정하고, 고객 응답에는 판매 중 SKU만 포함됩니다. 상품 `soldOut`은 관리자가 품절로 지정했거나 판매 중 SKU가 모두 품절일 때 true입니다. 주문 시 재고를 예약하고 만료·취소 때 복구합니다.
+- **SKU 가격·재고:** 상품 상세 `skus[].price`는 기본가에 더하는 금액이 아니라 옵션 한 개의 최종 판매 단가입니다. 주문 금액은 고른 SKU 가격으로 계산합니다. 목록·상세의 `price`, 가격대 필터, 가격순 정렬, 할인 판정은 판매 중 SKU 중 가장 낮은 가격을 쓰고, SKU가 없는 상품만 `basePrice`를 씁니다(#305). SKU별 재고만으로 `skus[].soldOut`을 정하고, 고객 응답에는 판매 중 SKU만 포함됩니다. 상품 `soldOut`은 관리자가 품절로 지정했거나 판매 중 SKU가 모두 품절일 때 true입니다. 주문 시 재고를 예약하고 만료·취소 때 복구합니다.
 - **배송 안내:** `shippingEstimate`는 상품별 예정 안내 문구입니다. 배송비와 배송 방식은 `GET /api/v1/shipping-policy`가 기준이며 상품별 구매 안내·배송비·배송 방식 필드는 없습니다.
 - **상품 코드(`productCode`):** 관리용 코드로, 영문·숫자로 시작하고 영문·숫자·`-`·`_` 50자 이내입니다. 다른 상품과 겹치면 409(`PRODUCT_CODE_DUPLICATED`)이고, 관리자 응답에만 실립니다.
 - 고객 상품 상세(`GET /api/v1/products/{productId}`)는 상품 코드를 뺀 위 정보를 줍니다. 배송 정책 본문은 약관·정책 문서의 `shipping`을 씁니다.

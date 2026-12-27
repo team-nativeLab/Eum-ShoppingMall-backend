@@ -119,7 +119,8 @@ final class OpenApiGuide {
 			- 정렬 `sort`: `recommended`(기본), `newest`, `price_asc`, `price_desc`, `popular`. 평점순은 없습니다.
 
 			#### 가격·옵션·구매 가능 여부
-			- 상품의 `price`는 대표 판매가입니다. 실제 주문 단가는 고른 옵션의 `skus[].price`이고, 기본가에 더하는 금액이 아니라 \
+			- 상품의 `price`는 판매 중인 옵션 중 가장 낮은 가격이고, 옵션이 없으면 대표 판매가입니다. 가격대 필터·가격순 정렬·할인 상품도 \
+			같은 값을 씁니다(#305). 실제 주문 단가는 고른 옵션의 `skus[].price`이고, 기본가에 더하는 금액이 아니라 \
 			최종 가격입니다. `listPrice`가 `price`보다 높으면 할인 전 가격으로 보여 줍니다.
 			- `priceVisible`이 false인 상품은 가격이 null이고 주문할 수 없습니다. 견적 문의로 안내합니다.
 			- 옵션(SKU)은 이름(`optionName`) 하나뿐이고 옵션 그룹(사이즈·색상을 따로 고르기)은 없습니다. 상세에서는 한 목록으로 \
@@ -256,7 +257,8 @@ final class OpenApiGuide {
 			삭제 `DELETE /api/v1/admin/products/{productId}`. 이미지는 등록·수정 요청에 파일로 같이 보냅니다(#285): \
 			multipart로 `request`(상품 정보 JSON, 파트 Content-Type `application/json`)와 `images`(파일 최대 10장, 보낸 순서가 갤러리 순서이고 \
 			첫 장이 대표 이미지)를 보내면 응답 `imageUrl`·`images[].url`로 주소가 옵니다. 수정에 `images`를 보내면 갤러리를 통째로 바꾸고, \
-			보내지 않으면 이미지는 그대로입니다. 이미지 없이 보낼 때는 JSON 본문도 됩니다. 이미지 주소는 받지 않습니다.
+			보내지 않으면 이미지는 그대로입니다. 이미지 없이 보낼 때는 JSON 본문도 됩니다. \
+			이미지 주소(`imageUrl`·`images`)를 JSON에 넣으면 400입니다(#305).
 			- **옵션·재고:** 추가 `POST /api/v1/admin/products/{productId}/skus`, \
 			이름·가격 수정 `PATCH /api/v1/admin/products/{productId}/skus/{skuId}`, \
 			판매 중지 `DELETE /api/v1/admin/products/{productId}/skus/{skuId}`, \
@@ -356,7 +358,8 @@ final class OpenApiGuide {
 			- 금액 공개 여부 `priceVisible`은 상태와 따로입니다. false면 고객에게 금액을 숨기고 주문 대신 견적 문의를 받습니다.
 
 			#### 가격·옵션·재고
-			- `basePrice`는 대표 판매가(목록·상세 표시, 가격순 정렬), `listPrice`는 정가(판매가보다 높으면 할인 표시)입니다. \
+			- `basePrice`는 대표 판매가로 옵션이 없는 상품의 가격입니다. 판매 중인 옵션이 있으면 고객 화면의 `price`·가격대 필터·가격순 정렬·할인 판정은 \
+			가장 낮은 옵션 가격을 씁니다(#305). `listPrice`는 정가(판매가보다 높으면 할인 표시)입니다. \
 			주문 단가는 옵션(SKU)의 `price`(기본가 대비 추가금이 아니라 최종 단가)입니다. `priceVisible`이 false면 고객 응답에서 가격은 null입니다.
 			- 옵션은 이름(`optionName`) 하나뿐이고 옵션 그룹은 없습니다. 사이즈·색상 조합은 "블랙 / L"처럼 이름에 씁니다.
 			- 고객 상세 `skus`에는 판매 중(`active`) 옵션만 나오며 `skus[].soldOut`은 해당 SKU 재고가 0 이하인지입니다. 상품 `soldOut`은 관리자가 품절로 지정했거나 판매 중 SKU가 전부 품절일 때 true입니다. \
