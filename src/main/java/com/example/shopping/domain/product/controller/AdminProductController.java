@@ -80,7 +80,7 @@ public class AdminProductController {
 	 * ADM-006 상품과 옵션(SKU) 등록. 이미지는 파일로 받는다(#285): multipart/form-data로 request(상품 정보 JSON,
 	 * 파트 Content-Type: application/json)와 images(이미지 파일, 0~10장)를 보내면 서버가 저장하고 응답의 imageUrl·images[].url로
 	 * 주소를 돌려준다. 첫 장이 대표 이미지다. 파일 하나는 JPEG·PNG·GIF·WEBP 5MB 이하이고 아니면 400(INVALID_FILE)·413(FILE_TOO_LARGE),
-	 * 10장을 넘으면 400(PRODUCT_IMAGE_LIMIT_EXCEEDED)이다. 이미지 주소는 받지 않는다.
+	 * 10장을 넘으면 400(PRODUCT_IMAGE_LIMIT_EXCEEDED)이다. 이미지 주소(imageUrl·images)를 JSON에 넣으면 400(INVALID_INPUT)이다.
 	 * 이미지 없이 등록할 때는 application/json 본문(request와 같은 내용)으로 보내도 된다.
 	 */
 	@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -108,7 +108,7 @@ public class AdminProductController {
 	 * ADM-004, 005 상품 정보·판매 상태·금액 표시 여부 변경. 옵션과 재고는 옵션 전용 API에서 관리한다.
 	 * 이미지를 바꿀 때는 multipart/form-data로 request(바꿀 항목 JSON, 파트 Content-Type: application/json)와 images(이미지 파일,
 	 * 1~10장)를 보낸다(#285). 보낸 파일로 갤러리를 통째로 바꾸고 첫 장이 대표 이미지가 된다. images를 보내지 않으면 이미지는 그대로다.
-	 * 이미지를 바꾸지 않을 때는 application/json 본문으로 보내도 된다. 이미지 주소는 받지 않는다.
+	 * 이미지를 바꾸지 않을 때는 application/json 본문으로 보내도 된다. 이미지 주소(imageUrl·images)를 JSON에 넣으면 400(INVALID_INPUT)이다.
 	 *
 	 * @param productId 상품 ID
 	 */

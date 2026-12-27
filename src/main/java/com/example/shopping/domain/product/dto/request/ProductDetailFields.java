@@ -10,6 +10,9 @@ import com.example.shopping.domain.product.entity.ProductDescriptionFormat;
  */
 public interface ProductDetailFields {
 
+	/** 이미지 주소(imageUrl·images)를 JSON으로 보냈을 때의 안내. 이미지는 파일로만 받는다(#285, #305). */
+	String IMAGE_AS_FILE = "이미지 주소는 받지 않습니다. 이미지 파일을 multipart/form-data의 images로 보내 주세요.";
+
 	/** 상품 코드. 다른 상품과 겹치면 409(PRODUCT_CODE_DUPLICATED) */
 	String productCode();
 
