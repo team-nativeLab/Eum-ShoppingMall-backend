@@ -81,7 +81,7 @@ public class ProductSearchRepositoryImpl implements ProductSearchRepository {
 		Root<Product> product = query.from(Product.class);
 		query.select(product)
 				.where(predicates(cb, query, product, condition))
-				.orderBy(orders(cb, product, sort));
+				.orderBy(orders(cb, query, product, sort));
 		return entityManager.createQuery(query)
 				.setFirstResult(offset)
 				.setMaxResults(limit)
@@ -131,10 +131,10 @@ public class ProductSearchRepositoryImpl implements ProductSearchRepository {
 			// 포함시키면 범위를 좁혀 가며 검색하는 것만으로 숨긴 가격을 알아낼 수 있다.
 			predicates.add(cb.isTrue(product.get("priceVisible")));
 			if (condition.minPrice() != null) {
-				predicates.add(cb.greaterThanOrEqualTo(product.get("basePrice"), condition.minPrice()));
+				predicates.add(cb.greaterThanOrEqualTo(salePrice(cb, query, product), condition.minPrice()));
 			}
 			if (condition.maxPrice() != null) {
-				predicates.add(cb.lessThanOrEqualTo(product.get("basePrice"), condition.maxPrice()));
+				predicates.add(cb.lessThanOrEqualTo(salePrice(cb, query, product), condition.maxPrice()));
 			}
 		}
 		if (condition.certifications() != null && !condition.certifications().isEmpty()) {
@@ -161,9 +161,19 @@ public class ProductSearchRepositoryImpl implements ProductSearchRepository {
 		} else if (condition.collection() == ProductCollection.DISCOUNTED) {
 			// 금액 미표시 상품은 뺀다. 넣으면 할인 상품인지로 숨긴 가격이 정가보다 낮다는 것을 알 수 있다.
 			predicates.add(cb.isTrue(product.get("priceVisible")));
-			predicates.add(cb.greaterThan(product.<Long>get("listPrice"), product.<Long>get("basePrice")));
+			predicates.add(cb.greaterThan(product.<Long>get("listPrice"), salePrice(cb, query, product)));
 		}
 		return predicates.toArray(Predicate[]::new);
+	}
+
+	/** 실제 판매가: 판매 중인 옵션 중 가장 낮은 가격, 옵션이 없으면 대표 판매가. 화면에 주는 Product.getSalePrice()와 같은 기준(#305) */
+	private Expression<Long> salePrice(CriteriaBuilder cb, CommonAbstractCriteria query, Root<Product> product) {
+		Subquery<Long> lowest = query.subquery(Long.class);
+		Root<ProductSku> sku = lowest.from(ProductSku.class);
+		lowest.select(cb.min(sku.<Long>get("price"))).where(
+				cb.equal(sku.get("product").get("id"), product.get("id")),
+				cb.isTrue(sku.get("active")));
+		return cb.coalesce(lowest, product.<Long>get("basePrice"));
 	}
 
 	/** 상품의 옵션을 찾는 하위 쿼리. inStockOnly면 재고가 남은 옵션만 */
@@ -180,7 +190,8 @@ public class ProductSearchRepositoryImpl implements ProductSearchRepository {
 	}
 
 	/** 어떤 정렬이든 마지막은 최근 등록순(id 역순)으로 두어, 값이 같은 상품의 순서가 페이지마다 흔들리지 않게 한다. */
-	private List<Order> orders(CriteriaBuilder cb, Root<Product> product, ProductSort sort) {
+	private List<Order> orders(CriteriaBuilder cb, CommonAbstractCriteria query, Root<Product> product,
+			ProductSort sort) {
 		List<Order> orders = new ArrayList<>();
 		switch (sort) {
 			case RECOMMENDED -> orders.add(cb.desc(product.get("recommendScore")));
@@ -193,7 +204,7 @@ public class ProductSearchRepositoryImpl implements ProductSearchRepository {
 				Expression<Boolean> priceVisible = product.get("priceVisible");
 				orders.add(cb.asc(cb.selectCase().when(cb.isTrue(priceVisible), 0).otherwise(1)));
 				Expression<Object> visiblePrice = cb.selectCase()
-						.when(cb.isTrue(priceVisible), product.get("basePrice"))
+						.when(cb.isTrue(priceVisible), salePrice(cb, query, product))
 						.otherwise(0L);
 				orders.add(sort == ProductSort.PRICE_ASC ? cb.asc(visiblePrice) : cb.desc(visiblePrice));
 			}

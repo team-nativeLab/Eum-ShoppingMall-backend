@@ -10,8 +10,8 @@ import com.example.shopping.domain.product.entity.Certification;
  * @param categoryId     이 카테고리와 그 하위 카테고리의 상품만
  * @param query          상품명 또는 브랜드에 포함된 글자
  * @param brand          이 중 하나의 브랜드인 상품만 (?brand=A&brand=B)
- * @param minPrice       가격 하한(원). 가격대를 지정하면 금액 미표시 상품은 결과에서 빠진다.
- * @param maxPrice       가격 상한(원)
+ * @param minPrice       가격 하한(원). 목록에 보이는 판매가(판매 중인 옵션 중 가장 낮은 가격)로 거른다. 가격대를 지정하면 금액 미표시 상품은 결과에서 빠진다.
+ * @param maxPrice       가격 상한(원). 기준은 minPrice와 같다.
  * @param certified      true면 어떤 인증이든 하나 이상 받은 상품만
  * @param certification  이 중 하나라도 받은 상품만 (?certification=KCS&certification=TYPE_APPROVAL)
  * @param excludeSoldOut true면 품절 상품을 뺀다

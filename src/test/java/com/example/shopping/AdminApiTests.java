@@ -1287,15 +1287,34 @@ class AdminApiTests {
 		assertThat(uploadedFileCount()).isEqualTo(storedFiles);
 		assertThat(jdbcTemplate.queryForObject("select count(*) from product where name = '파일 안전모'", Long.class))
 				.isZero();
+	}
 
-		// 요청 JSON에 이미지 주소를 넣어도 쓰지 않는다.
+	@Test
+	void 상품_JSON에_이미지_주소를_넣으면_조용히_버리지_않고_400으로_알린다() throws Exception {
+		// 무시하면 등록은 201인데 이미지만 빠져, 관리자가 이미지가 저장된 줄 안다(#305).
 		postJson("/api/v1/admin/products", """
-				{"name":"주소 안전모","basePrice":1000,"status":"HIDDEN","imageUrl":"/files/helmet.png",
-				 "images":[{"url":"/files/helmet.png"}]}
+				{"name":"주소 안전모","basePrice":1000,"status":"HIDDEN","imageUrl":"/files/helmet.png"}
 				""")
-				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.data.imageUrl").doesNotExist())
-				.andExpect(jsonPath("$.data.images.length()").value(0));
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+				.andExpect(jsonPath("$.errors[0].field").value("imageUrl"));
+		postJson("/api/v1/admin/products", """
+				{"name":"주소 안전모","basePrice":1000,"status":"HIDDEN","images":[{"url":"/files/helmet.png"}]}
+				""")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors[0].field").value("images"));
+		assertThat(jdbcTemplate.queryForObject("select count(*) from product where name = '주소 안전모'", Long.class))
+				.isZero();
+
+		// null은 보내지 않은 것과 같다.
+		String created = postJson("/api/v1/admin/products", """
+				{"name":"주소 안전모","basePrice":1000,"status":"HIDDEN","imageUrl":null,"images":null}
+				""").andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+		int productId = com.jayway.jsonpath.JsonPath.read(created, "$.data.id");
+		mockMvc.perform(patch("/api/v1/admin/products/{id}", productId).contentType(MediaType.APPLICATION_JSON)
+						.content("{\"name\":\"바뀌면 안 됨\",\"imageUrl\":\"/files/helmet.png\"}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors[0].field").value("imageUrl"));
 	}
 
 	// ───────── 파일 업로드 ─────────

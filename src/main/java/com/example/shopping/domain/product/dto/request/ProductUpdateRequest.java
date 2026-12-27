@@ -8,23 +8,26 @@ import com.example.shopping.domain.product.entity.ProductStatus;
 import com.example.shopping.domain.product.entity.ShippingFeeType;
 import com.example.shopping.global.validation.ValidationPatterns;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Null;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
 /**
- * 보낸 항목만 수정한다. 설명·이미지·브랜드는 빈 문자열을, 정가는 0을 보내면 지운다.
+ * 보낸 항목만 수정한다. 설명·브랜드는 빈 문자열을, 정가는 0을 보내면 지운다.
  * 판매·노출은 status 하나로, 금액 공개 여부는 priceVisible로 바꾼다.
  *
  * @param categoryId        카테고리 ID
  * @param name              상품명(200자 이하)
  * @param description       상품 설명(20,000자 이하). 빈 문자열이면 지운다.
- * @param basePrice         대표 판매가(원). 목록·상세의 가격 표시, 가격순 정렬, 할인 표시(정가와 비교)에 쓴다. 주문 단가는 옵션 가격이다.
+ * @param basePrice         대표 판매가(원). 옵션이 없는 상품의 가격이다. 판매 중인 옵션이 있으면 고객 화면의 가격·가격대 필터·가격순 정렬·할인 판정은
+ *                          가장 낮은 옵션 가격을 쓰고(#305), 주문 단가는 고른 옵션의 가격이다.
  * @param listPrice         정가(원). 0이면 지운다.
  * @param brand             브랜드 이름(100자 이하). 빈 문자열이면 지운다.
  * @param certifications    보낸 목록으로 통째로 바꾼다. 빈 목록을 보내면 인증을 모두 지운다.
@@ -116,6 +119,15 @@ public record ProductUpdateRequest(
 
 		@Positive(message = "무료배송 기준 금액은 1원 이상이어야 합니다.")
 		@Max(value = ValidationPatterns.MAX_PRICE, message = "무료배송 기준 금액이 너무 큽니다.")
-		Long freeShippingThreshold)
+		Long freeShippingThreshold,
+
+		// 예전 방식의 이미지 주소. 무시하면 이미지만 빠진 채 저장되므로 400으로 알린다(#305).
+		@Schema(hidden = true)
+		@Null(message = ProductDetailFields.IMAGE_AS_FILE)
+		Object imageUrl,
+
+		@Schema(hidden = true)
+		@Null(message = ProductDetailFields.IMAGE_AS_FILE)
+		Object images)
 		implements ProductDetailFields {
 }

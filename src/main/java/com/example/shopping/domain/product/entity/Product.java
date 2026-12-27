@@ -331,14 +331,22 @@ public class Product extends BaseTimeEntity {
 		this.featured = false;
 	}
 
-	/** 금액 미표시 상품은 가격을 응답에 싣지 않도록 null을 돌려준다. */
 	/** 보이는 리뷰의 평균 별점(소수 첫째 자리). 리뷰가 없으면 null */
 	public Double getRating() {
 		return reviewCount <= 0 ? null : Math.round(ratingSum * 10.0 / reviewCount) / 10.0;
 	}
 
+	/**
+	 * 실제 판매가. 판매 중인 옵션 중 가장 낮은 가격이고, 옵션이 없으면 대표 판매가(basePrice)다(#305).
+	 * 가격대 필터·가격순 정렬·할인 판정(ProductSearchRepositoryImpl.salePrice)과 같은 기준이어야 한다.
+	 */
+	public long getSalePrice() {
+		return getActiveSkus().stream().mapToLong(ProductSku::getPrice).min().orElse(basePrice);
+	}
+
+	/** 고객에게 보여 주는 판매가. 금액 미표시 상품은 가격을 응답에 싣지 않도록 null을 돌려준다. */
 	public Long getDisplayPrice() {
-		return priceVisible ? basePrice : null;
+		return priceVisible ? getSalePrice() : null;
 	}
 
 	/** 정가도 판매가와 함께 숨긴다. */
