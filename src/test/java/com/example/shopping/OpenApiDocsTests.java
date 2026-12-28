@@ -355,6 +355,34 @@ class OpenApiDocsTests {
 		assertThat(allowsNull(item.get("quantity"))).isFalse();
 	}
 
+	/** 관리자 화면이 문서의 타입대로 응답을 검사하므로 실제 응답과 같아야 한다(#307). */
+	@Test
+	void 관리자_화면이_검사하는_필드의_null과_필수_여부가_실제와_같다() throws Exception {
+		Map<String, Object> admin = docs("admin");
+		assertThat(allowsNull(JsonPath.read(admin, "$.components.schemas.AdminAuditLogResponse.properties.details")))
+				.isFalse();
+		assertThat(allowsNull(
+				JsonPath.read(admin, "$.components.schemas.AdminProductDetailResponse.properties.description")))
+				.isFalse();
+		assertThat(allowsNull(JsonPath.read(admin, "$.components.schemas.AnswerNotification.properties.lastError")))
+				.isTrue();
+		// 사진만 있는 팝업은 제목·내용 없이 저장한다.
+		Map<String, Object> popup = JsonPath.read(admin, "$.components.schemas.PopupRequest");
+		assertThat(popup).doesNotContainKey("required");
+	}
+
+	@Test
+	void 목록_API의_page와_size_설명에_시작_번호와_최대_개수를_적는다() throws Exception {
+		for (String group : GROUPS) {
+			List<Map<String, Object>> parameters = JsonPath.read(docs(group), "$.paths[*][*].parameters[*]");
+			assertThat(parameters).filteredOn(p -> "size".equals(p.get("name"))).isNotEmpty()
+					.allSatisfy(p -> assertThat((String) p.get("description")).contains("최대 100"));
+			assertThat(parameters).filteredOn(p -> "page".equals(p.get("name"))).isNotEmpty()
+					.allSatisfy(p -> assertThat((String) p.get("description")).contains("0부터"));
+		}
+		mockMvc.perform(get("/api/v1/products").param("size", "1000")).andExpect(jsonPath("$.data.size").value(100));
+	}
+
 	/** 새 API를 추가하면 컨트롤러에 @Tag(한국어 이름)와 클래스 Javadoc(태그 설명)을 달고 메서드에 Javadoc을 적는다. */
 	@Test
 	void 모든_API에_한국어_태그와_요약이_있고_모든_태그에_설명이_있다() throws Exception {

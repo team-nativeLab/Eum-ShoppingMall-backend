@@ -107,7 +107,7 @@ final class OpenApiGuide {
 			- ID는 숫자, 금액은 원 단위 정수입니다.
 			- 응답의 시각은 서버 시간(한국 시간)이고 시간대 표시가 없습니다(예: `2026-11-28T09:00:00`). \
 			이벤트 기간처럼 `+09:00`이 붙는 값은 필드 설명에 적어 두었습니다.
-			- 목록은 `page`(0부터)·`size`로 나누고, 응답은 `content`·`page`·`size`·`totalElements`·`totalPages`입니다.
+			- 목록은 `page`(0부터)·`size`(최대 100, 더 크면 100으로 처리)로 나누고, 응답은 `content`·`page`·`size`·`totalElements`·`totalPages`입니다.
 			- null이 올 수 있는 필드는 설명에 "없으면 null"처럼 적혀 있고, 스키마 타입에도 null이 들어 있습니다(OpenAPI 3.1). \
 			그 밖의 필드는 null이 오지 않습니다.
 
@@ -315,7 +315,8 @@ final class OpenApiGuide {
 			이미지를 바꾸지 않으면 `image` 없이). 배너 등록·삭제와 순서·노출·이동 주소는 없고, \
 			고객 홈 `banners`에는 이미지를 올린 칸만 칸 번호(`slot`) 순서로 `imageUrl`·`title`·`description`과 함께 나옵니다.
 			- **팝업:** 목록 `GET /api/v1/admin/popups`, 등록 `POST /api/v1/admin/popups`, 수정 `PUT /api/v1/admin/popups/{popupId}`, \
-			삭제 `DELETE /api/v1/admin/popups/{popupId}`
+			삭제 `DELETE /api/v1/admin/popups/{popupId}`. 사진이 있으면 `title`·`body`는 빼도 되고 빈 문자열로 저장됩니다. \
+			사진이 없으면 둘 다 필수입니다.
 			- **이벤트:** 목록 `GET /api/v1/admin/events`, 등록 `POST /api/v1/admin/events`, 수정 `PUT /api/v1/admin/events/{eventId}`, \
 			삭제 `DELETE /api/v1/admin/events/{eventId}`
 			- **추천 검색어:** `GET /api/v1/admin/search/recommended-keywords`, `PUT /api/v1/admin/search/recommended-keywords`

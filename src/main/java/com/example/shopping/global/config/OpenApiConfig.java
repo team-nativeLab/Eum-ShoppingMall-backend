@@ -186,6 +186,7 @@ public class OpenApiConfig {
 			openApi.getPaths().forEach((path, item) -> item.readOperationsMap().forEach((method, operation) -> {
 				markAccess(method.name(), path, operation);
 				addErrorResponses(method.name(), path, operation);
+				describePaging(operation);
 				if (operation.getTags() != null) {
 					usedTags.addAll(operation.getTags());
 				}
@@ -201,6 +202,20 @@ public class OpenApiConfig {
 			markNullable(openApi.getComponents().getSchemas());
 			markNullableData(openApi);
 		};
+	}
+
+	/** springdoc이 영어로 넣는 page·size 설명을 서버의 실제 규칙으로 바꾼다. 최대 개수는 WebConfig의 maxPageSize다(#307). */
+	private static void describePaging(Operation operation) {
+		if (operation.getParameters() == null) {
+			return;
+		}
+		operation.getParameters().forEach(parameter -> {
+			if ("Zero-based page index (0..N)".equals(parameter.getDescription())) {
+				parameter.setDescription("페이지 번호. 0부터");
+			} else if ("The size of the page to be returned".equals(parameter.getDescription())) {
+				parameter.setDescription("한 페이지 개수. 최대 100이고, 더 크게 보내면 100으로 처리한다.");
+			}
+		});
 	}
 
 	/**

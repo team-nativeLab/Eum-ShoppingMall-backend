@@ -46,7 +46,7 @@ public record AdminInquiryDetailResponse(Long id, Long memberId, String contactP
 	 * @param status    PENDING(보내는 중·다시 보낼 예정), SENT, FAILED(3번 실패), SKIPPED(알림톡 대행사 미설정)
 	 * @param attempts  보낸 횟수(실패 포함)
 	 * @param sentAt    보낸 시각. 아직 보내지 못했으면 null
-	 * @param lastError 마지막 실패 사유
+	 * @param lastError 마지막 실패 사유. 실패한 적이 없으면 null
 	 */
 	public record AnswerNotification(NotificationStatus status, int attempts, LocalDateTime sentAt,
 			String lastError) {
