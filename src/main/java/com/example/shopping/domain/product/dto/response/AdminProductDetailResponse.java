@@ -18,7 +18,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param categoryId        카테고리 ID. 없으면 null
  * @param name              상품명
  * @param brand             브랜드 이름. 없으면 null
- * @param description       상품 설명. 서식은 descriptionFormat
+ * @param description       상품 설명. 입력하지 않았으면 빈 문자열. 서식은 descriptionFormat
  * @param imageUrl          대표 이미지. 없으면 null
  * @param basePrice         대표 판매가(원). 목록·상세의 가격 표시, 가격순 정렬, 할인 표시(정가와 비교)에 쓴다. 주문 단가는 옵션 가격이다.
  * @param listPrice         정가. 없으면 null
@@ -77,7 +77,7 @@ public record AdminProductDetailResponse(Long id, Long categoryId, String name, 
 	public static AdminProductDetailResponse from(Product product) {
 		Long categoryId = product.getCategory() == null ? null : product.getCategory().getId();
 		return new AdminProductDetailResponse(product.getId(), categoryId, product.getName(), product.getBrand(),
-				product.getDescription(), product.getImageUrl(), product.getBasePrice(), product.getListPrice(),
+				product.getDescription() == null ? "" : product.getDescription(), product.getImageUrl(), product.getBasePrice(), product.getListPrice(),
 				product.isPriceVisible(), CertificationResponse.listOf(product.getCertifications()),
 				product.getRecommendScore(), product.getSalesCount(),
 				product.getStatus(), product.getSkus().stream().map(SkuResponse::from).toList(),
