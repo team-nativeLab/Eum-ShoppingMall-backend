@@ -63,8 +63,12 @@ public class AdminPopupService {
 		if (imageUrl != null) {
 			homeImagePolicy.require(imageUrl);
 		}
-		return new Popup.Fields(request.title().trim(), imageUrl, request.body().trim(),
+		return new Popup.Fields(trimToEmpty(request.title()), imageUrl, trimToEmpty(request.body()),
 				request.visible() == null || request.visible(),
 				request.sortOrder() == null ? 0 : request.sortOrder());
+	}
+
+	private static String trimToEmpty(String text) {
+		return text == null ? "" : text.trim();
 	}
 }
