@@ -16,6 +16,7 @@ import com.example.shopping.domain.audit.entity.AdminAuditLog;
  * @param targetId       대상 ID(경로의 ID). 없으면 null
  * @param summary        요약. 보통 메서드와 경로(예: PATCH /api/v1/admin/orders/1), 관리자 로그인은 결과 안내
  * @param details        바꾼 항목과 값(요청 본문)이나 조회 조건. 비밀번호 같은 민감한 값은 가려서 남긴다.
+ *                       남길 내용이 없는 요청(예: 로그인 성공)은 빈 문자열
  * @param responseStatus 응답 HTTP 상태 코드
  */
 public record AdminAuditLogResponse(Long id, Long actorMemberId, LocalDateTime createdAt, String ipAddress,
@@ -31,7 +32,7 @@ public record AdminAuditLogResponse(Long id, Long actorMemberId, LocalDateTime c
 				log.getTargetType(),
 				log.getTargetId(),
 				log.getSummary(),
-				log.getDetails(),
+				log.getDetails() == null ? "" : log.getDetails(),
 				log.getResponseStatus());
 	}
 }

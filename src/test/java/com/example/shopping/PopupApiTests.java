@@ -1,6 +1,7 @@
 package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -96,10 +97,11 @@ class PopupApiTests {
 	}
 
 	@Test
-	void 제목_내용이_없거나_정렬_순서와_사진_주소가_맞지_않으면_거절한다() throws Exception {
-		create(POPUP.replace(" 현장 안전용품 기획전 ", " ")).andExpect(status().isBadRequest())
+	void 사진_없이_제목_내용이_비었거나_정렬_순서와_사진_주소가_맞지_않으면_거절한다() throws Exception {
+		String textOnly = POPUP.replace(" /files/popup.png ", "");
+		create(textOnly.replace(" 현장 안전용품 기획전 ", " ")).andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
-		create(POPUP.replace("이번 주 안전모 10% 할인", "")).andExpect(status().isBadRequest());
+		create(textOnly.replace("이번 주 안전모 10% 할인", "")).andExpect(status().isBadRequest());
 		create(POPUP.replace("\"sortOrder\":1", "\"sortOrder\":-1")).andExpect(status().isBadRequest());
 		// 외부 주소와 data URL은 받지 않는다. 사진 파일은 업로드 API로 올린 뒤 그 주소를 보낸다.
 		for (String imageUrl : List.of("https://evil.example/popup.png", "data:image/png;base64,iVBORw0KGgo=",
@@ -113,6 +115,39 @@ class PopupApiTests {
 						.content(POPUP))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value("POPUP_NOT_FOUND"));
+	}
+
+	/** 관리자 화면은 사진만 있는 팝업을 저장할 때 제목·내용을 빼고 보낸다(#307). */
+	@Test
+	void 사진이_있으면_제목과_내용_없이_등록하고_수정할_수_있다() throws Exception {
+		String imageOnly = """
+				{"imageUrl":"/files/popup.png","visible":true,"sortOrder":0}
+				""";
+		long id = idOf(create(imageOnly).andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.title").value(""))
+				.andExpect(jsonPath("$.data.body").value("")));
+		mockMvc.perform(get("/api/v1/popups")).andExpect(status().isOk())
+				.andExpect(jsonPath("$.data[0].title").value(""))
+				.andExpect(jsonPath("$.data[0].body").value(""))
+				.andExpect(jsonPath("$.data[0].imageUrl").value("/files/popup.png"));
+
+		// 글이 있던 팝업에서 글을 지우고 저장해도 된다.
+		mockMvc.perform(put("/api/v1/admin/popups/{id}", id).contentType(MediaType.APPLICATION_JSON).content(POPUP))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.data.title").value("현장 안전용품 기획전"));
+		mockMvc.perform(put("/api/v1/admin/popups/{id}", id).contentType(MediaType.APPLICATION_JSON).content(imageOnly))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.data.title").value(""));
+	}
+
+	@Test
+	void 사진이_없으면_빠진_제목과_내용을_항목별로_알려_준다() throws Exception {
+		create("""
+				{"imageUrl":" ","title":"제목만","visible":true}
+				""").andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+				.andExpect(jsonPath("$.errors.length()").value(1))
+				.andExpect(jsonPath("$.errors[0].field").value("body"));
+		create("{}").andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors[*].field").value(containsInAnyOrder("title", "body")));
 	}
 
 	@Test

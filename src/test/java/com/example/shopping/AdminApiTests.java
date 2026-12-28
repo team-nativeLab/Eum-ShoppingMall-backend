@@ -380,6 +380,8 @@ class AdminApiTests {
 				.param("actorMemberId", String.valueOf(adminId)).with(superAdmin(superAdminId)))
 				.andExpect(jsonPath("$.data.totalElements").value(1))
 				.andExpect(jsonPath("$.data.content[0].actorMemberId").value(adminId))
+				// 조회 조건이 없으면 null이 아니라 빈 문자열이다. null이면 관리자 화면이 목록 전체를 거절한다(#307).
+				.andExpect(jsonPath("$.data.content[0].details").value(""))
 				.andExpect(jsonPath("$.data.content[0].responseStatus").value(403));
 	}
 
@@ -686,7 +688,7 @@ class AdminApiTests {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.name").value("경량 안전모"))
 				.andExpect(jsonPath("$.data.status").value("HIDDEN"))
-				.andExpect(jsonPath("$.data.description").doesNotExist())
+				.andExpect(jsonPath("$.data.description").value(""))
 				.andExpect(jsonPath("$.data.basePrice").value(35000))
 				.andExpect(jsonPath("$.data.skus.length()").value(1))
 				.andExpect(jsonPath("$.data.skus[0].price").value(35000))
@@ -722,6 +724,21 @@ class AdminApiTests {
 		mockMvc.perform(delete("/api/v1/admin/products/{id}", productId))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value("PRODUCT_NOT_FOUND"));
+	}
+
+	/** null이면 관리자 화면이 저장된 상품을 실패로 알려 같은 상품을 다시 등록하게 된다(#307). */
+	@Test
+	void 설명_없이_등록한_상품의_관리자_응답은_설명이_빈_문자열이다() throws Exception {
+		String created = mockMvc.perform(post("/api/v1/admin/products").contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"name":"설명 없는 장갑","basePrice":5000,"status":"HIDDEN"}
+								"""))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.description").value(""))
+				.andReturn().getResponse().getContentAsString();
+		long id = ((Number) JsonPath.read(created, "$.data.id")).longValue();
+		mockMvc.perform(get("/api/v1/admin/products/{id}", id)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.description").value(""));
 	}
 
 	@Test
