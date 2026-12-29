@@ -10,7 +10,7 @@ import com.example.shopping.domain.product.entity.Category;
  * @param name              이름
  * @param slug              주소에 쓰는 영문 이름
  * @param description       짧은 소개. 없으면 null
- * @param iconKey           아이콘 이름. 없으면 null
+ * @param iconKey           아이콘 이름(Lucide, 예: hard-hat). 없으면 null
  * @param sortOrder         정렬 순서. 작을수록 앞
  * @param active            고객 화면에 보이는지
  * @param productCount      이 카테고리에 바로 속한 상품 수(#283). 판매중·품절·숨김 상품을 세고 삭제한 상품은 빼며, 하위 카테고리 상품은
