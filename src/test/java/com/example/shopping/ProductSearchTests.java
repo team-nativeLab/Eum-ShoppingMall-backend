@@ -499,7 +499,9 @@ class ProductSearchTests {
 		mockMvc.perform(get("/api/v1/categories"))
 				.andExpect(jsonPath("$.data[*].name")
 						.value(contains("안전모", "보안경", "안전장갑", "방진마스크", "안전화", "귀마개")))
-				.andExpect(jsonPath("$.data[0].slug").value("head-protection"));
+				.andExpect(jsonPath("$.data[0].slug").value("head-protection"))
+				.andExpect(jsonPath("$.data[*].iconKey")
+						.value(contains("hard-hat", "glasses", "hand", "wind", "footprints", "ear")));
 		assertThat(jdbcTemplate.queryForObject("select count(*) from category", Long.class)).isEqualTo(6);
 	}
 

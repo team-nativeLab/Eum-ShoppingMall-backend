@@ -37,6 +37,15 @@ public class DefaultCategoryInitializer implements ApplicationRunner {
 			"안전화", "foot-protection",
 			"귀마개", "hearing-protection");
 
+	/** 기본 카테고리의 아이콘 이름(Lucide). 관리자가 카테고리 수정 API로 바꿀 수 있다. */
+	private static final Map<String, String> ICON_KEYS = Map.of(
+			"안전모", "hard-hat",
+			"보안경", "glasses",
+			"안전장갑", "hand",
+			"방진마스크", "wind",
+			"안전화", "footprints",
+			"귀마개", "ear");
+
 	private final CategoryRepository categoryRepository;
 
 	@Override
@@ -47,7 +56,9 @@ public class DefaultCategoryInitializer implements ApplicationRunner {
 		}
 		for (int i = 0; i < DEFAULT_CATEGORIES.size(); i++) {
 			String name = DEFAULT_CATEGORIES.get(i);
-			categoryRepository.save(Category.create(null, name, SLUGS.get(name), i + 1, true));
+			Category category = Category.create(null, name, SLUGS.get(name), i + 1, true);
+			category.update(null, null, null, ICON_KEYS.get(name), null, null);
+			categoryRepository.save(category);
 		}
 		log.info("기본 카테고리 {}개를 만들었습니다: {}", DEFAULT_CATEGORIES.size(), DEFAULT_CATEGORIES);
 	}
