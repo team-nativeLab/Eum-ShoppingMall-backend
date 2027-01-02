@@ -277,9 +277,11 @@ final class OpenApiGuide {
 			삭제 `DELETE /api/v1/admin/brands/{brandId}`
 			- **발주처:** 목록 `GET /api/v1/admin/suppliers`, 등록 `POST /api/v1/admin/suppliers`, \
 			수정 `PUT /api/v1/admin/suppliers/{supplierId}`, 삭제 `DELETE /api/v1/admin/suppliers/{supplierId}`. \
-			수집 마감 기한·자동 발주 표시는 발주처의 `orderDeadlineDays`(1~14일, 기본 2)·`autoOrderEnabled`입니다. \
+			수집 마감 기한은 발주처의 `orderDeadlineDays`(1~14일, 기본 2)입니다. 모든 발주처가 자동 발주라 `autoOrderEnabled`는 \
+			늘 true이고, 요청에 보낸 값은 무시합니다(#314). \
 			주소는 `postalCode`·`address1`·`address2`로 나눠 보내고(#313), 나눠 적지 않은 기존 발주처는 셋 다 null이고 한 줄 `address`만 있습니다.
 			- **발주 관리:** 발주처별 수집 묶음 `GET /api/v1/admin/purchase-orders`(발주처·단계·주문 상태·주문일·검색어로 조회), \
+			발주 재전송 `POST /api/v1/admin/purchase-orders/resend`, \
 			발주 전송 표시 `POST /api/v1/admin/purchase-orders/mark-sent`
 			- **주문:** 목록 `GET /api/v1/admin/orders`, 상세 `GET /api/v1/admin/orders/{orderId}`, \
 			상태 변경·송장 등록 `PATCH /api/v1/admin/orders/{orderId}`, 취소 `POST /api/v1/admin/orders/{orderId}/cancel` \
@@ -436,15 +438,27 @@ final class OpenApiGuide {
 			`keyword`(주문번호·상품명·옵션명)이고 모두 만족하는 라인만 줍니다. 조건이 없으면 전체를 줍니다. \
 			라인 조건에 맞는 것이 없는 묶음은 빠지고, 수집 창은 조건과 상관없이 발주처의 모든 수집 대상으로 계산합니다.
 			- 페이지 매김은 지원하지 않으며, 묶음의 `lines[]`가 주문 품목 상세입니다. 별도 단건 상세 경로는 없습니다. \
-			목록과 전송 표시 모두 ADMIN·SUPER_ADMIN 전용이고, 서버가 발주처에 메일·팩스를 직접 보내지는 않습니다.
+			발주 관리 API는 모두 ADMIN·SUPER_ADMIN 전용입니다.
 			- 라인 키는 `orderId`·`lineIndex`(주문 안의 품목 순서, 0부터)입니다. `purchaseStage`는 `waiting`(결제완료·상품준비중이고 \
 			아직 보내지 않음), `sent`(보냄), `shipping`(배송중), `delivered`(배송완료)이고, `sentAt`은 보내기 전이면 null입니다.
 			- 수집 창은 수집 대상(`waiting`) 라인 중 가장 이른 주문 시각(`windowStartedAt`)부터 발주처의 `orderDeadlineDays`일 뒤 \
-			(`windowClosesAt`)까지입니다. `windowState`는 마감 전 `waiting`, 마감 뒤 `autoOrderEnabled`면 `auto_target` 아니면 `closed`, \
-			수집 대상이 없으면 `empty`입니다.
-			- 발주를 보냈으면 `POST /api/v1/admin/purchase-orders/mark-sent`에 라인 키(500개까지)와 `supplierId`를 보내 발주 전송 표시를 합니다. \
+			(`windowClosesAt`)까지입니다. `windowState`는 마감 전 `waiting`, 마감 뒤 `auto_target`, 수집 대상이 없으면 `empty`입니다. \
+			모든 발주처가 자동 발주라 `closed`는 더 나오지 않습니다(#314).
+			- 자동 발주(#314): 마감이 지나면 서버가 5분 안에 발주처별로 묶어 `orderChannel`에 따라 이메일이나 팩스로 보냅니다. \
+			보내기 직전에 취소된 주문은 빼고, 보낸 라인만 `sentAt`을 기록합니다. 발주처 미지정 라인은 보내지 않으므로 상품에 발주처를 지정해야 합니다.
+			- 전송 결과는 라인의 `deliveryStatus`(`sending`·`sent`·`failed`·`unknown`, 보내려 한 적이 없으면 null), `failureReason`, \
+			`attemptCount`, `lastAttemptedAt`, `deliveryNumber`(발주서에 적은 번호)에 있습니다. `SEND_REJECTED`는 10분 간격으로 모두 3번까지 \
+			서버가 다시 보내고 그 뒤에는 멈춥니다. `EMAIL_NOT_CONFIGURED`·`FAX_NOT_CONFIGURED`·`ORDER_CONTACT_MISSING`은 설정이나 연락처를 채우면 \
+			서버가 보냅니다. 멈춘 라인은 새 라인의 마감을 앞당기지 않습니다.
+			- `unknown`(`RESULT_UNKNOWN`)은 보내는 중에 응답이 끊겨 갔는지 알 수 없는 라인이라 서버가 다시 보내지 않습니다. 발주번호로 발주처에 확인해 \
+			받았으면 발주 전송 표시를, 받지 못했으면 `confirmedNotReceived: true`로 재전송을 부릅니다.
+			- 재전송 `POST /api/v1/admin/purchase-orders/resend`는 `supplierId`와 라인 키(500개까지)를 받아 발주서 한 장으로 바로 보냅니다. \
+			보내지 못해도 200이고 결과는 `deliveryStatus`·`failureReason`입니다. 건너뛴 이유는 `ALREADY_SENT`·`IN_PROGRESS`·\
+			`CONFIRMATION_REQUIRED`·`NOT_FAILED`(아직 보내 보지 않아 마감 때 자동으로 보냄)·`NOT_WAITING`·`SUPPLIER_UNASSIGNED`·\
+			`SUPPLIER_MISMATCH`·`NOT_FOUND`입니다.
+			- 관리자가 직접 발주했으면 `POST /api/v1/admin/purchase-orders/mark-sent`에 라인 키(500개까지)와 `supplierId`를 보내 발주 전송 표시를 합니다. \
 			`waiting` 라인만 `sentAt`을 기록하고(`updated`), 이미 보낸 라인은 다시 기록하지 않고 `skippedLines`에 `ALREADY_SENT`로 돌려주므로 \
-			응답을 받지 못했으면 같은 요청을 다시 보내도 됩니다. 그 밖에 건너뛴 이유는 `NOT_WAITING`·`SUPPLIER_UNASSIGNED`·\
+			응답을 받지 못했으면 같은 요청을 다시 보내도 됩니다. 그 밖에 건너뛴 이유는 `NOT_WAITING`(서버가 보내는 중인 라인 포함)·`SUPPLIER_UNASSIGNED`·\
 			`SUPPLIER_MISMATCH`·`NOT_FOUND`입니다.
 
 			#### 이벤트
@@ -495,7 +509,7 @@ final class OpenApiGuide {
 			비우면 "관리자 지급"·"관리자 차감"입니다. 잔액보다 많이 빼면 409(`POINTS_INSUFFICIENT`)입니다.
 
 			#### 서버에 없는 기능 (real 모드에서는 메뉴를 숨깁니다)
-			서버가 발주처에 직접 하는 발주서 전송(메일·팩스)과 자동 발주(보낸 사실은 발주 관리의 발주 전송 표시로 기록), \
+			팩스 발주(팩스 업체를 정하기 전이라 팩스 발주처는 `FAX_NOT_CONFIGURED`로 남음), \
 			일부 상품 취소, 회수 택배 자동 접수(송장은 직접 입력), \
 			부분 반품으로 무료배송 기준 아래가 된 주문의 처음 배송비 다시 받기, 구매 적립·적립금 자동 소멸, \
 			옵션 그룹, 상품별 구매 안내, \

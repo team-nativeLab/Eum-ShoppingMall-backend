@@ -182,6 +182,13 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 - **수신 방식:** `EMAIL`이면 `orderEmail`, `FAX`면 `orderFax`가 필요합니다(없으면 400 `SUPPLIER_ORDER_CONTACT_REQUIRED`). 수신 방식에 맞지 않는 쪽 값은 저장하지 않습니다.
 - **상품 연결:** 관리자 상품 등록·수정에 `supplierId`를 보냅니다. 없는 발주처는 404(`SUPPLIER_NOT_FOUND`)이고, 관리자 상품 응답에만 `supplierId`가 있습니다. 상품(삭제 처리된 상품 포함)에 연결된 발주처는 지울 수 없습니다(409 `SUPPLIER_IN_USE`).
 - **발주 관리:** `GET /api/v1/admin/purchase-orders`가 결제가 끝난 주문의 품목을 발주처별로 묶어 줍니다. `supplierId`, `purchaseStage`, `orderStatus`, `orderedFrom`·`orderedTo`(한국 날짜, 양 끝 포함), `keyword`(주문번호·상품명·옵션명)로 좁힐 수 있고 조건은 모두 맞아야 합니다(#313). 수집 창은 조건과 상관없이 발주처의 모든 수집 대상으로 계산합니다. 발주를 보낸 라인은 `POST /api/v1/admin/purchase-orders/mark-sent`로 기록합니다.
+- **자동 발주(#314):** 모든 발주처가 대상이고 `autoOrderEnabled`는 늘 true입니다(다른 값을 보내도 바뀌지 않습니다). 가장 오래된 미발주 라인의 주문 시각 + `orderDeadlineDays`가 지나면 서버가 5분 안에 그때까지 모인 라인을 발주처별 한 건으로 묶어 `orderChannel`에 따라 이메일이나 팩스로 보냅니다. 발주서에는 상품명·옵션명·수량·주문번호만 있고 주문자와 받는 사람의 정보는 넣지 않습니다.
+  - **보낸 라인만 `sentAt`을 기록합니다.** 보내기 직전에 주문을 잠그고 다시 확인해, 취소를 신청했거나 취소된 주문과 발주처가 바뀐 상품은 뺍니다. 발주처를 정하지 않은 라인은 보내지 않고 `supplierId`가 null인 묶음에 따로 보입니다.
+  - **결과 확인:** 라인의 `deliveryStatus`(`sending`·`sent`·`failed`·`unknown`), `failureReason`, `attemptCount`, `lastAttemptedAt`, `deliveryNumber`. 실패하면 담당자 알림도 갑니다.
+  - **다시 보내기:** 서버가 거절한 전송(`SEND_REJECTED`)은 10분 간격으로 모두 3번까지 스스로 다시 보냅니다. 메일·팩스 설정이나 받을 주소가 없어 못 보낸 라인은 횟수에 세지 않고, 채우면 다음 차례에 보냅니다. 갔는지 알 수 없는 전송(`unknown`, 본문을 보낸 뒤 응답이 끊긴 경우)은 두 번 갈 수 있어 스스로 다시 보내지 않습니다.
+  - **재전송:** `POST /api/v1/admin/purchase-orders/resend`(`supplierId`, `lineKeys`). 보내지 못한 라인만 보냅니다. `unknown` 라인은 발주처에 받지 못했다고 확인한 뒤 `confirmedNotReceived: true`로 보냅니다.
+  - **설정:** `PURCHASE_ORDER_AUTO_SEND_ENABLED`(기본 true). false면 자동으로 보내지 않고 모아 두며, 다시 켜면 그동안 모인 라인을 보냅니다. 이메일은 `MAIL_HOST` 메일 서버로 보냅니다. **팩스는 업체를 정하지 않아 아직 보내지 못하고** `FAX_NOT_CONFIGURED`로 남습니다.
+  - **되돌리기:** 이전 서버는 `purchase_order_delivery`를 쓰지 않으므로 그대로 되돌릴 수 있습니다. 꺼져 있던 발주처의 ID는 `supplier_auto_order_backup`에 있습니다.
 - **개인정보:** 담당자 연락처가 보이는 목록 조회는 감사 로그에 남깁니다(`ApiPolicy.AUDITED_READS`).
 
 ## 상품 문의
