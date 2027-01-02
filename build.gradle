@@ -26,6 +26,8 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-data-redis'
 	implementation 'org.springframework.boot:spring-boot-starter-flyway'
 	implementation 'org.springframework.boot:spring-boot-starter-mail'
+	// 메일 서버의 거절 코드를 읽어 발주 메일이 가지 않은 것이 확실한지 가린다(#314). 이미 실행에 쓰는 라이브러리이고 버전은 스프링 부트가 정한다.
+	implementation 'org.eclipse.angus:angus-mail'
 	implementation 'org.springframework.boot:spring-boot-starter-security'
 	implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
 	implementation 'org.springframework.boot:spring-boot-starter-validation'

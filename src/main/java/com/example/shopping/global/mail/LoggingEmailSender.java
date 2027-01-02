@@ -13,6 +13,11 @@ class LoggingEmailSender implements EmailSender {
 	private static final Logger log = LoggerFactory.getLogger(LoggingEmailSender.class);
 
 	@Override
+	public boolean isConfigured() {
+		return false;
+	}
+
+	@Override
 	public void send(String to, String subject, String text) {
 		log.warn("메일 서버 설정(MAIL_HOST)이 없어 메일을 보내지 않았습니다: subject={}", subject);
 	}
