@@ -1,6 +1,7 @@
 package com.example.shopping;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -78,6 +79,45 @@ class SupplierApiTests {
 	}
 
 	@Test
+	void 나눈_주소를_저장하고_한_줄_주소는_이어_준다() throws Exception {
+		// 나눠 적지 않은 기존 발주처는 나눈 주소가 null이고 한 줄 주소만 있다.
+		long id = idOf(create(SUPPLIER).andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.address").value("경기도 안산시"))
+				.andExpect(jsonPath("$.data.postalCode").value(nullValue()))
+				.andExpect(jsonPath("$.data.address1").value(nullValue()))
+				.andExpect(jsonPath("$.data.address2").value(nullValue())));
+		// 새 화면이 나눈 칸을 비운 채 저장해도 기존 한 줄 주소는 남는다.
+		change(id, withAddress("\"postalCode\":\"\",\"address1\":\"\",\"address2\":\"\""))
+				.andExpect(jsonPath("$.data.address").value("경기도 안산시"));
+
+		change(id, withAddress("\"postalCode\":\"15588\",\"address1\":\" 경기도 안산시 단원구 산단로 1 \",\"address2\":\"2층\""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.postalCode").value("15588"))
+				.andExpect(jsonPath("$.data.address1").value("경기도 안산시 단원구 산단로 1"))
+				.andExpect(jsonPath("$.data.address2").value("2층"))
+				.andExpect(jsonPath("$.data.address").value("경기도 안산시 단원구 산단로 1 2층"));
+		// 나눈 주소를 모르는 이전 화면이 받은 한 줄 주소를 그대로 저장하면 나눈 주소도 남는다.
+		change(id, withAddress("\"address\":\"경기도 안산시 단원구 산단로 1 2층\""))
+				.andExpect(jsonPath("$.data.postalCode").value("15588"));
+		// 보낸 칸만 바꾸고 빈 문자열은 지운다. 이어 준 한 줄 주소를 그대로 돌려보내도 옛 주소가 남지 않는다.
+		change(id, withAddress("\"address\":\"경기도 안산시 단원구 산단로 1 2층\",\"address1\":\"서울시 중구 1\",\"address2\":\"\""))
+				.andExpect(jsonPath("$.data.postalCode").value("15588"))
+				.andExpect(jsonPath("$.data.address1").value("서울시 중구 1"))
+				.andExpect(jsonPath("$.data.address2").value(nullValue()))
+				.andExpect(jsonPath("$.data.address").value("서울시 중구 1"));
+		// 이전 화면이 한 줄 주소를 바꾸면 맞지 않는 나눈 주소는 비운다.
+		change(id, SUPPLIER).andExpect(jsonPath("$.data.address").value("경기도 안산시"))
+				.andExpect(jsonPath("$.data.postalCode").value(nullValue()))
+				.andExpect(jsonPath("$.data.address1").value(nullValue()));
+
+		for (String wrong : new String[] { "\"postalCode\":\"1558\"", "\"postalCode\":\"15-588\"",
+				"\"address1\":\"" + "가".repeat(201) + "\"", "\"address2\":\"" + "가".repeat(201) + "\"" }) {
+			create(withAddress(wrong)).andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+		}
+	}
+
+	@Test
 	void 상품에_발주처를_지정하고_연결된_발주처는_지울_수_없다() throws Exception {
 		long supplier = idOf(create(SUPPLIER));
 		long other = idOf(create(SUPPLIER.replace("세이프산업", "워크핏")));
@@ -112,6 +152,15 @@ class SupplierApiTests {
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsString();
 		assertThat(customer).doesNotContain("supplier");
+	}
+
+	private static String withAddress(String fields) {
+		return SUPPLIER.replace("\"address\":\"경기도 안산시\"", fields);
+	}
+
+	private ResultActions change(long id, String body) throws Exception {
+		return mockMvc.perform(put("/api/v1/admin/suppliers/{id}", id).contentType(MediaType.APPLICATION_JSON)
+				.content(body));
 	}
 
 	private ResultActions create(String body) throws Exception {
