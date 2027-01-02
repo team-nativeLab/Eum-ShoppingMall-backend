@@ -55,10 +55,10 @@ class PurchaseOrderApiTests {
 		adminId = insertMember("po-admin@example.com", "ADMIN");
 		buyerId = insertMember("po-buyer@example.com", "USER");
 		// 등록 순서대로 ID가 커진다. 목록은 최근 등록 순(ID 역순)이다.
-		closedSupplier = insertSupplier("마감발주처", 2, false);
-		autoSupplier = insertSupplier("자동발주처", 2, true);
-		freshSupplier = insertSupplier("새발주처", 14, false);
-		emptySupplier = insertSupplier("빈발주처", 3, false);
+		closedSupplier = insertSupplier("마감발주처", 2);
+		autoSupplier = insertSupplier("자동발주처", 2);
+		freshSupplier = insertSupplier("새발주처", 14);
+		emptySupplier = insertSupplier("빈발주처", 3);
 	}
 
 	@Test
@@ -93,7 +93,7 @@ class PurchaseOrderApiTests {
 
 		Map<String, Object> empty = groups.get(0);
 		assertThat(empty).containsEntry("supplierId", (int) emptySupplier).containsEntry("orderDeadlineDays", 3)
-				.containsEntry("autoOrderEnabled", false).containsEntry("windowState", "empty")
+				.containsEntry("autoOrderEnabled", true).containsEntry("windowState", "empty")
 				.containsEntry("windowStartedAt", null).containsEntry("windowClosesAt", null);
 		assertThat((List<Object>) empty.get("lines")).isEmpty();
 
@@ -112,10 +112,10 @@ class PurchaseOrderApiTests {
 		assertThat(waiting.get("orderedAt").toString()).endsWith("+09:00");
 		assertThat(fresh.get("windowStartedAt")).isEqualTo(waiting.get("orderedAt"));
 
-		// 3일 전 주문 + 기한 2일: 자동 발주 설정이면 auto_target, 아니면 closed
+		// 3일 전 주문 + 기한 2일: 마감이 지났으면 모두 auto_target이다(#314).
 		assertThat(groups.get(2)).containsEntry("windowState", "auto_target").containsEntry("autoOrderEnabled", true);
 		Map<String, Object> closed = groups.get(3);
-		assertThat(closed).containsEntry("windowState", "closed");
+		assertThat(closed).containsEntry("windowState", "auto_target").containsEntry("autoOrderEnabled", true);
 		List<Map<String, Object>> closedLines = (List<Map<String, Object>>) closed.get("lines");
 		// 취소한 품목은 빠지지만 라인 번호는 차지한다(주문 상세의 품목 순서와 같다).
 		assertThat(closedLines).hasSize(1);
@@ -127,7 +127,8 @@ class PurchaseOrderApiTests {
 
 		Map<String, Object> unassigned = groups.get(4);
 		assertThat(unassigned).containsEntry("supplierId", null).containsEntry("orderDeadlineDays", null)
-				.containsEntry("windowClosesAt", null).containsEntry("windowState", "waiting");
+				.containsEntry("windowClosesAt", null).containsEntry("windowState", "waiting")
+				.containsEntry("autoOrderEnabled", false);
 		assertThat((List<Object>) unassigned.get("lines")).hasSize(1);
 	}
 
@@ -264,7 +265,7 @@ class PurchaseOrderApiTests {
 	}
 
 	@Test
-	void 발주처의_마감_기한과_자동_발주_설정은_보낸_때만_바뀌고_새_발주처는_기본값이다() throws Exception {
+	void 발주처의_마감_기한은_보낸_때만_바뀌고_자동_발주는_늘_켜져_있다() throws Exception {
 		String base = """
 				"companyName":"설정발주처","contactName":"김담당","contactPhone":"02-1234-5678",
 				"contactEmail":"po@example.com","orderChannel":"EMAIL","orderEmail":"order@example.com"
@@ -273,12 +274,12 @@ class PurchaseOrderApiTests {
 						.contentType(MediaType.APPLICATION_JSON).content("{" + base + "}"))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.data.orderDeadlineDays").value(2))
-				.andExpect(jsonPath("$.data.autoOrderEnabled").value(false))
+				.andExpect(jsonPath("$.data.autoOrderEnabled").value(true))
 				.andReturn().getResponse().getContentAsString();
 		long id = ((Number) JsonPath.read(created, "$.data.id")).longValue();
 		mockMvc.perform(put("/api/v1/admin/suppliers/{id}", id).with(admin())
 						.contentType(MediaType.APPLICATION_JSON)
-						.content("{" + base + ",\"orderDeadlineDays\":5,\"autoOrderEnabled\":true}"))
+						.content("{" + base + ",\"orderDeadlineDays\":5,\"autoOrderEnabled\":false}"))
 				.andExpect(jsonPath("$.data.orderDeadlineDays").value(5))
 				.andExpect(jsonPath("$.data.autoOrderEnabled").value(true));
 		// 이 값을 모르는 화면이 저장해도 설정은 그대로다.
@@ -329,13 +330,13 @@ class PurchaseOrderApiTests {
 		return jdbcTemplate.queryForObject("select id from member where email = ?", Long.class, email);
 	}
 
-	private long insertSupplier(String name, int deadlineDays, boolean autoOrder) {
+	private long insertSupplier(String name, int deadlineDays) {
 		jdbcTemplate.update("""
 				insert into supplier (company_name, contact_name, contact_phone, contact_email, order_channel, order_email,
 				                      address, memo, order_deadline_days, auto_order_enabled, created_at, updated_at)
-				values (?, '담당자', '02-0000-0000', 'supplier@example.com', 'EMAIL', 'order@example.com', '', '', ?, ?,
+				values (?, '담당자', '02-0000-0000', 'supplier@example.com', 'EMAIL', 'order@example.com', '', '', ?, true,
 				        now(), now())
-				""", name, deadlineDays, autoOrder);
+				""", name, deadlineDays);
 		return jdbcTemplate.queryForObject("select id from supplier where company_name = ?", Long.class, name);
 	}
 

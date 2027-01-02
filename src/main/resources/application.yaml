@@ -271,6 +271,10 @@ app:
           ssl:
             enable: true
           timeout: 5000
+  purchase-order:
+    # 마감이 지난 발주를 서버가 발주처에 자동으로 보낼지(#314). false면 보내지 않고 모아 두며, 다시 켜면 모인 라인을 보낸다.
+    # 관리자 재전송은 이 값과 상관없이 동작한다.
+    auto-send-enabled: ${PURCHASE_ORDER_AUTO_SEND_ENABLED:true}
   cache:
     # 공개 상품 조회의 공유 Redis 캐시 TTL (초)
     product-ttl-seconds: ${PRODUCT_READ_CACHE_TTL_SECONDS:60}
