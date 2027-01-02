@@ -76,8 +76,7 @@ public class AdminSupplierService {
 		return new Supplier.Fields(request.companyName().trim(), request.contactName().trim(),
 				request.contactPhone().trim(), request.contactEmail().trim(), request.orderChannel(), orderEmail,
 				orderFax, trim(request.address()), text(request.memo()), request.orderDeadlineDays(),
-				request.autoOrderEnabled(), trim(request.postalCode()), trim(request.address1()),
-				trim(request.address2()));
+				trim(request.postalCode()), trim(request.address1()), trim(request.address2()));
 	}
 
 	/** 보내지 않은 값(null)은 그대로 넘긴다. */

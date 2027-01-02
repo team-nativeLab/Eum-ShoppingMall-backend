@@ -78,10 +78,10 @@ public class Supplier extends BaseTimeEntity {
 	@Column(name = "order_deadline_days", nullable = false)
 	private int orderDeadlineDays = DEFAULT_ORDER_DEADLINE_DAYS;
 
-	// 수집 창이 닫히면 자동 발주 대상(auto_target)으로 표시할지. 서버가 실제로 발주를 보내지는 않는다.
-	@ColumnDefault("false")
+	// 모든 발주처를 자동 발주로 처리하므로 늘 true다(#314). 이전 서버로 되돌려도 같은 뜻으로 읽히도록 칸은 남겨 둔다.
+	@ColumnDefault("true")
 	@Column(name = "auto_order_enabled", nullable = false)
-	private boolean autoOrderEnabled;
+	private boolean autoOrderEnabled = true;
 
 	/** 발주처에 기한 값을 주지 않았을 때의 마감 기한(일). 웹 발주 관리 화면과 같은 값이다. */
 	public static final int DEFAULT_ORDER_DEADLINE_DAYS = 2;
@@ -109,9 +109,7 @@ public class Supplier extends BaseTimeEntity {
 		if (fields.orderDeadlineDays() != null) {
 			this.orderDeadlineDays = fields.orderDeadlineDays();
 		}
-		if (fields.autoOrderEnabled() != null) {
-			this.autoOrderEnabled = fields.autoOrderEnabled();
-		}
+		this.autoOrderEnabled = true;
 	}
 
 	/**
@@ -158,13 +156,11 @@ public class Supplier extends BaseTimeEntity {
 
 	/**
 	 * @param orderDeadlineDays 발주 수집 마감 기한(일). null이면 그대로(새 발주처는 2일)
-	 * @param autoOrderEnabled  자동 발주 대상 표시. null이면 그대로(새 발주처는 false)
 	 * @param address           한 줄 주소. 보내지 않았으면 null
 	 * @param postalCode        우편번호. null이면 그대로, 빈 문자열이면 지운다(address1·address2도 같다).
 	 */
 	public record Fields(String companyName, String contactName, String contactPhone, String contactEmail,
 			SupplierOrderChannel orderChannel, String orderEmail, String orderFax, String address, String memo,
-			Integer orderDeadlineDays, Boolean autoOrderEnabled, String postalCode, String address1,
-			String address2) {
+			Integer orderDeadlineDays, String postalCode, String address1, String address2) {
 	}
 }

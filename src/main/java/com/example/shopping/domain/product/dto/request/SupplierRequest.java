@@ -27,8 +27,7 @@ import jakarta.validation.constraints.Size;
  *                     나눈 주소 없이 이 값만 다르게 보내면 저장된 나눈 주소는 맞지 않으므로 비운다.
  * @param memo         관리자 메모. 없으면 빈 문자열
  * @param orderDeadlineDays 발주 수집 마감 기한(일, 정수 1~14). 보내지 않으면 새 발주처는 2일, 수정은 지금 값 그대로
- * @param autoOrderEnabled  수집 창이 닫히면 발주 관리에서 자동 발주 대상(auto_target)으로 표시할지. 실제로 발주를 보내지는 않는다.
- *                          보내지 않으면 새 발주처는 false, 수정은 지금 값 그대로
+ * @param autoOrderEnabled  더 쓰지 않는다. 모든 발주처를 자동 발주로 처리하므로 어떤 값을 보내도 true로 저장한다(#314).
  * @param postalCode   우편번호(숫자 5자리, #313). 보내지 않거나 null이면 지금 값 그대로, 빈 문자열이면 지운다.
  * @param address1     기본 주소(200자 이하, #313). 보내지 않거나 null이면 지금 값 그대로, 빈 문자열이면 지운다.
  * @param address2     상세 주소(200자 이하, #313). 보내지 않거나 null이면 지금 값 그대로, 빈 문자열이면 지운다.
