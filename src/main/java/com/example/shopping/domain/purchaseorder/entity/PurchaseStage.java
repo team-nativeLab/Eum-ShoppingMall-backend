@@ -1,6 +1,8 @@
 package com.example.shopping.domain.purchaseorder.entity;
 
 import com.example.shopping.domain.order.entity.OrderStatus;
+import com.example.shopping.global.exception.BusinessException;
+import com.example.shopping.global.exception.ErrorCode;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 /**
@@ -26,6 +28,16 @@ public enum PurchaseStage {
 	@JsonValue
 	public String value() {
 		return value;
+	}
+
+	/** API 값(waiting 등)으로 찾는다. 없는 값이면 400(INVALID_INPUT) */
+	public static PurchaseStage fromValue(String value) {
+		for (PurchaseStage candidate : values()) {
+			if (candidate.value.equals(value)) {
+				return candidate;
+			}
+		}
+		throw new BusinessException(ErrorCode.INVALID_INPUT);
 	}
 
 	/** 발주 관리 대상이 아닌 주문 상태면 null */

@@ -97,13 +97,21 @@ public final class PurchaseOrderGrouping {
 		return orderId + ":" + lineIndex;
 	}
 
+	/** 조건 없이 모두 묶는다. */
+	public static List<PurchaseOrderGroupResponse> group(List<SupplierInfo> suppliers, List<Line> lines,
+			LocalDateTime now) {
+		return group(suppliers, lines, now, PurchaseOrderFilter.NONE);
+	}
+
 	/**
 	 * @param suppliers 발주처 목록(묶음 순서 그대로)
 	 * @param lines     발주 관리에 보이는 라인
 	 * @param now       수집 창 마감을 판정할 현재 시각(서버 시간대)
+	 * @param filter    조회 조건(#313). 묶음의 lines만 고르고, 수집 창은 그 발주처의 모든 라인으로 계산해 조건과 상관없이 같다.
+	 *                  라인 조건이 있으면 맞는 라인이 없는 묶음은 뺀다.
 	 */
 	public static List<PurchaseOrderGroupResponse> group(List<SupplierInfo> suppliers, List<Line> lines,
-			LocalDateTime now) {
+			LocalDateTime now, PurchaseOrderFilter filter) {
 		Set<Long> supplierIds = suppliers.stream().map(SupplierInfo::id).collect(Collectors.toSet());
 		Map<Long, List<Line>> bySupplier = new HashMap<>();
 		List<Line> unassigned = new ArrayList<>();
@@ -116,19 +124,27 @@ public final class PurchaseOrderGrouping {
 		}
 		List<PurchaseOrderGroupResponse> groups = new ArrayList<>();
 		for (SupplierInfo supplier : suppliers) {
-			groups.add(group(supplier.id(), supplier.name(), supplier.orderDeadlineDays(), supplier.autoOrderEnabled(),
-					bySupplier.getOrDefault(supplier.id(), List.of()), now));
+			if (filter.matchesSupplier(supplier.id())) {
+				groups.add(group(supplier.id(), supplier.name(), supplier.orderDeadlineDays(),
+						supplier.autoOrderEnabled(), bySupplier.getOrDefault(supplier.id(), List.of()), now, filter));
+			}
 		}
-		if (!unassigned.isEmpty()) {
-			groups.add(group(null, UNASSIGNED_SUPPLIER_NAME, null, false, unassigned, now));
+		if (!unassigned.isEmpty() && filter.matchesSupplier(null)) {
+			groups.add(group(null, UNASSIGNED_SUPPLIER_NAME, null, false, unassigned, now, filter));
+		}
+		if (filter.selectsLines()) {
+			groups.removeIf(group -> group.lines().isEmpty());
 		}
 		return groups;
 	}
 
 	private static PurchaseOrderGroupResponse group(Long supplierId, String supplierName, Integer orderDeadlineDays,
-			boolean autoOrderEnabled, List<Line> lines, LocalDateTime now) {
+			boolean autoOrderEnabled, List<Line> lines, LocalDateTime now, PurchaseOrderFilter filter) {
 		List<Line> sorted = lines.stream().sorted(LINE_ORDER).toList();
-		List<PurchaseOrderLineResponse> responses = sorted.stream().map(PurchaseOrderGrouping::response).toList();
+		List<PurchaseOrderLineResponse> responses = sorted.stream()
+				.filter(filter::matches)
+				.map(PurchaseOrderGrouping::response)
+				.toList();
 		LocalDateTime windowStartedAt = sorted.stream()
 				.filter(line -> line.stage() == PurchaseStage.WAITING)
 				.map(Line::orderedAt)
