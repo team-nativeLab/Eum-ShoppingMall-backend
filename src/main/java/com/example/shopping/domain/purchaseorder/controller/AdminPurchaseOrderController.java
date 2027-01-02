@@ -12,10 +12,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.shopping.domain.purchaseorder.dto.request.PurchaseOrderMarkSentRequest;
+import com.example.shopping.domain.purchaseorder.dto.request.PurchaseOrderResendRequest;
 import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderGroupResponse;
 import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderMarkSentResponse;
+import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderResendResponse;
 import com.example.shopping.domain.purchaseorder.service.AdminPurchaseOrderService;
 import com.example.shopping.domain.purchaseorder.service.PurchaseOrderFilter;
+import com.example.shopping.domain.purchaseorder.service.PurchaseOrderResendService;
 import com.example.shopping.global.exception.ApiErrorCodes;
 import com.example.shopping.global.exception.ErrorCode;
 import com.example.shopping.global.response.ApiResponse;
@@ -28,7 +31,7 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * 관리자 발주 관리(1-1). ADMIN·SUPER_ADMIN만 부른다. 결제가 끝난 주문(paid·preparing·shipping·delivered)의 품목을 발주처별로 모아 보고,
- * 발주를 보낸 라인을 기록한다. 발주처는 지금 상품에 연결된 발주처이며, 서버가 발주처에 메일·팩스를 보내지는 않는다.
+ * 발주를 보낸 라인을 기록한다. 발주처는 지금 상품에 연결된 발주처이며, 마감이 지나면 서버가 발주처에 메일·팩스로 보낸다(#314).
  */
 @Tag(name = "발주 관리")
 @RestController
@@ -37,11 +40,15 @@ import lombok.RequiredArgsConstructor;
 public class AdminPurchaseOrderController {
 
 	private final AdminPurchaseOrderService adminPurchaseOrderService;
+	private final PurchaseOrderResendService purchaseOrderResendService;
 
 	/**
 	 * 발주처별 수집 묶음. 발주처 목록의 모든 발주처(최근 등록 순)를 주고, 수집 대상이 없는 발주처는 windowState empty다.
 	 * 상품에 발주처가 없는 라인이 있으면 supplierId null인 '발주처 미지정' 묶음을 마지막에 붙인다.
 	 * 결제 전·취소 처리 중·취소·만료 주문과 취소한 품목은 들어오지 않는다.
+	 *
+	 * <p>마감(windowClosesAt)이 지나면 서버가 5분 안에 발주처별로 묶어 보내고 성공한 라인에 sentAt을 기록한다(#314). 보내지 못한 라인은
+	 * deliveryStatus·failureReason·attemptCount·lastAttemptedAt으로 알려 준다. 발주처 미지정 라인은 보내지 않는다.
 	 *
 	 * <p>조회 조건(#313)은 모두 선택이고, 보낸 조건을 모두 만족하는 라인만 준다(AND). 조건을 보내지 않으면 전체를 준다.
 	 * 단계·주문 상태·주문일·검색어 조건이 있으면 맞는 라인이 없는 발주처 묶음은 뺀다. supplierId만 보내면 라인이 없어도 그 발주처 묶음을 준다.
@@ -80,5 +87,18 @@ public class AdminPurchaseOrderController {
 	public ApiResponse<PurchaseOrderMarkSentResponse> markSent(
 			@Valid @RequestBody PurchaseOrderMarkSentRequest request) {
 		return ApiResponse.ok(adminPurchaseOrderService.markSent(request));
+	}
+
+	/**
+	 * 발주 재전송(#314). 서버가 보내지 못한 라인(deliveryStatus가 failed)을 지금 발주서 한 장으로 다시 보낸다.
+	 * 갔는지 알 수 없는 라인(unknown)은 발주처가 받지 못한 것을 확인하고 confirmedNotReceived를 true로 보낸 때만 다시 보낸다.
+	 * 받았다고 확인했으면 이 API 대신 발주 전송 표시(mark-sent)로 기록한다.
+	 * 이미 보냈거나 보내는 중이거나 그사이 취소된 라인은 skippedLines로 돌려주므로, 같은 요청을 다시 보내도 두 번 가지 않는다.
+	 * 보내지 못해도 200이며 결과는 deliveryStatus와 failureReason에 있다. 없는 발주처면 404(SUPPLIER_NOT_FOUND)
+	 */
+	@PostMapping("/resend")
+	@ApiErrorCodes({ ErrorCode.SUPPLIER_NOT_FOUND, ErrorCode.INVALID_INPUT })
+	public ApiResponse<PurchaseOrderResendResponse> resend(@Valid @RequestBody PurchaseOrderResendRequest request) {
+		return ApiResponse.ok(purchaseOrderResendService.resend(request));
 	}
 }
