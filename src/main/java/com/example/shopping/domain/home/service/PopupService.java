@@ -18,7 +18,8 @@ import tools.jackson.core.type.TypeReference;
 @Transactional(readOnly = true)
 public class PopupService {
 
-	private static final String CACHE_KEY = "popups-v1";
+	// 응답 항목이 바뀌면 이름도 바꾼다. 배포 직후 이전 형식으로 저장된 목록을 읽지 않게 한다.
+	private static final String CACHE_KEY = "popups-v2";
 	private static final TypeReference<List<PopupResponse>> POPUP_LIST = new TypeReference<>() {};
 
 	private final PopupRepository popupRepository;

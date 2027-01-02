@@ -1,9 +1,15 @@
 package com.example.shopping.domain.home.entity;
 
+import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
 import com.example.shopping.global.entity.BaseTimeEntity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -31,6 +37,13 @@ public class Popup extends BaseTimeEntity {
 	@Column(nullable = false, length = 2000)
 	private String body;
 
+	// 사진만 보여 줄지, 글을 함께 보여 줄지(#313). IMAGE_ONLY여도 제목·본문은 지우지 않고 보관한다.
+	@Enumerated(EnumType.STRING)
+	@JdbcTypeCode(SqlTypes.VARCHAR)
+	@ColumnDefault("'IMAGE_WITH_TEXT'")
+	@Column(nullable = false, length = 20)
+	private PopupDisplayMode displayMode = PopupDisplayMode.IMAGE_WITH_TEXT;
+
 	@Column(nullable = false)
 	private boolean visible;
 
@@ -47,11 +60,13 @@ public class Popup extends BaseTimeEntity {
 		this.title = fields.title();
 		this.imageUrl = fields.imageUrl();
 		this.body = fields.body();
+		this.displayMode = fields.displayMode();
 		this.visible = fields.visible();
 		this.sortOrder = fields.sortOrder();
 	}
 
 	/** 저장할 값. 사진이 없으면 imageUrl은 null이다. */
-	public record Fields(String title, String imageUrl, String body, boolean visible, int sortOrder) {
+	public record Fields(String title, String imageUrl, String body, PopupDisplayMode displayMode, boolean visible,
+			int sortOrder) {
 	}
 }
