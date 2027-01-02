@@ -151,6 +151,50 @@ class PopupApiTests {
 	}
 
 	@Test
+	void 표시_방식을_저장하고_사진만_보이게_바꿔도_글은_보관한다() throws Exception {
+		long id = idOf(create(POPUP.replace("\"visible\":true", "\"visible\":true,\"displayMode\":\"IMAGE_WITH_TEXT\""))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.displayMode").value("IMAGE_WITH_TEXT")));
+		// 제목·내용을 빼고 사진만으로 바꾸면 저장된 글은 그대로 남는다.
+		change(id, "{\"imageUrl\":\"/files/popup.png\",\"displayMode\":\"IMAGE_ONLY\"}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.displayMode").value("IMAGE_ONLY"))
+				.andExpect(jsonPath("$.data.title").value("현장 안전용품 기획전"))
+				.andExpect(jsonPath("$.data.body").value("이번 주 안전모 10% 할인"));
+		mockMvc.perform(get("/api/v1/popups").with(anonymous()))
+				.andExpect(jsonPath("$.data[0].displayMode").value("IMAGE_ONLY"))
+				.andExpect(jsonPath("$.data[0].title").value("현장 안전용품 기획전"));
+		// 표시 방식을 모르는 이전 화면이 글을 함께 저장하면 지금 방식을 유지한다.
+		change(id, POPUP).andExpect(jsonPath("$.data.displayMode").value("IMAGE_ONLY"));
+		// 빈 문자열을 보낸 글만 지운다.
+		change(id, "{\"title\":\"\",\"imageUrl\":\"/files/popup.png\",\"displayMode\":\"IMAGE_ONLY\"}")
+				.andExpect(jsonPath("$.data.title").value(""))
+				.andExpect(jsonPath("$.data.body").value("이번 주 안전모 10% 할인"));
+	}
+
+	@Test
+	void 사진만_보여_주는_팝업은_사진이_필수이고_없는_표시_방식은_거절한다() throws Exception {
+		create("{\"title\":\"제목\",\"body\":\"내용\",\"imageUrl\":\" \",\"displayMode\":\"IMAGE_ONLY\"}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+				.andExpect(jsonPath("$.errors.length()").value(1))
+				.andExpect(jsonPath("$.errors[0].field").value("imageUrl"));
+		create("{\"imageUrl\":\"/files/popup.png\",\"displayMode\":\"VIDEO\"}").andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void 표시_방식을_보내지_않으면_내용에_맞게_정한다() throws Exception {
+		create("{\"imageUrl\":\"/files/popup.png\"}").andExpect(jsonPath("$.data.displayMode").value("IMAGE_ONLY"));
+		create("{\"title\":\"제목\",\"body\":\"내용\"}")
+				.andExpect(jsonPath("$.data.displayMode").value("IMAGE_WITH_TEXT"));
+		long id = idOf(create(POPUP).andExpect(jsonPath("$.data.displayMode").value("IMAGE_WITH_TEXT")));
+		// 이전 화면이 글을 모두 지우면 사진만, 사진을 지우면 글 포함이 된다.
+		change(id, "{\"imageUrl\":\"/files/popup.png\"}").andExpect(jsonPath("$.data.displayMode").value("IMAGE_ONLY"));
+		change(id, "{\"title\":\"제목\",\"body\":\"내용\"}")
+				.andExpect(jsonPath("$.data.displayMode").value("IMAGE_WITH_TEXT"));
+	}
+
+	@Test
 	void 팝업_사진은_참조_없는_이미지_정리가_지우지_않게_알린다() throws Exception {
 		create(POPUP).andExpect(status().isCreated());
 		create(POPUP.replace(" /files/popup.png ", "")).andExpect(status().isCreated());
@@ -171,6 +215,11 @@ class PopupApiTests {
 	void 일반_회원은_팝업을_바꿀_수_없다() throws Exception {
 		create(POPUP).andExpect(status().isForbidden());
 		mockMvc.perform(get("/api/v1/admin/popups")).andExpect(status().isForbidden());
+	}
+
+	private ResultActions change(long id, String body) throws Exception {
+		return mockMvc.perform(put("/api/v1/admin/popups/{id}", id).contentType(MediaType.APPLICATION_JSON)
+				.content(body));
 	}
 
 	private ResultActions create(String body) throws Exception {

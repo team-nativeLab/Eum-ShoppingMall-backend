@@ -30,8 +30,10 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 			MemberRole role);
 
 	/**
-	 * 상태(#231)·사업자 회원 신청 상태(#283)와 검색어는 선택 조건이다. 검색어는 이메일·이름에서 찾는다. 두 패턴은 LikePatterns로 만들고 함께 null이거나 함께 값이 있다.
+	 * 상태(#231)·사업자 회원 신청 상태(#283)와 검색어는 선택 조건이다. 검색어는 이메일·이름에서 찾고, 회원 ID는 정확히 일치할 때만 찾는다(#313). 두 패턴은 LikePatterns로 만들고 함께 null이거나 함께 값이 있다.
 	 * 이메일은 소문자로 저장하므로 이메일 패턴도 소문자로 넘긴다.
+	 *
+	 * @param memberId 검색어가 회원 ID일 수 있으면 그 번호, 아니면 null
 	 */
 	@Query("""
 			select m from Member m
@@ -39,11 +41,12 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
 			  and (:businessStatus is null or m.businessStatus = :businessStatus)
 			  and (:emailPattern is null
 			   or m.email like :emailPattern escape '\\'
-			   or m.name like :namePattern escape '\\')
+			   or m.name like :namePattern escape '\\'
+			   or m.id = :memberId)
 			""")
 	Page<Member> search(@Param("status") MemberStatus status, @Param("businessStatus") BusinessStatus businessStatus,
 			@Param("emailPattern") String emailPattern,
-			@Param("namePattern") String namePattern, Pageable pageable);
+			@Param("namePattern") String namePattern, @Param("memberId") Long memberId, Pageable pageable);
 
 	long countByRoleAndCreatedAtGreaterThanEqual(MemberRole role, LocalDateTime from);
 

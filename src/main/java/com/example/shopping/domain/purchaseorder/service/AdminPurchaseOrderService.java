@@ -18,6 +18,7 @@ import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderMarkS
 import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderMarkSentResponse.SentLine;
 import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderMarkSentResponse.SkipReason;
 import com.example.shopping.domain.purchaseorder.dto.response.PurchaseOrderMarkSentResponse.SkippedLine;
+import com.example.shopping.domain.purchaseorder.entity.PurchaseDeliveryStatus;
 import com.example.shopping.domain.purchaseorder.entity.PurchaseOrderStatus;
 import com.example.shopping.domain.purchaseorder.entity.PurchaseStage;
 import com.example.shopping.domain.purchaseorder.repository.PurchaseOrderLineRepository;
@@ -28,7 +29,7 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * 관리자 발주 관리(1-1). 결제가 끝난 주문의 품목을 발주처별로 모아 보여 주고, 발주를 보낸 라인을 기록한다.
- * 서버는 발주처에 메일·팩스를 보내지 않는다. 발주를 보낸 사실(sentAt)만 남기며, 한 번 기록한 라인은 다시 기록하지 않는다.
+ * 서버가 보내는 일은 PurchaseOrderDispatcher가 맡는다(#314). 여기서는 관리자가 직접 보낸 발주를 기록하며, 한 번 기록한 라인은 다시 기록하지 않는다.
  */
 @Service
 @RequiredArgsConstructor
@@ -38,18 +39,21 @@ public class AdminPurchaseOrderService {
 	private final PurchaseOrderLineRepository lineRepository;
 	private final SupplierRepository supplierRepository;
 
-	/** 발주처별 수집 묶음. 발주처 목록 순서(최근 등록 순)이고 미지정 묶음이 마지막이다. */
-	public List<PurchaseOrderGroupResponse> collection() {
+	/**
+	 * 발주처별 수집 묶음. 발주처 목록 순서(최근 등록 순)이고 미지정 묶음이 마지막이다.
+	 * 라인 번호와 수집 창은 주문·발주처의 모든 라인으로 정하므로, 모두 읽은 뒤에 조건에 맞는 라인만 고른다.
+	 */
+	public List<PurchaseOrderGroupResponse> collection(PurchaseOrderFilter filter) {
 		List<PurchaseOrderGrouping.SupplierInfo> suppliers = supplierRepository.findAllByOrderByIdDesc().stream()
 				.map(s -> new PurchaseOrderGrouping.SupplierInfo(s.getId(), s.getCompanyName(),
-						s.getOrderDeadlineDays(), s.isAutoOrderEnabled()))
+						s.getOrderDeadlineDays()))
 				.toList();
 		List<PurchaseOrderGrouping.Line> lines = PurchaseOrderGrouping
 				.index(lineRepository.findLinesByOrderStatus(PurchaseOrderStatus.ORDER_STATUSES))
 				.values().stream()
 				.filter(Objects::nonNull)
 				.toList();
-		return PurchaseOrderGrouping.group(suppliers, lines, LocalDateTime.now());
+		return PurchaseOrderGrouping.group(suppliers, lines, LocalDateTime.now(), filter);
 	}
 
 	/**
@@ -65,6 +69,8 @@ public class AdminPurchaseOrderService {
 		Set<Long> orderIds = request.lineKeys().stream()
 				.map(PurchaseOrderMarkSentRequest.LineKey::orderId)
 				.collect(Collectors.toSet());
+		// 서버가 같은 라인을 보내기 시작하는 것과 겹치지 않게 주문을 먼저 잠근다.
+		lineRepository.lockOrders(orderIds);
 		Map<String, PurchaseOrderGrouping.Line> lines = PurchaseOrderGrouping
 				.index(lineRepository.findLinesByOrderIds(orderIds));
 		LocalDateTime sentAt = LocalDateTime.now();
@@ -101,7 +107,8 @@ public class AdminPurchaseOrderService {
 		if (line.sentAt() != null) {
 			return SkipReason.ALREADY_SENT;
 		}
-		if (line.stage() != PurchaseStage.WAITING) {
+		if (line.stage() != PurchaseStage.WAITING || line.delivery().status() == PurchaseDeliveryStatus.SENDING) {
+			// 서버가 지금 보내는 중인 라인은 결과가 나온 뒤에 기록한다.
 			return SkipReason.NOT_WAITING;
 		}
 		if (line.supplierId() == null) {

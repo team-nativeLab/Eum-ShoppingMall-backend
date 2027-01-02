@@ -277,8 +277,11 @@ final class OpenApiGuide {
 			삭제 `DELETE /api/v1/admin/brands/{brandId}`
 			- **발주처:** 목록 `GET /api/v1/admin/suppliers`, 등록 `POST /api/v1/admin/suppliers`, \
 			수정 `PUT /api/v1/admin/suppliers/{supplierId}`, 삭제 `DELETE /api/v1/admin/suppliers/{supplierId}`. \
-			수집 마감 기한·자동 발주 표시는 발주처의 `orderDeadlineDays`(1~14일, 기본 2)·`autoOrderEnabled`입니다.
-			- **발주 관리:** 발주처별 수집 묶음 `GET /api/v1/admin/purchase-orders`, \
+			수집 마감 기한은 발주처의 `orderDeadlineDays`(1~14일, 기본 2)입니다. 모든 발주처가 자동 발주라 `autoOrderEnabled`는 \
+			늘 true이고, 요청에 보낸 값은 무시합니다(#314). \
+			주소는 `postalCode`·`address1`·`address2`로 나눠 보내고(#313), 나눠 적지 않은 기존 발주처는 셋 다 null이고 한 줄 `address`만 있습니다.
+			- **발주 관리:** 발주처별 수집 묶음 `GET /api/v1/admin/purchase-orders`(발주처·단계·주문 상태·주문일·검색어로 조회), \
+			발주 재전송 `POST /api/v1/admin/purchase-orders/resend`, \
 			발주 전송 표시 `POST /api/v1/admin/purchase-orders/mark-sent`
 			- **주문:** 목록 `GET /api/v1/admin/orders`, 상세 `GET /api/v1/admin/orders/{orderId}`, \
 			상태 변경·송장 등록 `PATCH /api/v1/admin/orders/{orderId}`, 취소 `POST /api/v1/admin/orders/{orderId}/cancel` \
@@ -287,7 +290,7 @@ final class OpenApiGuide {
 			처리 중·거절·메모·송장 `PATCH /api/v1/admin/claims/{claimId}`, \
 			반품 환불 예정 금액 `GET /api/v1/admin/claims/{claimId}/refund-preview`, \
 			완료(취소·반품 환불·교환) `POST /api/v1/admin/claims/{claimId}/complete`
-			- **회원:** 목록 `GET /api/v1/admin/users`, 상세 `GET /api/v1/admin/users/{userId}`, \
+			- **회원:** 목록 `GET /api/v1/admin/users`(`keyword`는 이메일·이름의 일부 또는 정확한 회원 ID), 상세 `GET /api/v1/admin/users/{userId}`, \
 			정지·해제 `PATCH /api/v1/admin/users/{userId}/status`, 역할 변경 `PATCH /api/v1/admin/users/{userId}/role`, \
 			사업자 회원 승인·반려 `PATCH /api/v1/admin/users/{userId}/business`(확인할 신청은 목록의 `businessStatus=PENDING`), \
 			관리자 OTP 초기화 `DELETE /api/v1/admin/users/{userId}/mfa`(SUPER_ADMIN만 다른 ADMIN을 초기화, 자기 자신·USER·SUPER_ADMIN 대상 금지; Refresh·Access 세션 무효화; ADMIN_MFA_REQUIRED=true이면 다음 로그인에서 재등록)
@@ -315,8 +318,8 @@ final class OpenApiGuide {
 			이미지를 바꾸지 않으면 `image` 없이). 배너 등록·삭제와 순서·노출·이동 주소는 없고, \
 			고객 홈 `banners`에는 이미지를 올린 칸만 칸 번호(`slot`) 순서로 `imageUrl`·`title`·`description`과 함께 나옵니다.
 			- **팝업:** 목록 `GET /api/v1/admin/popups`, 등록 `POST /api/v1/admin/popups`, 수정 `PUT /api/v1/admin/popups/{popupId}`, \
-			삭제 `DELETE /api/v1/admin/popups/{popupId}`. 사진이 있으면 `title`·`body`는 빼도 되고 빈 문자열로 저장됩니다. \
-			사진이 없으면 둘 다 필수입니다.
+			삭제 `DELETE /api/v1/admin/popups/{popupId}`. 표시 방식 `displayMode`(#313)가 `IMAGE_ONLY`면 사진만 보이고 `imageUrl`이 필수이며, \
+			`title`·`body`를 빼면 저장된 글을 그대로 보관합니다. `IMAGE_WITH_TEXT`면 글을 함께 보이고, 사진이 없으면 `title`·`body`가 둘 다 필수입니다.
 			- **이벤트:** 목록 `GET /api/v1/admin/events`, 등록 `POST /api/v1/admin/events`, 수정 `PUT /api/v1/admin/events/{eventId}`, \
 			삭제 `DELETE /api/v1/admin/events/{eventId}`
 			- **추천 검색어:** `GET /api/v1/admin/search/recommended-keywords`, `PUT /api/v1/admin/search/recommended-keywords`
@@ -356,12 +359,15 @@ final class OpenApiGuide {
 			- 삭제는 `DELETE /api/v1/admin/products/{productId}`이고 상태가 `DELETED`가 되어 목록 기본값에서 빠집니다. \
 			등록·수정 요청에 `DELETED`를 보내면 400입니다.
 			- "숨김이면서 품절" 같은 조합은 없습니다. 숨겼던 상품을 다시 보이게 할 때 `ON_SALE`이나 `SOLD_OUT`을 고릅니다.
-			- 금액 공개 여부 `priceVisible`은 상태와 따로입니다. false면 고객에게 금액을 숨기고 주문 대신 견적 문의를 받습니다.
+			- 금액은 늘 보이는 것이 기본입니다(#313). 등록·수정에서 `priceVisible`을 빼면 true로 저장하고, false를 보낸 상품만 \
+			고객에게 금액을 숨기고 주문 대신 견적 문의를 받습니다.
 
 			#### 가격·옵션·재고
 			- `basePrice`는 대표 판매가로 옵션이 없는 상품의 가격입니다. 판매 중인 옵션이 있으면 고객 화면의 `price`·가격대 필터·가격순 정렬·할인 판정은 \
 			가장 낮은 옵션 가격을 씁니다(#305). `listPrice`는 정가(판매가보다 높으면 할인 표시)입니다. \
 			주문 단가는 옵션(SKU)의 `price`(기본가 대비 추가금이 아니라 최종 단가)입니다. `priceVisible`이 false면 고객 응답에서 가격은 null입니다.
+			- 옵션 사진은 `skus[].imageUrl`(#313)입니다. `POST /api/v1/uploads`가 돌려준 주소만 받고(다른 주소는 400 `INVALID_IMAGE_URL`), \
+			옵션 수정에서 빼면 그대로 두고 null을 보내면 지웁니다. 사진이 없는 옵션은 null입니다.
 			- 옵션은 이름(`optionName`) 하나뿐이고 옵션 그룹은 없습니다. 사이즈·색상 조합은 "블랙 / L"처럼 이름에 씁니다.
 			- 고객 상세 `skus`에는 판매 중(`active`) 옵션만 나오며 `skus[].soldOut`은 해당 SKU 재고가 0 이하인지입니다. 상품 `soldOut`은 관리자가 품절로 지정했거나 판매 중 SKU가 전부 품절일 때 true입니다. \
 			주문 가능 여부는 서버가 다시 확인하고 주문 생성 시 재고를 예약 차감합니다. 결제 대기 만료·취소가 완료되면 재고를 복구합니다. 관리자는 비활성 옵션까지 볼 수 있고 `stock`은 현재 수량입니다.
@@ -428,16 +434,31 @@ final class OpenApiGuide {
 			- `GET /api/v1/admin/purchase-orders`는 결제가 끝난 주문(`paid`·`preparing`·`shipping`·`delivered`)의 품목을 지금 상품에 연결된 \
 			발주처별로 묶어 줍니다. 발주처가 없는 상품의 품목은 `supplierId`가 null인 "발주처 미지정" 묶음에 들어갑니다. \
 			결제 전·취소 처리 중·취소·만료 주문과 취소한 품목은 들어오지 않습니다.
-			요청 필터·페이지 매김은 지원하지 않으며, 발주처별 전체 수집 목록의 `lines[]`가 주문 품목 상세입니다. 별도 단건 상세 경로는 없습니다. \
-			목록과 전송 표시 모두 ADMIN·SUPER_ADMIN 전용이고, 서버가 발주처에 메일·팩스를 직접 보내지는 않습니다.
+			- 조회 조건(#313)은 `supplierId`, `purchaseStage`, `orderStatus`, `orderedFrom`·`orderedTo`(YYYY-MM-DD, 한국 시간, 양 끝 포함), \
+			`keyword`(주문번호·상품명·옵션명)이고 모두 만족하는 라인만 줍니다. 조건이 없으면 전체를 줍니다. \
+			라인 조건에 맞는 것이 없는 묶음은 빠지고, 수집 창은 조건과 상관없이 발주처의 모든 수집 대상으로 계산합니다.
+			- 페이지 매김은 지원하지 않으며, 묶음의 `lines[]`가 주문 품목 상세입니다. 별도 단건 상세 경로는 없습니다. \
+			발주 관리 API는 모두 ADMIN·SUPER_ADMIN 전용입니다.
 			- 라인 키는 `orderId`·`lineIndex`(주문 안의 품목 순서, 0부터)입니다. `purchaseStage`는 `waiting`(결제완료·상품준비중이고 \
 			아직 보내지 않음), `sent`(보냄), `shipping`(배송중), `delivered`(배송완료)이고, `sentAt`은 보내기 전이면 null입니다.
 			- 수집 창은 수집 대상(`waiting`) 라인 중 가장 이른 주문 시각(`windowStartedAt`)부터 발주처의 `orderDeadlineDays`일 뒤 \
-			(`windowClosesAt`)까지입니다. `windowState`는 마감 전 `waiting`, 마감 뒤 `autoOrderEnabled`면 `auto_target` 아니면 `closed`, \
-			수집 대상이 없으면 `empty`입니다.
-			- 발주를 보냈으면 `POST /api/v1/admin/purchase-orders/mark-sent`에 라인 키(500개까지)와 `supplierId`를 보내 발주 전송 표시를 합니다. \
+			(`windowClosesAt`)까지입니다. `windowState`는 마감 전 `waiting`, 마감 뒤 `auto_target`, 수집 대상이 없으면 `empty`입니다. \
+			모든 발주처가 자동 발주라 `closed`는 더 나오지 않습니다(#314).
+			- 자동 발주(#314): 마감이 지나면 서버가 5분 안에 발주처별로 묶어 `orderChannel`에 따라 이메일이나 팩스로 보냅니다. \
+			보내기 직전에 취소된 주문은 빼고, 보낸 라인만 `sentAt`을 기록합니다. 발주처 미지정 라인은 보내지 않으므로 상품에 발주처를 지정해야 합니다.
+			- 전송 결과는 라인의 `deliveryStatus`(`sending`·`sent`·`failed`·`unknown`, 보내려 한 적이 없으면 null), `failureReason`, \
+			`attemptCount`, `lastAttemptedAt`, `deliveryNumber`(발주서에 적은 번호)에 있습니다. `SEND_REJECTED`는 10분 간격으로 모두 3번까지 \
+			서버가 다시 보내고 그 뒤에는 멈춥니다. `EMAIL_NOT_CONFIGURED`·`FAX_NOT_CONFIGURED`·`ORDER_CONTACT_MISSING`은 설정이나 연락처를 채우면 \
+			서버가 보냅니다. 멈춘 라인은 새 라인의 마감을 앞당기지 않습니다.
+			- `unknown`(`RESULT_UNKNOWN`)은 보내는 중에 응답이 끊겨 갔는지 알 수 없는 라인이라 서버가 다시 보내지 않습니다. 발주번호로 발주처에 확인해 \
+			받았으면 발주 전송 표시를, 받지 못했으면 `confirmedNotReceived: true`로 재전송을 부릅니다.
+			- 재전송 `POST /api/v1/admin/purchase-orders/resend`는 `supplierId`와 라인 키(500개까지)를 받아 발주서 한 장으로 바로 보냅니다. \
+			보내지 못해도 200이고 결과는 `deliveryStatus`·`failureReason`입니다. 건너뛴 이유는 `ALREADY_SENT`·`IN_PROGRESS`·\
+			`CONFIRMATION_REQUIRED`·`NOT_FAILED`(아직 보내 보지 않아 마감 때 자동으로 보냄)·`NOT_WAITING`·`SUPPLIER_UNASSIGNED`·\
+			`SUPPLIER_MISMATCH`·`NOT_FOUND`입니다.
+			- 관리자가 직접 발주했으면 `POST /api/v1/admin/purchase-orders/mark-sent`에 라인 키(500개까지)와 `supplierId`를 보내 발주 전송 표시를 합니다. \
 			`waiting` 라인만 `sentAt`을 기록하고(`updated`), 이미 보낸 라인은 다시 기록하지 않고 `skippedLines`에 `ALREADY_SENT`로 돌려주므로 \
-			응답을 받지 못했으면 같은 요청을 다시 보내도 됩니다. 그 밖에 건너뛴 이유는 `NOT_WAITING`·`SUPPLIER_UNASSIGNED`·\
+			응답을 받지 못했으면 같은 요청을 다시 보내도 됩니다. 그 밖에 건너뛴 이유는 `NOT_WAITING`(서버가 보내는 중인 라인 포함)·`SUPPLIER_UNASSIGNED`·\
 			`SUPPLIER_MISMATCH`·`NOT_FOUND`입니다.
 
 			#### 이벤트
@@ -488,7 +509,7 @@ final class OpenApiGuide {
 			비우면 "관리자 지급"·"관리자 차감"입니다. 잔액보다 많이 빼면 409(`POINTS_INSUFFICIENT`)입니다.
 
 			#### 서버에 없는 기능 (real 모드에서는 메뉴를 숨깁니다)
-			서버가 발주처에 직접 하는 발주서 전송(메일·팩스)과 자동 발주(보낸 사실은 발주 관리의 발주 전송 표시로 기록), \
+			팩스 발주(팩스 업체를 정하기 전이라 팩스 발주처는 `FAX_NOT_CONFIGURED`로 남음), \
 			일부 상품 취소, 회수 택배 자동 접수(송장은 직접 입력), \
 			부분 반품으로 무료배송 기준 아래가 된 주문의 처음 배송비 다시 받기, 구매 적립·적립금 자동 소멸, \
 			옵션 그룹, 상품별 구매 안내, \

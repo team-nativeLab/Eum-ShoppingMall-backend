@@ -141,10 +141,11 @@ class OpenApiDocsTests {
 				.andExpect(jsonPath("$.paths['/api/v1/uploads'].post.responses['413']").exists())
 				.andExpect(jsonPath("$.info.description").value(containsString("| PAID | PREPARING |")))
 				.andExpect(jsonPath("$.info.description").value(containsString("CANCEL_NOT_ALLOWED_AFTER_SHIPPING")))
-				// 발주 관리(1-1)는 있고, 서버가 발주처에 직접 보내는 발주서 전송은 없다고 안내한다.
+				// 발주 관리(1-1)와 자동 발주(#314)를 안내하고, 업체를 정하지 않은 팩스 발주는 아직 안 된다고 적는다.
 				.andExpect(jsonPath("$.info.description").value(containsString("#### 발주 관리")))
 				.andExpect(jsonPath("$.info.description").value(containsString("auto_target")))
-				.andExpect(jsonPath("$.info.description").value(containsString("발주서 전송")));
+				.andExpect(jsonPath("$.info.description").value(containsString("/api/v1/admin/purchase-orders/resend")))
+				.andExpect(jsonPath("$.info.description").value(containsString("팩스 발주(팩스 업체를 정하기 전")));
 		mockMvc.perform(get("/v3/api-docs/web"))
 				// 1-3: 구매자 사진은 고객 업로드로 올리고 fileKey를 붙인다(관리자 업로드는 쓰지 않는다).
 				.andExpect(jsonPath("$.info.description").value(containsString("`attachments[].fileKey`")))

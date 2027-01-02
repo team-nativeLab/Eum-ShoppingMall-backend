@@ -24,6 +24,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,10 +55,10 @@ class PurchaseOrderApiTests {
 		adminId = insertMember("po-admin@example.com", "ADMIN");
 		buyerId = insertMember("po-buyer@example.com", "USER");
 		// 등록 순서대로 ID가 커진다. 목록은 최근 등록 순(ID 역순)이다.
-		closedSupplier = insertSupplier("마감발주처", 2, false);
-		autoSupplier = insertSupplier("자동발주처", 2, true);
-		freshSupplier = insertSupplier("새발주처", 14, false);
-		emptySupplier = insertSupplier("빈발주처", 3, false);
+		closedSupplier = insertSupplier("마감발주처", 2);
+		autoSupplier = insertSupplier("자동발주처", 2);
+		freshSupplier = insertSupplier("새발주처", 14);
+		emptySupplier = insertSupplier("빈발주처", 3);
 	}
 
 	@Test
@@ -92,7 +93,7 @@ class PurchaseOrderApiTests {
 
 		Map<String, Object> empty = groups.get(0);
 		assertThat(empty).containsEntry("supplierId", (int) emptySupplier).containsEntry("orderDeadlineDays", 3)
-				.containsEntry("autoOrderEnabled", false).containsEntry("windowState", "empty")
+				.containsEntry("autoOrderEnabled", true).containsEntry("windowState", "empty")
 				.containsEntry("windowStartedAt", null).containsEntry("windowClosesAt", null);
 		assertThat((List<Object>) empty.get("lines")).isEmpty();
 
@@ -111,10 +112,10 @@ class PurchaseOrderApiTests {
 		assertThat(waiting.get("orderedAt").toString()).endsWith("+09:00");
 		assertThat(fresh.get("windowStartedAt")).isEqualTo(waiting.get("orderedAt"));
 
-		// 3일 전 주문 + 기한 2일: 자동 발주 설정이면 auto_target, 아니면 closed
+		// 3일 전 주문 + 기한 2일: 마감이 지났으면 모두 auto_target이다(#314).
 		assertThat(groups.get(2)).containsEntry("windowState", "auto_target").containsEntry("autoOrderEnabled", true);
 		Map<String, Object> closed = groups.get(3);
-		assertThat(closed).containsEntry("windowState", "closed");
+		assertThat(closed).containsEntry("windowState", "auto_target").containsEntry("autoOrderEnabled", true);
 		List<Map<String, Object>> closedLines = (List<Map<String, Object>>) closed.get("lines");
 		// 취소한 품목은 빠지지만 라인 번호는 차지한다(주문 상세의 품목 순서와 같다).
 		assertThat(closedLines).hasSize(1);
@@ -126,8 +127,58 @@ class PurchaseOrderApiTests {
 
 		Map<String, Object> unassigned = groups.get(4);
 		assertThat(unassigned).containsEntry("supplierId", null).containsEntry("orderDeadlineDays", null)
-				.containsEntry("windowClosesAt", null).containsEntry("windowState", "waiting");
+				.containsEntry("windowClosesAt", null).containsEntry("windowState", "waiting")
+				.containsEntry("autoOrderEnabled", false);
 		assertThat((List<Object>) unassigned.get("lines")).hasSize(1);
+	}
+
+	@Test
+	void 조회_조건을_모두_만족하는_라인만_주고_수집_창은_전체_라인으로_계산한다() throws Exception {
+		long freshSku = insertSku(insertProduct("Safety 장갑", freshSupplier), "블랙 / L");
+		long closedSku = insertSku(insertProduct("안전화", closedSupplier), "270");
+		LocalDateTime first = LocalDateTime.of(2026, 12, 1, 0, 0);
+		insertItem(insertOrder("FL-1", "PAID", first), freshSku, "ORDERED", 1);
+		insertItem(insertOrder("FL-2", "PREPARING", first.plusDays(1).minusSeconds(1)), freshSku, "ORDERED", 1);
+		insertItem(insertOrder("FL-3", "SHIPPED", first.plusDays(1)), freshSku, "ORDERED", 1);
+		insertItem(insertOrder("FL-4", "PAID", first.plusDays(2)), closedSku, "ORDERED", 1);
+
+		// 양 끝 날짜를 포함한다(한국 시간 12월 1일 하루).
+		assertThat(orderNumbers("orderedFrom", "2026-12-01", "orderedTo", "2026-12-01")).containsExactly("FL-1", "FL-2");
+		assertThat(orderNumbers("orderedFrom", "2026-12-02")).containsExactlyInAnyOrder("FL-3", "FL-4");
+		assertThat(orderNumbers("purchaseStage", "shipping")).containsExactly("FL-3");
+		assertThat(orderNumbers("orderStatus", "preparing")).containsExactly("FL-2");
+		// 검색어는 주문번호·상품명·옵션명에서 대소문자 구분 없이 찾는다.
+		assertThat(orderNumbers("keyword", " safety ")).containsExactly("FL-1", "FL-2", "FL-3");
+		assertThat(orderNumbers("keyword", "270")).containsExactly("FL-4");
+		assertThat(orderNumbers("keyword", "fl-2")).containsExactly("FL-2");
+		assertThat(orderNumbers("keyword", "%")).isEmpty();
+		// 조건은 모두 맞아야 한다.
+		assertThat(orderNumbers("keyword", "safety", "orderStatus", "paid", "supplierId", "" + freshSupplier))
+				.containsExactly("FL-1");
+		assertThat(orderNumbers("keyword", "safety", "supplierId", "" + closedSupplier)).isEmpty();
+
+		// 라인 조건이 있으면 맞는 라인이 없는 묶음은 빠지고, 수집 창은 걸러진 라인까지 세어 계산한다.
+		String filtered = list("orderStatus", "preparing");
+		assertThat(JsonPath.<List<String>>read(filtered, "$.data[*].supplierName")).containsExactly("새발주처");
+		assertThat(JsonPath.<String>read(filtered, "$.data[0].windowStartedAt")).startsWith("2026-12-01T00:00");
+		// 발주처만 고르면 라인이 없어도 그 발주처 묶음을 준다. 없는 발주처면 빈 목록이다.
+		assertThat(JsonPath.<List<String>>read(list("supplierId", "" + emptySupplier), "$.data[*].supplierName"))
+				.containsExactly("빈발주처");
+		assertThat(JsonPath.<List<Object>>read(list("supplierId", "999999"), "$.data")).isEmpty();
+		// 빈 값은 조건이 없는 것과 같다.
+		assertThat(JsonPath.<List<Object>>read(list("keyword", " ", "purchaseStage", ""), "$.data"))
+				.isEqualTo(JsonPath.<List<Object>>read(list(), "$.data")).hasSize(4);
+	}
+
+	@Test
+	void 조회_조건의_값이_틀리면_400이다() throws Exception {
+		for (String[] wrong : new String[][] { { "purchaseStage", "done" }, { "purchaseStage", "WAITING" },
+				{ "orderStatus", "pending" }, { "orderedFrom", "2026-13-01" }, { "orderedTo", "20261201" },
+				{ "orderedTo", "+999999999-12-31" }, { "supplierId", "abc" } }) {
+			mockMvc.perform(get("/api/v1/admin/purchase-orders").with(admin()).param(wrong[0], wrong[1]))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+		}
 	}
 
 	@Test
@@ -214,7 +265,7 @@ class PurchaseOrderApiTests {
 	}
 
 	@Test
-	void 발주처의_마감_기한과_자동_발주_설정은_보낸_때만_바뀌고_새_발주처는_기본값이다() throws Exception {
+	void 발주처의_마감_기한은_보낸_때만_바뀌고_자동_발주는_늘_켜져_있다() throws Exception {
 		String base = """
 				"companyName":"설정발주처","contactName":"김담당","contactPhone":"02-1234-5678",
 				"contactEmail":"po@example.com","orderChannel":"EMAIL","orderEmail":"order@example.com"
@@ -223,12 +274,12 @@ class PurchaseOrderApiTests {
 						.contentType(MediaType.APPLICATION_JSON).content("{" + base + "}"))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.data.orderDeadlineDays").value(2))
-				.andExpect(jsonPath("$.data.autoOrderEnabled").value(false))
+				.andExpect(jsonPath("$.data.autoOrderEnabled").value(true))
 				.andReturn().getResponse().getContentAsString();
 		long id = ((Number) JsonPath.read(created, "$.data.id")).longValue();
 		mockMvc.perform(put("/api/v1/admin/suppliers/{id}", id).with(admin())
 						.contentType(MediaType.APPLICATION_JSON)
-						.content("{" + base + ",\"orderDeadlineDays\":5,\"autoOrderEnabled\":true}"))
+						.content("{" + base + ",\"orderDeadlineDays\":5,\"autoOrderEnabled\":false}"))
 				.andExpect(jsonPath("$.data.orderDeadlineDays").value(5))
 				.andExpect(jsonPath("$.data.autoOrderEnabled").value(true));
 		// 이 값을 모르는 화면이 저장해도 설정은 그대로다.
@@ -241,6 +292,19 @@ class PurchaseOrderApiTests {
 							.contentType(MediaType.APPLICATION_JSON).content("{" + base + ",\"orderDeadlineDays\":" + days + "}"))
 					.andExpect(status().isBadRequest());
 		}
+	}
+
+	private List<String> orderNumbers(String... params) throws Exception {
+		return JsonPath.read(list(params), "$.data[*].lines[*].orderNumber");
+	}
+
+	/** @param params 이름과 값을 번갈아 */
+	private String list(String... params) throws Exception {
+		MockHttpServletRequestBuilder request = get("/api/v1/admin/purchase-orders").with(admin());
+		for (int i = 0; i < params.length; i += 2) {
+			request.param(params[i], params[i + 1]);
+		}
+		return mockMvc.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 	}
 
 	private ResultActions markSent(String body) throws Exception {
@@ -266,13 +330,13 @@ class PurchaseOrderApiTests {
 		return jdbcTemplate.queryForObject("select id from member where email = ?", Long.class, email);
 	}
 
-	private long insertSupplier(String name, int deadlineDays, boolean autoOrder) {
+	private long insertSupplier(String name, int deadlineDays) {
 		jdbcTemplate.update("""
 				insert into supplier (company_name, contact_name, contact_phone, contact_email, order_channel, order_email,
 				                      address, memo, order_deadline_days, auto_order_enabled, created_at, updated_at)
-				values (?, '담당자', '02-0000-0000', 'supplier@example.com', 'EMAIL', 'order@example.com', '', '', ?, ?,
+				values (?, '담당자', '02-0000-0000', 'supplier@example.com', 'EMAIL', 'order@example.com', '', '', ?, true,
 				        now(), now())
-				""", name, deadlineDays, autoOrder);
+				""", name, deadlineDays);
 		return jdbcTemplate.queryForObject("select id from supplier where company_name = ?", Long.class, name);
 	}
 

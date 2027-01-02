@@ -83,7 +83,8 @@ public class AdminProductService {
 		product.changeSupplier(requireSupplier(request.supplierId()));
 		product.changeShipping(request.shippingFeeType(), request.shippingFee(), request.freeShippingThreshold());
 		if (request.skus() != null) {
-			request.skus().forEach(sku -> product.addSku(sku.optionName().trim(), sku.price(), sku.stock()));
+			request.skus().forEach(sku -> product.addSku(sku.optionName().trim(), sku.price(), sku.stock(),
+					uploadedImageUrl(sku.imageUrl())));
 		}
 		validateVisibleProductHasSku(product);
 		replaceImages(product, imageFiles);
@@ -119,9 +120,8 @@ public class AdminProductService {
 		}
 		product.changeSupplier(requireSupplier(request.supplierId()));
 		product.changeShipping(request.shippingFeeType(), request.shippingFee(), request.freeShippingThreshold());
-		if (request.priceVisible() != null) {
-			product.changePriceVisibility(request.priceVisible());
-		}
+		// 금액은 늘 보이는 것이 기본이다. 값이 없으면 숨겨 둔 상품도 다시 보이게 한다(#313).
+		product.changePriceVisibility(request.priceVisible() == null || request.priceVisible());
 
 		validateVisibleProductHasSku(product);
 		replaceImages(product, imageFiles);
@@ -134,7 +134,8 @@ public class AdminProductService {
 	@Transactional
 	public AdminProductDetailResponse addSku(Long productId, SkuCreateRequest request) {
 		Product product = find(productId);
-		product.addSku(request.optionName().trim(), request.price(), request.stock());
+		product.addSku(request.optionName().trim(), request.price(), request.stock(),
+				uploadedImageUrl(request.imageUrl()));
 		AdminProductDetailResponse response = AdminProductDetailResponse.from(productRepository.saveAndFlush(product));
 		readCache.invalidateAfterCommit();
 		return response;
@@ -143,7 +144,12 @@ public class AdminProductService {
 	@Transactional
 	public AdminProductDetailResponse updateSku(Long productId, Long skuId, SkuUpdateRequest request) {
 		Product product = find(productId);
-		findSku(product, skuId).update(request.optionName().trim(), request.price());
+		ProductSku sku = findSku(product, skuId);
+		sku.update(request.optionName().trim(), request.price());
+		// 보내지 않았으면(null) 사진은 그대로 두고, null이나 빈 문자열을 보냈으면 지운다.
+		if (request.imageUrl() != null) {
+			sku.changeImage(uploadedImageUrl(request.imageUrl().orElse(null)));
+		}
 		AdminProductDetailResponse response = AdminProductDetailResponse.from(productRepository.saveAndFlush(product));
 		readCache.invalidateAfterCommit();
 		return response;
@@ -248,6 +254,16 @@ public class AdminProductService {
 		if (taken) {
 			throw new BusinessException(ErrorCode.PRODUCT_CODE_DUPLICATED);
 		}
+	}
+
+	/** 옵션 사진 주소. 비어 있으면 없음(null)이고, 업로드 API가 돌려준 주소가 아니면 400(INVALID_IMAGE_URL) */
+	private String uploadedImageUrl(String url) {
+		if (!StringUtils.hasText(url)) {
+			return null;
+		}
+		String trimmed = url.trim();
+		uploadService.requireUploadedImageUrl(trimmed);
+		return trimmed;
 	}
 
 	private static String trim(String value) {

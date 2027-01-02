@@ -44,9 +44,9 @@ public class AdminMemberController {
 	private final AdminMfaService adminMfaService;
 
 	/**
-	 * ADM-012 회원 목록 (?keyword=로 이메일·이름 검색, ?status=로 상태별 목록. 탈퇴 회원 탭은 status=WITHDRAWN)
+	 * ADM-012 회원 목록 (?keyword=로 이메일·이름·회원 ID 검색, ?status=로 상태별 목록. 탈퇴 회원 탭은 status=WITHDRAWN)
 	 *
-	 * @param keyword 이메일이나 이름에 들어간 글자
+	 * @param keyword 이메일이나 이름에 들어간 글자, 또는 회원 ID(전체가 정확히 같을 때만, 예: 10023). 숫자를 보내면 그 숫자가 이메일·이름에 들어간 회원도 함께 나온다.
 	 * @param status  이 상태의 회원만(#231). ACTIVE(정상), SUSPENDED(정지), WITHDRAWN(탈퇴). 없으면 모두
 	 * @param businessStatus 이 사업자 회원 신청 상태의 회원만(#283). PENDING(확인 중), APPROVED(승인), REJECTED(반려). 없으면 모두
 	 */

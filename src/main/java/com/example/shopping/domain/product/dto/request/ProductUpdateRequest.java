@@ -34,7 +34,8 @@ import jakarta.validation.constraints.Size;
  * @param recommendScore    추천순 정렬 점수(0~100만). 클수록 앞
  * @param status            판매·노출 상태(하나로 관리). ON_SALE(보이고 주문 가능), SOLD_OUT(보이지만 품절), HIDDEN(고객에게 숨김).
  *                          DELETED는 400(삭제는 삭제 API). 숨김이면서 품절 같은 조합은 없다.
- * @param priceVisible      금액 공개 여부. false면 금액을 숨기고 견적 문의로만 받는다. 생략하면 그대로 둔다.
+ * @param priceVisible      금액 공개 여부. false면 금액을 숨기고 견적 문의로만 받는다. 생략하면 가격 공개(true)로 저장한다(#313).
+ *                          숨긴 상품을 계속 숨기려면 수정할 때마다 false를 보낸다.
  * @param productCode       상품 코드. 빈 문자열이면 지운다. 다른 상품과 겹치면 409(PRODUCT_CODE_DUPLICATED)
  * @param modelName         모델명(100자 이하). 빈 문자열이면 지운다.
  * @param summary           한 줄 요약(300자 이하). 빈 문자열이면 지운다.

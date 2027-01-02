@@ -75,8 +75,13 @@ public class AdminSupplierService {
 		}
 		return new Supplier.Fields(request.companyName().trim(), request.contactName().trim(),
 				request.contactPhone().trim(), request.contactEmail().trim(), request.orderChannel(), orderEmail,
-				orderFax, text(request.address()), text(request.memo()), request.orderDeadlineDays(),
-				request.autoOrderEnabled());
+				orderFax, trim(request.address()), text(request.memo()), request.orderDeadlineDays(),
+				trim(request.postalCode()), trim(request.address1()), trim(request.address2()));
+	}
+
+	/** 보내지 않은 값(null)은 그대로 넘긴다. */
+	private static String trim(String value) {
+		return value == null ? null : value.trim();
 	}
 
 	private static String text(String value) {

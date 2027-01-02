@@ -65,12 +65,14 @@ public record AdminProductDetailResponse(Long id, Long categoryId, String name, 
 	 *                   결제 기한 만료·주문 취소 때 되돌리며, 재입고 처리한 반품 완료와 교환으로도 바뀐다. 0이면 고객 화면에서 품절(soldOut)이다.
 	 *                   바꿀 때는 재고 조정 API(POST /api/v1/admin/products/{productId}/skus/{skuId}/stock-adjustments)를 쓴다.
 	 * @param active     판매하는 옵션인지. 옵션을 삭제하면 false이고 고객 응답에서 빠진다.
+	 * @param imageUrl   옵션 사진 주소. 없으면 null
 	 */
 	@Schema(name = "AdminProductSkuResponse")
-	public record SkuResponse(Long id, String optionName, long price, int stock, boolean active) {
+	public record SkuResponse(Long id, String optionName, long price, int stock, boolean active, String imageUrl) {
 
 		static SkuResponse from(ProductSku sku) {
-			return new SkuResponse(sku.getId(), sku.getOptionName(), sku.getPrice(), sku.getStock(), sku.isActive());
+			return new SkuResponse(sku.getId(), sku.getOptionName(), sku.getPrice(), sku.getStock(), sku.isActive(),
+					sku.getImageUrl());
 		}
 	}
 

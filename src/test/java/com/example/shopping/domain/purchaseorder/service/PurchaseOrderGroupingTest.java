@@ -15,25 +15,24 @@ import com.example.shopping.domain.purchaseorder.entity.PurchaseWindowState;
 class PurchaseOrderGroupingTest {
 
 	private static final LocalDateTime ORDERED = LocalDateTime.of(2026, 12, 1, 10, 0);
-	private static final PurchaseOrderGrouping.SupplierInfo MANUAL = new PurchaseOrderGrouping.SupplierInfo(1L,
-			"수동", 2, false);
-	private static final PurchaseOrderGrouping.SupplierInfo AUTO = new PurchaseOrderGrouping.SupplierInfo(2L, "자동", 2,
-			true);
+	private static final PurchaseOrderGrouping.SupplierInfo FIRST = new PurchaseOrderGrouping.SupplierInfo(1L, "가", 2);
+	private static final PurchaseOrderGrouping.SupplierInfo SECOND = new PurchaseOrderGrouping.SupplierInfo(2L, "나", 3);
 
 	@Test
-	void 마감_시각_직전까지는_waiting이고_마감_시각부터는_자동_발주_설정에_따라_closed나_auto_target이다() {
+	void 마감_시각_직전까지는_waiting이고_마감_시각부터는_auto_target이다() {
 		List<PurchaseOrderGrouping.Line> lines = List.of(line(10L, 0, "A", ORDERED, PurchaseOrderStatus.PAID, null, 1L),
 				line(11L, 0, "B", ORDERED, PurchaseOrderStatus.PREPARING, null, 2L));
 		LocalDateTime closesAt = ORDERED.plusHours(48);
 
-		List<PurchaseOrderGroupResponse> before = PurchaseOrderGrouping.group(List.of(MANUAL, AUTO), lines,
+		List<PurchaseOrderGroupResponse> before = PurchaseOrderGrouping.group(List.of(FIRST, SECOND), lines,
 				closesAt.minusNanos(1_000));
 		assertThat(before).extracting(PurchaseOrderGroupResponse::windowState)
 				.containsExactly(PurchaseWindowState.WAITING, PurchaseWindowState.WAITING);
 
-		List<PurchaseOrderGroupResponse> at = PurchaseOrderGrouping.group(List.of(MANUAL, AUTO), lines, closesAt);
+		List<PurchaseOrderGroupResponse> at = PurchaseOrderGrouping.group(List.of(FIRST, SECOND), lines, closesAt);
 		assertThat(at).extracting(PurchaseOrderGroupResponse::windowState)
-				.containsExactly(PurchaseWindowState.CLOSED, PurchaseWindowState.AUTO_TARGET);
+				.containsExactly(PurchaseWindowState.AUTO_TARGET, PurchaseWindowState.WAITING);
+		assertThat(at).extracting(PurchaseOrderGroupResponse::autoOrderEnabled).containsOnly(true);
 		assertThat(at.get(0).windowClosesAt().toLocalDateTime()).isEqualTo(closesAt);
 	}
 
@@ -45,7 +44,7 @@ class PurchaseOrderGroupingTest {
 				line(3L, 1, "NEW", ORDERED, PurchaseOrderStatus.PAID, null, 1L),
 				line(3L, 0, "NEW", ORDERED, PurchaseOrderStatus.PAID, null, 1L));
 
-		PurchaseOrderGroupResponse group = PurchaseOrderGrouping.group(List.of(MANUAL), lines, ORDERED).get(0);
+		PurchaseOrderGroupResponse group = PurchaseOrderGrouping.group(List.of(FIRST), lines, ORDERED).get(0);
 
 		assertThat(group.windowStartedAt().toLocalDateTime()).isEqualTo(ORDERED);
 		// 주문 시각·주문번호·라인 번호 순
@@ -57,7 +56,7 @@ class PurchaseOrderGroupingTest {
 	void 수집_대상이_없으면_empty이고_미지정_묶음은_라인이_있을_때만_마지막에_붙는다() {
 		List<PurchaseOrderGrouping.Line> sentOnly = List.of(
 				line(1L, 0, "S", ORDERED, PurchaseOrderStatus.PAID, ORDERED, 1L));
-		List<PurchaseOrderGroupResponse> groups = PurchaseOrderGrouping.group(List.of(MANUAL), sentOnly, ORDERED);
+		List<PurchaseOrderGroupResponse> groups = PurchaseOrderGrouping.group(List.of(FIRST), sentOnly, ORDERED);
 		assertThat(groups).singleElement().satisfies(group -> {
 			assertThat(group.windowState()).isEqualTo(PurchaseWindowState.EMPTY);
 			assertThat(group.windowStartedAt()).isNull();
@@ -67,7 +66,7 @@ class PurchaseOrderGroupingTest {
 		// 목록에 없는 발주처의 라인도 미지정 묶음으로 간다. 미지정 묶음은 마감이 없어 waiting이다.
 		List<PurchaseOrderGrouping.Line> unknown = List.of(
 				line(2L, 0, "U", ORDERED.minusDays(30), PurchaseOrderStatus.PAID, null, 99L));
-		PurchaseOrderGroupResponse unassigned = PurchaseOrderGrouping.group(List.of(MANUAL), unknown, ORDERED).get(1);
+		PurchaseOrderGroupResponse unassigned = PurchaseOrderGrouping.group(List.of(FIRST), unknown, ORDERED).get(1);
 		assertThat(unassigned.supplierId()).isNull();
 		assertThat(unassigned.supplierName()).isEqualTo("발주처 미지정");
 		assertThat(unassigned.orderDeadlineDays()).isNull();
@@ -78,6 +77,6 @@ class PurchaseOrderGroupingTest {
 	private static PurchaseOrderGrouping.Line line(Long orderId, int lineIndex, String orderNumber,
 			LocalDateTime orderedAt, PurchaseOrderStatus status, LocalDateTime sentAt, Long supplierId) {
 		return new PurchaseOrderGrouping.Line(orderId * 100 + lineIndex, orderId, lineIndex, orderNumber, orderedAt,
-				"상품", "옵션", 1, status, sentAt, supplierId);
+				"상품", "옵션", 1, status, sentAt, supplierId, PurchaseOrderGrouping.Delivery.NONE);
 	}
 }
