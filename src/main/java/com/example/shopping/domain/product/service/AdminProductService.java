@@ -119,9 +119,8 @@ public class AdminProductService {
 		}
 		product.changeSupplier(requireSupplier(request.supplierId()));
 		product.changeShipping(request.shippingFeeType(), request.shippingFee(), request.freeShippingThreshold());
-		if (request.priceVisible() != null) {
-			product.changePriceVisibility(request.priceVisible());
-		}
+		// 금액은 늘 보이는 것이 기본이다. 값이 없으면 숨겨 둔 상품도 다시 보이게 한다(#313).
+		product.changePriceVisibility(request.priceVisible() == null || request.priceVisible());
 
 		validateVisibleProductHasSku(product);
 		replaceImages(product, imageFiles);

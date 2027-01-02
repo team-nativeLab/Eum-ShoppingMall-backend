@@ -690,6 +690,21 @@ class AdminApiTests {
 				.andExpect(jsonPath("$.data.status").value("HIDDEN"))
 				.andExpect(jsonPath("$.data.description").value(""))
 				.andExpect(jsonPath("$.data.basePrice").value(35000))
+	@Test
+	void 금액_공개_여부를_보내지_않으면_등록도_수정도_공개로_저장한다() throws Exception {
+		long created = idOf(postJson("/api/v1/admin/products", """
+				{"name":"안전모","basePrice":35000,"skus":[{"optionName":"흰색","price":35000,"stock":10}]}
+				""")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.priceVisible").value(true)));
+		patchJson("/api/v1/admin/products/" + created, "{\"priceVisible\":false}")
+				.andExpect(jsonPath("$.data.priceVisible").value(false));
+		// 숨긴 상품도 값 없이 수정하면 다시 보인다(#313).
+		patchJson("/api/v1/admin/products/" + created, "{\"name\":\"경량 안전모\"}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.priceVisible").value(true));
+	}
+
 				.andExpect(jsonPath("$.data.skus.length()").value(1))
 				.andExpect(jsonPath("$.data.skus[0].price").value(35000))
 				.andExpect(jsonPath("$.data.skus[0].stock").value(7))
