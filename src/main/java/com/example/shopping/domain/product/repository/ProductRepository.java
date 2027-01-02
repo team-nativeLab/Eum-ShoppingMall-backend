@@ -17,11 +17,12 @@ import com.example.shopping.domain.upload.service.ImageReferences;
 
 public interface ProductRepository extends JpaRepository<Product, Long>, ProductSearchRepository, ImageReferences {
 
-	/** 참조 없는 이미지 정리용(대표 이미지와 상세 갤러리). 삭제 처리된 상품도 행이 남아 있으므로 그 이미지도 지우지 않는다. */
+	/** 참조 없는 이미지 정리용(대표 이미지, 상세 갤러리, 옵션 사진). 삭제 처리된 상품도 행이 남아 있으므로 그 이미지도 지우지 않는다. */
 	@Override
 	default List<String> findAllImageUrls() {
 		List<String> urls = new ArrayList<>(findAllMainImageUrls());
 		urls.addAll(findAllGalleryImageUrls());
+		urls.addAll(findAllSkuImageUrls());
 		return urls;
 	}
 
@@ -30,6 +31,10 @@ public interface ProductRepository extends JpaRepository<Product, Long>, Product
 
 	@Query("select distinct i.url from Product p join p.images i")
 	List<String> findAllGalleryImageUrls();
+
+	/** 판매를 멈춘 옵션의 사진도 들어 있다. */
+	@Query("select distinct s.imageUrl from ProductSku s where s.imageUrl is not null")
+	List<String> findAllSkuImageUrls();
 
 	/** 발주처를 쓰는 상품(삭제 처리된 상품 포함)이 있는지 */
 	boolean existsBySupplierId(Long supplierId);

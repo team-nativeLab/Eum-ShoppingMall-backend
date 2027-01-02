@@ -86,7 +86,7 @@ public class AdminProductController {
 	@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@ResponseStatus(HttpStatus.CREATED)
 	@ApiErrorCodes({ ErrorCode.INVALID_FILE, ErrorCode.FILE_TOO_LARGE, ErrorCode.PRODUCT_IMAGE_LIMIT_EXCEEDED,
-			ErrorCode.UPLOAD_FAILED })
+			ErrorCode.UPLOAD_FAILED, ErrorCode.INVALID_IMAGE_URL })
 	public ApiResponse<AdminProductDetailResponse> createProduct(
 			@Parameter(description = "상품 정보(JSON). 파트 Content-Type을 application/json으로 보낸다.")
 			@Valid @RequestPart("request") ProductCreateRequest request,
@@ -99,6 +99,7 @@ public class AdminProductController {
 	/** 이미지 없이 상품 등록(application/json). 이미지는 위 multipart 요청으로 보낸다. */
 	@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
 	@ResponseStatus(HttpStatus.CREATED)
+	@ApiErrorCodes(ErrorCode.INVALID_IMAGE_URL)
 	public ApiResponse<AdminProductDetailResponse> createProductWithoutImages(
 			@Valid @RequestBody ProductCreateRequest request) {
 		return ApiResponse.ok(adminProductService.create(request, List.of()));
@@ -142,18 +143,20 @@ public class AdminProductController {
 	 */
 	@PostMapping("/{productId}/skus")
 	@ResponseStatus(HttpStatus.CREATED)
+	@ApiErrorCodes(ErrorCode.INVALID_IMAGE_URL)
 	public ApiResponse<AdminProductDetailResponse> addSku(@PathVariable Long productId,
 			@Valid @RequestBody SkuCreateRequest request) {
 		return ApiResponse.ok(adminProductService.addSku(productId, request));
 	}
 
 	/**
-	 * 상품 옵션명·가격 수정. 재고는 이 API로 바꾸지 않는다.
+	 * 상품 옵션명·가격·사진 수정. 사진(imageUrl)은 보내지 않으면 그대로 두고 null을 보내면 지운다. 재고는 이 API로 바꾸지 않는다.
 	 *
 	 * @param productId 상품 ID
 	 * @param skuId     옵션(SKU) ID
 	 */
 	@PatchMapping("/{productId}/skus/{skuId}")
+	@ApiErrorCodes(ErrorCode.INVALID_IMAGE_URL)
 	public ApiResponse<AdminProductDetailResponse> updateSku(@PathVariable Long productId, @PathVariable Long skuId,
 			@Valid @RequestBody SkuUpdateRequest request) {
 		return ApiResponse.ok(adminProductService.updateSku(productId, skuId, request));

@@ -41,6 +41,10 @@ public class ProductSku {
 	@Column(nullable = false)
 	private int stock;
 
+	// 옵션 사진. 업로드 API가 돌려준 주소이고 없으면 null
+	@Column(length = 500)
+	private String imageUrl;
+
 	@Column(name = "is_active", nullable = false)
 	@ColumnDefault("true")
 	private boolean active = true;
@@ -48,18 +52,24 @@ public class ProductSku {
 	@Version
 	private long version;
 
-	static ProductSku create(Product product, String optionName, long price, int stock) {
+	static ProductSku create(Product product, String optionName, long price, int stock, String imageUrl) {
 		ProductSku sku = new ProductSku();
 		sku.product = product;
 		sku.optionName = optionName;
 		sku.price = price;
 		sku.stock = stock;
+		sku.imageUrl = imageUrl;
 		return sku;
 	}
 
 	public void update(String optionName, long price) {
 		this.optionName = optionName;
 		this.price = price;
+	}
+
+	/** @param imageUrl 업로드 API가 돌려준 주소. 지우려면 null */
+	public void changeImage(String imageUrl) {
+		this.imageUrl = imageUrl;
 	}
 
 	public void deactivate() {
