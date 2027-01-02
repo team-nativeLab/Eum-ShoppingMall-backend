@@ -66,13 +66,14 @@ public record ProductDetailResponse(Long id, Long categoryId, String name, Strin
 	 *                   장바구니·주문 금액은 이 값 × 수량이다. 금액 미표시 상품이면 null
 	 * @param soldOut    이 옵션의 재고가 0 이하인지(재고 수량 stock ≤ 0). 품절 옵션은 고를 수 없게 한다. 주문할 때 서버가 재고를 다시 확인해
 	 *                   부족하면 409(OUT_OF_STOCK)다.
+	 * @param imageUrl   옵션 사진 주소. 없으면 null이고, 그때는 상품 이미지를 보여 준다.
 	 */
 	@Schema(name = "ProductSkuResponse")
-	public record SkuResponse(Long id, String optionName, Long price, boolean soldOut) {
+	public record SkuResponse(Long id, String optionName, Long price, boolean soldOut, String imageUrl) {
 
 		static SkuResponse of(ProductSku sku, boolean priceVisible) {
 			return new SkuResponse(sku.getId(), sku.getOptionName(), priceVisible ? sku.getPrice() : null,
-					sku.getStock() <= 0);
+					sku.getStock() <= 0, sku.getImageUrl());
 		}
 	}
 

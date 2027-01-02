@@ -329,6 +329,26 @@ class AdminApiTests {
 	}
 
 	@Test
+	void 회원_ID가_정확히_같으면_찾고_일부만_같으면_찾지_않는다() throws Exception {
+		long hongId = insertMember("hong@example.com", "홍길동", "USER");
+		insertMember("kim@example.com", "김철수", "USER");
+
+		mockMvc.perform(get("/api/v1/admin/users").param("keyword", " " + hongId + " "))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.totalElements").value(1))
+				.andExpect(jsonPath("$.data.content[0].id").value(hongId));
+		// 앞뒤에 숫자가 더 붙거나 회원 ID 범위를 넘는 숫자는 다른 회원을 찾지 않는다.
+		for (String keyword : new String[] { hongId + "00", "9".repeat(19), "9".repeat(40) }) {
+			mockMvc.perform(get("/api/v1/admin/users").param("keyword", keyword))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.data.totalElements").value(0));
+		}
+		// 다른 조건과는 함께 맞아야 한다.
+		mockMvc.perform(get("/api/v1/admin/users").param("keyword", "" + hongId).param("status", "SUSPENDED"))
+				.andExpect(jsonPath("$.data.totalElements").value(0));
+	}
+
+	@Test
 	void 회원_검색어의_퍼센트와_밑줄은_글자_그대로_찾고_이메일은_대소문자를_가리지_않는다() throws Exception {
 		insertMember("hong@example.com", "홍길동", "USER");
 		insertMember("a_b@example.com", "밑줄", "USER");
@@ -668,6 +688,21 @@ class AdminApiTests {
 				""").andExpect(status().isOk());
 		mockMvc.perform(get("/api/v1/products/{id}", productId))
 				.andExpect(jsonPath("$.data.price").value(35000));
+	}
+
+	@Test
+	void 금액_공개_여부를_보내지_않으면_등록도_수정도_공개로_저장한다() throws Exception {
+		long created = idOf(postJson("/api/v1/admin/products", """
+				{"name":"안전모","basePrice":35000,"skus":[{"optionName":"흰색","price":35000,"stock":10}]}
+				""")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.priceVisible").value(true)));
+		patchJson("/api/v1/admin/products/" + created, "{\"priceVisible\":false}")
+				.andExpect(jsonPath("$.data.priceVisible").value(false));
+		// 숨긴 상품도 값 없이 수정하면 다시 보인다(#313).
+		patchJson("/api/v1/admin/products/" + created, "{\"name\":\"경량 안전모\"}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.priceVisible").value(true));
 	}
 
 	@Test

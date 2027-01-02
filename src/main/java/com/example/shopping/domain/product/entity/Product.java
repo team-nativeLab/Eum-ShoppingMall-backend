@@ -313,8 +313,9 @@ public class Product extends BaseTimeEntity {
 		this.imageUrl = this.images.isEmpty() ? null : this.images.get(0).getUrl();
 	}
 
-	public void addSku(String optionName, long price, int stock) {
-		skus.add(ProductSku.create(this, optionName, price, stock));
+	/** @param imageUrl 옵션 사진 주소. 없으면 null */
+	public void addSku(String optionName, long price, int stock, String imageUrl) {
+		skus.add(ProductSku.create(this, optionName, price, stock, imageUrl));
 	}
 
 	public List<ProductSku> getActiveSkus() {

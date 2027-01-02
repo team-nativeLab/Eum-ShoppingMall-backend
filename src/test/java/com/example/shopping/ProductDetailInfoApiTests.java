@@ -3,6 +3,7 @@ package com.example.shopping;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -162,6 +163,80 @@ class ProductDetailInfoApiTests {
 		entityManager.flush();
 
 		assertThat(productRepository.findAllImageUrls()).containsAll(urls);
+	}
+
+	@Test
+	void 옵션_사진은_빼면_그대로_두고_null이면_지운다() throws Exception {
+		String body = create(PRODUCT.replace("\"stock\":10}", "\"stock\":10,\"imageUrl\":\" /files/white.png \"}"))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.skus[0].imageUrl").value("/files/white.png"))
+				.andReturn().getResponse().getContentAsString();
+		long id = ((Number) JsonPath.read(body, "$.data.id")).longValue();
+		long skuId = ((Number) JsonPath.read(body, "$.data.skus[0].id")).longValue();
+		// 사진 없이 옵션을 더하면 null이다.
+		addSku(id, "{\"optionName\":\"노랑\",\"price\":30000,\"stock\":1}")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.skus[1].imageUrl").value(nullValue()));
+		addSku(id, "{\"optionName\":\"파랑\",\"price\":30000,\"stock\":1,\"imageUrl\":\"/files/blue.png\"}")
+				.andExpect(jsonPath("$.data.skus[2].imageUrl").value("/files/blue.png"));
+		mockMvc.perform(get("/api/v1/products/{id}", id).with(anonymous()))
+				.andExpect(jsonPath("$.data.skus[0].imageUrl").value("/files/white.png"))
+				.andExpect(jsonPath("$.data.skus[1].imageUrl").value(nullValue()));
+
+		// 이 값을 모르는 화면이 이름·가격만 저장해도 사진은 그대로다.
+		changeSku(id, skuId, "").andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.skus[0].price").value(31000))
+				.andExpect(jsonPath("$.data.skus[0].imageUrl").value("/files/white.png"));
+		changeSku(id, skuId, ",\"imageUrl\":\"/files/white-2.png\"")
+				.andExpect(jsonPath("$.data.skus[0].imageUrl").value("/files/white-2.png"));
+		changeSku(id, skuId, ",\"imageUrl\":null")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.skus[0].imageUrl").value(nullValue()));
+	}
+
+	@Test
+	void 옵션_사진은_업로드_API가_돌려준_주소만_500자까지_받는다() throws Exception {
+		long id = idOf(create(PRODUCT));
+		long skuId = ((Number) JsonPath.read(mockMvc.perform(get("/api/v1/admin/products/{id}", id)).andReturn()
+				.getResponse().getContentAsString(), "$.data.skus[0].id")).longValue();
+		for (String wrong : List.of("https://evil.example/a.png", "/assets/a.png", "/files/../a.png")) {
+			String image = ",\"imageUrl\":\"" + wrong + "\"";
+			changeSku(id, skuId, image).andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
+			addSku(id, "{\"optionName\":\"노랑\",\"price\":30000,\"stock\":1" + image + "}")
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
+			create(PRODUCT.replace("PRD-1001", "PRD-2002").replace("\"stock\":10}", "\"stock\":10" + image + "}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
+		}
+		String tooLong = ",\"imageUrl\":\"/files/" + "a".repeat(500) + ".png\"";
+		changeSku(id, skuId, tooLong).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+	}
+
+	@Test
+	void 옵션_사진은_판매를_멈춘_옵션까지_이미지_정리가_지우지_않게_알린다() throws Exception {
+		String body = create(PRODUCT.replace("\"stock\":10}", "\"stock\":10,\"imageUrl\":\"/files/white.png\"}"))
+				.andReturn().getResponse().getContentAsString();
+		long skuId = ((Number) JsonPath.read(body, "$.data.skus[0].id")).longValue();
+		entityManager.flush();
+		entityManager.createQuery("update ProductSku s set s.active = false where s.id = :id")
+				.setParameter("id", skuId).executeUpdate();
+
+		assertThat(productRepository.findAllImageUrls()).contains("/files/white.png");
+	}
+
+	private ResultActions addSku(long id, String body) throws Exception {
+		return mockMvc.perform(post("/api/v1/admin/products/{id}/skus", id).contentType(MediaType.APPLICATION_JSON)
+				.content(body));
+	}
+
+	/** @param image 이름·가격 뒤에 붙일 imageUrl 항목. 보내지 않으려면 빈 문자열 */
+	private ResultActions changeSku(long id, long skuId, String image) throws Exception {
+		return mockMvc.perform(patch("/api/v1/admin/products/{id}/skus/{skuId}", id, skuId)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"optionName\":\"흰색\",\"price\":31000" + image + "}"));
 	}
 
 	/** 이미지가 있으면 multipart(request JSON + images 파일), 없으면 JSON 본문으로 등록한다. */

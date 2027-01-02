@@ -78,7 +78,7 @@ V56은 2026-12-07 공개 응답 스냅샷에서 확인된 손상 콘텐츠를 �
 - **프로모션 문구:** `promoBanners`는 화면 표시 순서대로 내려오며 `title`은 줄 순서대로 담은 문자열 배열, `description`은 줄바꿈을 포함한 단일 문자열입니다. JSON 예: `{"title":["현장을 위한","맞춤 안전 솔루션"],"description":"공간과 환경에 맞는\n최적의 솔루션을 제안합니다."}`. 기존 세 카드(`mock-promo-1` 설계도, `mock-promo-2` 콘크리트 공간, `mock-promo-3` 숲 이미지)의 제목·설명은 V50이 카드 ID로 찾아 복원합니다. V49가 설명을 깨진 값(`base64:type15:...`)으로 저장한 것도 V50이 바로잡습니다. 카드 ID, `imageUrl`, `tone`, `destination`, 카드 순서는 바꾸지 않습니다. 전체 응답 예시는 OpenAPI의 `GET /api/v1/home` 응답에 있습니다.
 - **입력 제한:** 이미지는 업로드 API가 돌려준 주소나 웹이 함께 배포하는 정적 이미지(`/assets/...`)만 받고, 외부 주소는 400(`INVALID_HOME_IMAGE_URL`)입니다. 이동 경로(`destination`, `secondaryCta.destination`)는 `/`로 시작하는 사이트 안 경로나 `https://` 주소만 받습니다. `javascript:`, `http://…`, `//…`, 호스트 앞에 계정 정보를 붙인 주소(`https://shop.example@evil.example`)는 400입니다. 히어로의 상단 문구(`eyebrow`)는 필수입니다. 홈 편성의 업로드 이미지는 참조 없는 이미지 정리가 지우지 않습니다.
 - **사업자 정보:** 푸터의 사업자·고객센터 정보는 누구나 `GET /api/v1/company`로 읽고, 저장하기 전에는 404(`CONTENT_NOT_FOUND`)입니다. 관리자는 `GET`·`PUT /api/v1/admin/company`로 읽고 통째로 저장합니다(저장 전 `GET`은 `data: null`). 상호, 대표자, 사업자등록번호(`000-00-00000`), 주소, 이메일, 고객센터 번호·운영 시간은 필수입니다. 통신판매업 신고번호와 개인정보 보호책임자는 비워 둘 수 있지만 전자상거래법상 사이트에 표시해야 하는 항목이므로 운영 전에 채웁니다.
-- **팝업:** 웹 홈은 로그인 없이 `GET /api/v1/popups`로 노출 중인 팝업(`id`, `title`, `imageUrl`, `body`)을 정렬 순서대로 받습니다. 정렬 순서가 같으면 최근 등록한 팝업이 앞이고, 사진이 없으면 `imageUrl`은 null입니다. 관리자는 `GET`·`POST /api/v1/admin/popups`, `PUT`·`DELETE /api/v1/admin/popups/{popupId}`로 숨긴 팝업까지 관리합니다(`visible`, `sortOrder`). 사진이 있으면 제목(100자)과 내용(2,000자)은 빼도 되고 빈 문자열로 저장하며, 사진이 없으면 둘 다 필수입니다. 사진은 홈 편성 이미지처럼 업로드 API가 돌려준 주소나 `/assets/...`만 받고, 외부 주소와 `data:` URL은 400(`INVALID_HOME_IMAGE_URL`)입니다. 사진 파일은 업로드 API로 먼저 올리고 받은 주소를 보냅니다. 바꾸면 조회 캐시를 비우고, 팝업 사진은 참조 없는 이미지 정리가 지우지 않습니다.
+- **팝업:** 웹 홈은 로그인 없이 `GET /api/v1/popups`로 노출 중인 팝업(`id`, `title`, `imageUrl`, `body`, `displayMode`)을 정렬 순서대로 받습니다. 정렬 순서가 같으면 최근 등록한 팝업이 앞이고, 사진이 없으면 `imageUrl`은 null입니다. 관리자는 `GET`·`POST /api/v1/admin/popups`, `PUT`·`DELETE /api/v1/admin/popups/{popupId}`로 숨긴 팝업까지 관리합니다(`visible`, `sortOrder`). 표시 방식 `displayMode`(#313)가 `IMAGE_ONLY`면 사진만 보이고 `imageUrl`이 필수입니다. 제목·내용은 화면에 그리지 않지만 지우지 않고 보관하며, 빈 문자열을 보낸 때만 지웁니다. `IMAGE_WITH_TEXT`면 제목(100자)과 내용(2,000자)을 함께 보이고, 사진이 없으면 둘 다 필수입니다. 표시 방식을 보내지 않으면 등록은 내용에 맞게 정하고(사진만 있으면 `IMAGE_ONLY`) 수정은 지금 값을 유지합니다. 사진은 홈 편성 이미지처럼 업로드 API가 돌려준 주소나 `/assets/...`만 받고, 외부 주소와 `data:` URL은 400(`INVALID_HOME_IMAGE_URL`)입니다. 사진 파일은 업로드 API로 먼저 올리고 받은 주소를 보냅니다. 바꾸면 조회 캐시를 비우고, 팝업 사진은 참조 없는 이미지 정리가 지우지 않습니다.
 - **저장 방식:** 둘 다 `site_setting` 표에 화면 단위 JSON 문서로 저장합니다(`home-layout`, `company-info`).
 
 ## 이미지 저장소
@@ -133,7 +133,7 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 
 이메일(아이디) 찾기는 `POST /api/v1/auth/find-email`(`name`, `phone`)입니다. 이름과 휴대폰 번호가 맞는 회원이 있으면 가입한 휴대폰 번호로 이메일을 알림톡(`ALIMTALK_FIND_EMAIL_TEMPLATE`, 변수 `#{이름}`·`#{이메일}`)으로 보냅니다. 계정이 있는지 드러내지 않도록 응답은 늘 같고, 같은 번호로는 하루 3통까지, 요청은 IP별로 제한합니다. 관리자 계정은 찾지 않습니다(#234). 같은 이유로 이메일 중복 확인 API는 두지 않습니다. 가입 요청이 `409 EMAIL_ALREADY_EXISTS`면 그때 안내합니다.
 
-관리자는 `PATCH /api/v1/admin/users/{userId}/status`로 다른 계정을 정지하거나 다시 활성화할 수 있습니다. 정지하려면 사유가 필요하고, 정지하면 Refresh 토큰이 폐기됩니다. 회원 목록 `GET /api/v1/admin/users`는 `?status=ACTIVE|SUSPENDED|WITHDRAWN`으로 상태별로 보고(탈퇴 회원 탭은 `WITHDRAWN`), 목록에 탈퇴 시각(`withdrawnAt`)이 있습니다(#231).
+관리자는 `PATCH /api/v1/admin/users/{userId}/status`로 다른 계정을 정지하거나 다시 활성화할 수 있습니다. 정지하려면 사유가 필요하고, 정지하면 Refresh 토큰이 폐기됩니다. 회원 목록 `GET /api/v1/admin/users`는 `?status=ACTIVE|SUSPENDED|WITHDRAWN`으로 상태별로 보고(탈퇴 회원 탭은 `WITHDRAWN`), 목록에 탈퇴 시각(`withdrawnAt`)이 있습니다(#231). `?keyword=`는 이메일·이름에 들어간 글자나 정확히 일치하는 회원 ID로 찾습니다(#313).
 
 ## 회원 배송지
 
@@ -169,6 +169,8 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 - **글:** `modelName`(모델명), `summary`(한 줄 요약), `countryOfOrigin`(원산지), `shippingEstimate`(배송 예정 안내)
 - **설명 서식(`descriptionFormat`):** `PLAIN`(기본) 또는 `RICH_V1`(굵게·기울임·밑줄·http(s) 링크·목록만 쓰는 제한된 서식). 화면은 어느 쪽이든 HTML로 해석하지 않고 그립니다.
 - **SKU 가격·재고:** 상품 상세 `skus[].price`는 기본가에 더하는 금액이 아니라 옵션 한 개의 최종 판매 단가입니다. 주문 금액은 고른 SKU 가격으로 계산합니다. 목록·상세의 `price`, 가격대 필터, 가격순 정렬, 할인 판정은 판매 중 SKU 중 가장 낮은 가격을 쓰고, SKU가 없는 상품만 `basePrice`를 씁니다(#305). SKU별 재고만으로 `skus[].soldOut`을 정하고, 고객 응답에는 판매 중 SKU만 포함됩니다. 상품 `soldOut`은 관리자가 품절로 지정했거나 판매 중 SKU가 모두 품절일 때 true입니다. 주문 시 재고를 예약하고 만료·취소 때 복구합니다.
+- **옵션 사진:** `skus[].imageUrl`(#313)은 `POST /api/v1/uploads`가 돌려준 주소만 받습니다(다른 주소는 400 `INVALID_IMAGE_URL`). `PATCH …/skus/{skuId}`에서 빼면 그대로 두고 null을 보내면 지웁니다. 참조 없는 이미지 정리는 판매를 멈춘 옵션의 사진도 지우지 않습니다.
+- **금액 공개:** 관리자 상품 등록·수정에서 `priceVisible`을 빼면 공개(true)로 저장합니다(#313). 숨기려면 저장할 때마다 false를 보냅니다.
 - **배송 안내:** `shippingEstimate`는 상품별 예정 안내 문구입니다. 배송비와 배송 방식은 `GET /api/v1/shipping-policy`가 기준이며 상품별 구매 안내·배송비·배송 방식 필드는 없습니다.
 - **상품 코드(`productCode`):** 관리용 코드로, 영문·숫자로 시작하고 영문·숫자·`-`·`_` 50자 이내입니다. 다른 상품과 겹치면 409(`PRODUCT_CODE_DUPLICATED`)이고, 관리자 응답에만 실립니다.
 - 고객 상품 상세(`GET /api/v1/products/{productId}`)는 상품 코드를 뺀 위 정보를 줍니다. 배송 정책 본문은 약관·정책 문서의 `shipping`을 씁니다.
@@ -176,9 +178,10 @@ Actuator는 `health`와 `metrics`를 켜 둡니다. 헬스 프로브만 공개�
 ## 발주처
 
 - **관리자:** `GET`·`POST /api/v1/admin/suppliers`, `PUT`·`DELETE /api/v1/admin/suppliers/{supplierId}`. 발주처는 상품을 받아 오는 거래처입니다. 회사명, 담당자 이름·연락처·이메일, 주문 수신 방식(`EMAIL`·`FAX`)과 그 주소·번호, 주소, 메모를 가집니다.
+- **주소:** `postalCode`(숫자 5자리)·`address1`·`address2`로 나눠 저장합니다(#313, 선택). 보내지 않은 칸은 그대로 두고 빈 문자열은 지웁니다. 한 줄 `address`는 호환용이며, 따로 저장하지 않았으면 기본 주소와 상세 주소를 이어 줍니다. 나눠 적지 않은 기존 발주처의 `address`는 짐작해 나누지 않고 그대로 둡니다.
 - **수신 방식:** `EMAIL`이면 `orderEmail`, `FAX`면 `orderFax`가 필요합니다(없으면 400 `SUPPLIER_ORDER_CONTACT_REQUIRED`). 수신 방식에 맞지 않는 쪽 값은 저장하지 않습니다.
 - **상품 연결:** 관리자 상품 등록·수정에 `supplierId`를 보냅니다. 없는 발주처는 404(`SUPPLIER_NOT_FOUND`)이고, 관리자 상품 응답에만 `supplierId`가 있습니다. 상품(삭제 처리된 상품 포함)에 연결된 발주처는 지울 수 없습니다(409 `SUPPLIER_IN_USE`).
-- **구매 발주 주문:** 발주처·상품 연결은 있지만 발주서 전송, 구매 발주 목록·상세·상태 변경 API는 구현되어 있지 않습니다.
+- **발주 관리:** `GET /api/v1/admin/purchase-orders`가 결제가 끝난 주문의 품목을 발주처별로 묶어 줍니다. `supplierId`, `purchaseStage`, `orderStatus`, `orderedFrom`·`orderedTo`(한국 날짜, 양 끝 포함), `keyword`(주문번호·상품명·옵션명)로 좁힐 수 있고 조건은 모두 맞아야 합니다(#313). 수집 창은 조건과 상관없이 발주처의 모든 수집 대상으로 계산합니다. 발주를 보낸 라인은 `POST /api/v1/admin/purchase-orders/mark-sent`로 기록합니다.
 - **개인정보:** 담당자 연락처가 보이는 목록 조회는 감사 로그에 남깁니다(`ApiPolicy.AUDITED_READS`).
 
 ## 상품 문의

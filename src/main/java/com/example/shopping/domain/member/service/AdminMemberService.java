@@ -51,8 +51,14 @@ public class AdminMemberService {
 		String trimmed = StringUtils.hasText(keyword) ? keyword.trim() : null;
 		String emailPattern = trimmed == null ? null : LikePatterns.contains(trimmed.toLowerCase(Locale.ROOT));
 		String namePattern = trimmed == null ? null : LikePatterns.contains(trimmed);
-		return PageResponse.from(memberRepository.search(status, businessStatus, emailPattern, namePattern, pageable)
+		return PageResponse.from(memberRepository
+				.search(status, businessStatus, emailPattern, namePattern, memberId(trimmed), pageable)
 				.map(AdminMemberSummaryResponse::from));
+	}
+
+	/** 숫자로만 된 검색어는 회원 ID로도 찾는다. 회원 ID 범위를 넘는 긴 숫자는 이메일·이름에서만 찾는다. */
+	private static Long memberId(String keyword) {
+		return keyword != null && keyword.matches("[0-9]{1,18}") ? Long.valueOf(keyword) : null;
 	}
 
 	public AdminMemberDetailResponse getDetail(Long memberId) {

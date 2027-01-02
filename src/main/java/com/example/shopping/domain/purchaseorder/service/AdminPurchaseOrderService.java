@@ -38,8 +38,11 @@ public class AdminPurchaseOrderService {
 	private final PurchaseOrderLineRepository lineRepository;
 	private final SupplierRepository supplierRepository;
 
-	/** 발주처별 수집 묶음. 발주처 목록 순서(최근 등록 순)이고 미지정 묶음이 마지막이다. */
-	public List<PurchaseOrderGroupResponse> collection() {
+	/**
+	 * 발주처별 수집 묶음. 발주처 목록 순서(최근 등록 순)이고 미지정 묶음이 마지막이다.
+	 * 라인 번호와 수집 창은 주문·발주처의 모든 라인으로 정하므로, 모두 읽은 뒤에 조건에 맞는 라인만 고른다.
+	 */
+	public List<PurchaseOrderGroupResponse> collection(PurchaseOrderFilter filter) {
 		List<PurchaseOrderGrouping.SupplierInfo> suppliers = supplierRepository.findAllByOrderByIdDesc().stream()
 				.map(s -> new PurchaseOrderGrouping.SupplierInfo(s.getId(), s.getCompanyName(),
 						s.getOrderDeadlineDays(), s.isAutoOrderEnabled()))
@@ -49,7 +52,7 @@ public class AdminPurchaseOrderService {
 				.values().stream()
 				.filter(Objects::nonNull)
 				.toList();
-		return PurchaseOrderGrouping.group(suppliers, lines, LocalDateTime.now());
+		return PurchaseOrderGrouping.group(suppliers, lines, LocalDateTime.now(), filter);
 	}
 
 	/**

@@ -24,6 +24,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -128,6 +129,55 @@ class PurchaseOrderApiTests {
 		assertThat(unassigned).containsEntry("supplierId", null).containsEntry("orderDeadlineDays", null)
 				.containsEntry("windowClosesAt", null).containsEntry("windowState", "waiting");
 		assertThat((List<Object>) unassigned.get("lines")).hasSize(1);
+	}
+
+	@Test
+	void 조회_조건을_모두_만족하는_라인만_주고_수집_창은_전체_라인으로_계산한다() throws Exception {
+		long freshSku = insertSku(insertProduct("Safety 장갑", freshSupplier), "블랙 / L");
+		long closedSku = insertSku(insertProduct("안전화", closedSupplier), "270");
+		LocalDateTime first = LocalDateTime.of(2026, 12, 1, 0, 0);
+		insertItem(insertOrder("FL-1", "PAID", first), freshSku, "ORDERED", 1);
+		insertItem(insertOrder("FL-2", "PREPARING", first.plusDays(1).minusSeconds(1)), freshSku, "ORDERED", 1);
+		insertItem(insertOrder("FL-3", "SHIPPED", first.plusDays(1)), freshSku, "ORDERED", 1);
+		insertItem(insertOrder("FL-4", "PAID", first.plusDays(2)), closedSku, "ORDERED", 1);
+
+		// 양 끝 날짜를 포함한다(한국 시간 12월 1일 하루).
+		assertThat(orderNumbers("orderedFrom", "2026-12-01", "orderedTo", "2026-12-01")).containsExactly("FL-1", "FL-2");
+		assertThat(orderNumbers("orderedFrom", "2026-12-02")).containsExactlyInAnyOrder("FL-3", "FL-4");
+		assertThat(orderNumbers("purchaseStage", "shipping")).containsExactly("FL-3");
+		assertThat(orderNumbers("orderStatus", "preparing")).containsExactly("FL-2");
+		// 검색어는 주문번호·상품명·옵션명에서 대소문자 구분 없이 찾는다.
+		assertThat(orderNumbers("keyword", " safety ")).containsExactly("FL-1", "FL-2", "FL-3");
+		assertThat(orderNumbers("keyword", "270")).containsExactly("FL-4");
+		assertThat(orderNumbers("keyword", "fl-2")).containsExactly("FL-2");
+		assertThat(orderNumbers("keyword", "%")).isEmpty();
+		// 조건은 모두 맞아야 한다.
+		assertThat(orderNumbers("keyword", "safety", "orderStatus", "paid", "supplierId", "" + freshSupplier))
+				.containsExactly("FL-1");
+		assertThat(orderNumbers("keyword", "safety", "supplierId", "" + closedSupplier)).isEmpty();
+
+		// 라인 조건이 있으면 맞는 라인이 없는 묶음은 빠지고, 수집 창은 걸러진 라인까지 세어 계산한다.
+		String filtered = list("orderStatus", "preparing");
+		assertThat(JsonPath.<List<String>>read(filtered, "$.data[*].supplierName")).containsExactly("새발주처");
+		assertThat(JsonPath.<String>read(filtered, "$.data[0].windowStartedAt")).startsWith("2026-12-01T00:00");
+		// 발주처만 고르면 라인이 없어도 그 발주처 묶음을 준다. 없는 발주처면 빈 목록이다.
+		assertThat(JsonPath.<List<String>>read(list("supplierId", "" + emptySupplier), "$.data[*].supplierName"))
+				.containsExactly("빈발주처");
+		assertThat(JsonPath.<List<Object>>read(list("supplierId", "999999"), "$.data")).isEmpty();
+		// 빈 값은 조건이 없는 것과 같다.
+		assertThat(JsonPath.<List<Object>>read(list("keyword", " ", "purchaseStage", ""), "$.data"))
+				.isEqualTo(JsonPath.<List<Object>>read(list(), "$.data")).hasSize(4);
+	}
+
+	@Test
+	void 조회_조건의_값이_틀리면_400이다() throws Exception {
+		for (String[] wrong : new String[][] { { "purchaseStage", "done" }, { "purchaseStage", "WAITING" },
+				{ "orderStatus", "pending" }, { "orderedFrom", "2026-13-01" }, { "orderedTo", "20261201" },
+				{ "orderedTo", "+999999999-12-31" }, { "supplierId", "abc" } }) {
+			mockMvc.perform(get("/api/v1/admin/purchase-orders").with(admin()).param(wrong[0], wrong[1]))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+		}
 	}
 
 	@Test
@@ -241,6 +291,19 @@ class PurchaseOrderApiTests {
 							.contentType(MediaType.APPLICATION_JSON).content("{" + base + ",\"orderDeadlineDays\":" + days + "}"))
 					.andExpect(status().isBadRequest());
 		}
+	}
+
+	private List<String> orderNumbers(String... params) throws Exception {
+		return JsonPath.read(list(params), "$.data[*].lines[*].orderNumber");
+	}
+
+	/** @param params 이름과 값을 번갈아 */
+	private String list(String... params) throws Exception {
+		MockHttpServletRequestBuilder request = get("/api/v1/admin/purchase-orders").with(admin());
+		for (int i = 0; i < params.length; i += 2) {
+			request.param(params[i], params[i + 1]);
+		}
+		return mockMvc.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 	}
 
 	private ResultActions markSent(String body) throws Exception {
